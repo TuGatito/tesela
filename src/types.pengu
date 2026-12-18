@@ -1361,6 +1361,8 @@ omen KeyCode
   ArrowDown
   Home
   End
+  PageUp
+  PageDown
   Backspace
   Delete
   Other
@@ -1724,6 +1726,22 @@ rune ScrollState
     @can_scroll_vertical = can_scroll_vertical
     @horizontal_thumb_fraction = horizontal_thumb_fraction
     @vertical_thumb_fraction = vertical_thumb_fraction
+
+-- Retained pointer drag state for one active scrollbar thumb.
+rune ScrollbarDragState
+  node_identifier: string = ""
+  is_vertical: bool = true
+  start_pointer: Position = Position()
+  start_offset: Position = Position()
+  travel_pixels: double = 0.0
+  maximum_magnitude: double = 0.0
+  constructor(node_identifier: string = "", is_vertical: bool = true, start_pointer: Position = Position(), start_offset: Position = Position(), travel_pixels: double = 0.0, maximum_magnitude: double = 0.0)
+    @node_identifier = node_identifier
+    @is_vertical = is_vertical
+    @start_pointer = start_pointer
+    @start_offset = start_offset
+    @travel_pixels = travel_pixels
+    @maximum_magnitude = maximum_magnitude
 
 -- Owned result of finish_frame: commands and events remain valid after next frame.
 rune FrameOutput

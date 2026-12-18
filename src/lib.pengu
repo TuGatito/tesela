@@ -73,6 +73,8 @@ rune InterfaceContext
   -- Retained touch-drag scroll targets and last pointer positions keyed by pointer storage key.
   private touch_scroll_node_ids: map<string, string> = map<string, string>{}
   private touch_scroll_last_positions: map<string, types::Position> = map<string, types::Position>{}
+  -- Active scrollbar drags keyed by pointer storage key.
+  private scrollbar_drags: map<string, types::ScrollbarDragState> = map<string, types::ScrollbarDragState>{}
 
   -- Creates a reusable context with a renderer-supplied text measurer.
   constructor(text_measurer: types::TextMeasurer)
@@ -592,6 +594,117 @@ enchanting InterfaceContext
       request_index += 1
     changed
 
+  -- Locates the topmost scrollbar track at a pointer position; axis 1 is horizontal, 2 vertical.
+  private find_scrollbar_at_position = (position: types::Position) -> size_t?
+    mut index = #@layout_nodes
+    while index > 0
+      index -= size_t::from(1)
+      node = @layout_nodes[index]
+      style = node.style
+      width = style.scrollbar_width_pixels
+      if width > constants::minimum_size_extent_pixels and style.scrollbar_thumb_color.is_some()
+        rectangle = node.arranged_rectangle
+        if style.has_scrollbar_horizontal()
+          maximum = node.scroll_content_size.width - node.scroll_viewport_size.width
+          within_y = position.y >= rectangle.y + rectangle.height - width and position.y <= rectangle.y + rectangle.height
+          if maximum > constants::minimum_size_extent_pixels and within_y and position.x >= rectangle.x and position.x <= rectangle.x + rectangle.width
+            return index
+        if style.has_scrollbar_vertical()
+          maximum = node.scroll_content_size.height - node.scroll_viewport_size.height
+          within_x = position.x >= rectangle.x + rectangle.width - width and position.x <= rectangle.x + rectangle.width
+          if maximum > constants::minimum_size_extent_pixels and within_x and position.y >= rectangle.y and position.y <= rectangle.y + rectangle.height
+            return index
+    none
+
+  -- Starts or updates scrollbar thumb dragging and track paging for pointer input.
+  private mut process_scrollbar_events = ( mut events: vector<types::FrameEvent>) -> bool
+    mut changed = false
+    for input_event in @frame_input.events
+      pointer_data = input_event.pointer_event()
+      if pointer_data.is_none()
+        continue
+      pointer_value = pointer_data.value()
+      pointer_key = @.pointer_storage_key(pointer_value.pointer_id)
+      event_kind = input_event.pointer_event_kind()
+      if event_kind == 1
+        node_index = @.find_scrollbar_at_position(pointer_value.position)
+        if node_index.is_some()
+          node = @layout_nodes[node_index.value()]
+          style = node.style
+          rectangle = node.arranged_rectangle
+          identifier = @.node_identifier_value(node_index.value())
+          if identifier.is_some()
+            width = style.scrollbar_width_pixels
+            mut old_offset = types::Position()
+            if identifier.value() in @scroll_offsets
+              old_offset = @scroll_offsets[identifier.value()]
+            mut is_vertical = style.has_scrollbar_vertical()
+            horizontal_maximum = node.scroll_content_size.width - node.scroll_viewport_size.width
+            vertical_maximum = node.scroll_content_size.height - node.scroll_viewport_size.height
+            if style.has_scrollbar_horizontal() and horizontal_maximum > constants::minimum_size_extent_pixels and pointer_value.position.y >= rectangle.y + rectangle.height - width
+              is_vertical = false
+            mut travel = 0.0
+            mut maximum = vertical_maximum
+            mut requested = old_offset
+            if is_vertical
+              track_length = rectangle.height
+              mut thumb = node.scroll_viewport_size.height * node.scroll_viewport_size.height / node.scroll_content_size.height
+              if thumb < style.scrollbar_minimum_thumb_pixels
+                thumb = style.scrollbar_minimum_thumb_pixels
+              if thumb > track_length
+                thumb = track_length
+              travel = track_length - thumb
+              if travel > constants::minimum_size_extent_pixels
+                mut thumb_top = pointer_value.position.y - rectangle.y - thumb * constants::center_alignment_factor
+                if thumb_top < 0.0
+                  thumb_top = 0.0
+                if thumb_top > travel
+                  thumb_top = travel
+                requested = types::Position(old_offset.x, -(thumb_top / travel) * maximum)
+            else
+              maximum = horizontal_maximum
+              track_length = rectangle.width
+              mut thumb = node.scroll_viewport_size.width * node.scroll_viewport_size.width / node.scroll_content_size.width
+              if thumb < style.scrollbar_minimum_thumb_pixels
+                thumb = style.scrollbar_minimum_thumb_pixels
+              if thumb > track_length
+                thumb = track_length
+              travel = track_length - thumb
+              if travel > constants::minimum_size_extent_pixels
+                mut thumb_left = pointer_value.position.x - rectangle.x - thumb * constants::center_alignment_factor
+                if thumb_left < 0.0
+                  thumb_left = 0.0
+                if thumb_left > travel
+                  thumb_left = travel
+                requested = types::Position(-(thumb_left / travel) * maximum, old_offset.y)
+            actual = @.apply_scroll_offset(node_index.value(), requested, mut events)
+            if actual.x != 0.0 or actual.y != 0.0
+              changed = true
+            drag_state = types::ScrollbarDragState(identifier.value(), is_vertical, pointer_value.position, requested, travel, maximum)
+            if not(pointer_key in @scrollbar_drags)
+              @scrollbar_drags.insert(pointer_key, drag_state)
+            @scrollbar_drags[pointer_key] = drag_state
+      if event_kind == 2
+        if pointer_key in @scrollbar_drags
+          drag_state = @scrollbar_drags[pointer_key]
+          if not drag_state.node_identifier.is_empty() and drag_state.travel_pixels > constants::minimum_size_extent_pixels
+            node_index = @.find_node_index_by_identifier(drag_state.node_identifier)
+            if node_index.is_some()
+              mut requested = drag_state.start_offset
+              if drag_state.is_vertical
+                pointer_delta = pointer_value.position.y - drag_state.start_pointer.y
+                requested = types::Position(drag_state.start_offset.x, drag_state.start_offset.y - (pointer_delta / drag_state.travel_pixels) * drag_state.maximum_magnitude)
+              else
+                pointer_delta = pointer_value.position.x - drag_state.start_pointer.x
+                requested = types::Position(drag_state.start_offset.x - (pointer_delta / drag_state.travel_pixels) * drag_state.maximum_magnitude, drag_state.start_offset.y)
+              actual = @.apply_scroll_offset(node_index.value(), requested, mut events)
+              if actual.x != 0.0 or actual.y != 0.0
+                changed = true
+      if event_kind == 3 or event_kind == 4
+        if pointer_key in @scrollbar_drags
+          @scrollbar_drags[pointer_key] = types::ScrollbarDragState()
+    changed
+
   -- Applies touch drag scrolling to the deepest scrollable container under each touch pointer.
   private mut process_touch_scroll_events = ( mut events: vector<types::FrameEvent>) -> bool
     mut changed = false
@@ -638,6 +751,52 @@ enchanting InterfaceContext
       if event_kind == 3 or event_kind == 4
         if pointer_key in @touch_scroll_node_ids
           @touch_scroll_node_ids[pointer_key] = ""
+    changed
+
+  -- Scrolls the focused scroll container with Home, End, PageUp, and PageDown.
+  private mut process_keyboard_scroll_events = ( mut events: vector<types::FrameEvent>) -> bool
+    mut changed = false
+    if @focused_node_id.is_none()
+      return false
+    focused_index = @.find_node_index_by_identifier(@focused_node_id.value())
+    if focused_index.is_none()
+      return false
+    path = @.find_node_index_path(focused_index.value())
+    mut target_index: size_t? = none
+    mut position = #path
+    while position > 0
+      position -= size_t::from(1)
+      candidate = @layout_nodes[path[position]]
+      if candidate.style.overflow_vertical.is_scroll()
+        target_index = path[position]
+    if target_index.is_none()
+      return false
+    for input_event in @frame_input.events
+      key_data = input_event.key_event()
+      if key_data.is_none()
+        continue
+      key = key_data.value().key_code
+      if key != types::KeyCode::Home and key != types::KeyCode::End and key != types::KeyCode::PageUp and key != types::KeyCode::PageDown
+        continue
+      node = @layout_nodes[target_index.value()]
+      identifier = @.node_identifier_value(target_index.value())
+      if identifier.is_none()
+        continue
+      mut old_offset = types::Position()
+      if identifier.value() in @scroll_offsets
+        old_offset = @scroll_offsets[identifier.value()]
+      mut requested = old_offset
+      if key == types::KeyCode::Home
+        requested = types::Position(old_offset.x, 0.0)
+      if key == types::KeyCode::End
+        requested = types::Position(old_offset.x, -(node.scroll_content_size.height - node.scroll_viewport_size.height))
+      if key == types::KeyCode::PageUp
+        requested = types::Position(old_offset.x, old_offset.y + node.scroll_viewport_size.height * constants::page_scroll_fraction)
+      if key == types::KeyCode::PageDown
+        requested = types::Position(old_offset.x, old_offset.y - node.scroll_viewport_size.height * constants::page_scroll_fraction)
+      actual = @.apply_scroll_offset(target_index.value(), requested, mut events)
+      if actual.x != 0.0 or actual.y != 0.0
+        changed = true
     changed
 
   -- Processes chronological input events for pointers, keys, and focus.
@@ -1086,9 +1245,13 @@ enchanting InterfaceContext
       scroll_changed = true
     if @.apply_scroll_into_view_requests( mut events)
       scroll_changed = true
+    if @.process_scrollbar_events( mut events)
+      scroll_changed = true
     if @.process_touch_scroll_events( mut events)
       scroll_changed = true
     if @.process_scroll_events( mut events)
+      scroll_changed = true
+    if @.process_keyboard_scroll_events( mut events)
       scroll_changed = true
     mut layout_pass = 0
     while scroll_changed and layout_pass < constants::maximum_scroll_layout_passes

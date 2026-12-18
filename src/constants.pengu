@@ -51,3 +51,6 @@ maximum_scroll_layout_passes = 3
 -- Default scrollbar geometry in logical pixels.
 default_scrollbar_width_pixels = 8.0
 default_scrollbar_minimum_thumb_pixels = 24.0
+
+-- Fraction of a scroll viewport advanced by PageUp and PageDown.
+page_scroll_fraction = 0.9

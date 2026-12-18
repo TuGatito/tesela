@@ -4,7 +4,7 @@ Tesela is a declarative immediate-mode user-interface library for PenguScript. E
 
 The core is pure PenguScript with no Raylib, window, FFI, or `unsafe` dependency.
 
-## Current state: version 0.10.0
+## Current state: version 0.11.0
 
 Implemented core and layout capabilities:
 
@@ -86,7 +86,7 @@ main = -> void
 
 `FrameInput` carries `pointer_id`-tagged snapshots and chronological events. Pointer events carry kind, position, and primary status. Points captured on press receive release and click only if released inside the captured node; cancelled pointers never click. Focusable nodes are traversed in declaration order; overlays with `traps_focus` confine Tab traversal and restore previous focus when closed. Arrow keys move focus to nearest candidates in the chosen direction.
 
-Scroll containers clip their children per axis and retain offsets by `NodeId`. Wheel events start at the deepest scrollable node under the pointer and propagate leftover delta upward unless a node blocks wheel handling. Offsets are clamped on every layout after resize or content changes, including positive offsets for content above or left of the origin. Optional snap steps (`scroll_snap_step_x_pixels`, `scroll_snap_step_y_pixels`), and opt-in track/thumb colors emit scrollbar commands with configurable width and minimum thumb size. `PositionType::Sticky` keeps headers and footers inside the scrollport with `sticky_inset_pixels`. Touch pointers drag the deepest scroll container under the finger, and `scroll_into_view(node_id, padding_pixels)` reveals an offscreen node in its ancestor scrollports.
+Scroll containers clip their children per axis and retain offsets by `NodeId`. Wheel events start at the deepest scrollable node under the pointer and propagate leftover delta upward unless a node blocks wheel handling. Offsets are clamped on every layout after resize or content changes, including positive offsets for content above or left of the origin. Optional snap steps (`scroll_snap_step_x_pixels`, `scroll_snap_step_y_pixels`), and opt-in track/thumb colors emit scrollbar commands with configurable width and minimum thumb size. `PositionType::Sticky` keeps headers and footers inside the scrollport with `sticky_inset_pixels`. Touch pointers drag the deepest scroll container under the finger, `scroll_into_view(node_id, padding_pixels)` reveals an offscreen node in its ancestor scrollports, and focused scroll containers respond to Home, End, PageUp, and PageDown. Scrollbar tracks and thumbs page on press and drag proportionally to the full scroll range.
 
 ## Renderer contract
 
@@ -109,7 +109,7 @@ Windowless deterministic tests live in `tests/`:
 - `commands_validation.test.pengu`: wrapped/ellipsized text, alignment, rounded border/clip, opacity multiplication, primitives, images, custom payloads, validation errors.
 - `layout_p0.test.pengu`: explicit minimum override, overflow hit testing outside unclipped parents, per-axis clipping, negative scroll reach, grid intrinsic height/style gaps, and border-box subtraction.
 - `layout_p1.test.pengu`: anchored overlay shift/flip, fixed viewport positioning escaping clips, relative positioning, order, and scrollbar reach/thumb metrics.
-- `layout_p1_completion.test.pengu`: scroll snap and scrollbar commands, sticky headers, full-viewport overlay scrims, RTL alignment, environment queries, scroll-into-view, and touch-drag scrolling.
+- `layout_p1_completion.test.pengu`: scroll snap and scrollbar commands, sticky headers, full-viewport overlay scrims, RTL alignment, environment queries, scroll-into-view, touch-drag scrolling, scrollbar dragging, and keyboard paging.
 
 Run from the repository root:
 
@@ -137,7 +137,7 @@ The demo window is titled `Tesela` and contains a space-between header with real
 
 ## Limitations and roadmap
 
-Not yet implemented: margins and percentage units for padding/gaps/radii, complete flex/grid tracks and spans, scrollbar dragging, fling inertia, rich text runs and full bidi shaping, gradients/shadows/transforms, animations, themes/tokens, text input and IME, accessibility semantics, virtualization, and component widgets beyond the reusable button.
+Not yet implemented: margins and percentage units for padding/gaps/radii, complete flex/grid tracks and spans, fling inertia, rich text runs and full bidi shaping, gradients/shadows/transforms, animations, themes/tokens, text input and IME, accessibility semantics, virtualization, and component widgets beyond the reusable button.
 
 Next work is P2: generic retained state, complete input/text/accessibility contracts, transforms and animations, caching/incremental layout, and diagnostics described in `docs/PLAN.md`.
 

@@ -194,6 +194,65 @@ test_touch_drag_scrolls_deepest_container = -> void
   context.finish_frame()
   test::equal<double>(context.scroll_offset(scroll_id).y, -30.0, "touch drag moves the deepest scroll container with the finger")
 
+test_scrollbar_drag_scrolls_proportionally = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(80.0)
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_style.scrollbar_thumb_color = color::from_rgb8(200, 200, 200)
+  scroll_id = types::NodeId("dragged_scrollbar")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut content_style = types::LayoutStyle()
+  content_style.width = types::fixed_size(100.0)
+  content_style.height = types::fixed_size(200.0)
+  mut no_pointers: vector<types::PointerSnapshot> = []
+  mut press_events: vector<types::InputEvent> = [types::InputEvent::PointerPressed(types::PointerEventData(types::PointerId(3), types::PointerKind::Mouse, types::Position(96.0, 16.0), true))]
+  mut press_input = types::FrameInput(no_pointers, press_events)
+  context.begin_frame(make_environment(200.0, 200.0), press_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  mut move_events: vector<types::InputEvent> = [types::InputEvent::PointerMoved(types::PointerEventData(types::PointerId(3), types::PointerKind::Mouse, types::Position(96.0, 40.0), true))]
+  mut move_input = types::FrameInput(no_pointers, move_events)
+  context.begin_frame(make_environment(200.0, 200.0), move_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  test::equal<double>(context.scroll_offset(scroll_id).y, -60.0, "dragging the thumb half its travel scrolls half the range")
+
+test_keyboard_page_scroll_moves_focused_scroller = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(80.0)
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_id = types::NodeId("keyboard_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  scroll_options.interaction = types::NodeInteraction( true, true, false, false, false, false)
+  mut content_style = types::LayoutStyle()
+  content_style.width = types::fixed_size(100.0)
+  content_style.height = types::fixed_size(300.0)
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.request_focus(scroll_id)
+  context.finish_frame()
+  mut page_events: vector<types::InputEvent> = [types::InputEvent::KeyPressed(types::KeyEventData(types::KeyCode::PageDown))]
+  mut no_page_pointers: vector<types::PointerSnapshot> = []
+  mut page_input = types::FrameInput(no_page_pointers, page_events)
+  context.begin_frame(make_environment(200.0, 200.0), page_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  test::equal<double>(context.scroll_offset(scroll_id).y, -72.0, "PageDown advances 90 percent of the focused viewport")
+
 main = -> void
   test_scroll_snap_and_scrollbar_commands()
   test_sticky_header_stays_at_scrollport_edge()
@@ -201,3 +260,5 @@ main = -> void
   test_rtl_start_alignment_and_environment_queries()
   test_scroll_into_view_reveals_offscreen_target()
   test_touch_drag_scrolls_deepest_container()
+  test_scrollbar_drag_scrolls_proportionally()
+  test_keyboard_page_scroll_moves_focused_scroller()
