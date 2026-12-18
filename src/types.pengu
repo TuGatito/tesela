@@ -1,0 +1,348 @@
+-- Core value types, style, layout nodes, text measurement, and render commands.
+--
+-- This module defines data and small accessors only. It does not measure layout,
+-- arrange nodes, emit commands, validate styles, or interact with any windowing
+-- backend. It depends on the standard color module and on Tesela's constants
+-- module. All values are owned by copy; no global state or borrowed storage is
+-- kept by these types.
+realm tesela_types
+
+invoke "std/color"
+invoke "./constants" as constants
+
+-- Width and height extent in logical pixels.
+rune Dimensions
+  width: double = 0.0
+  height: double = 0.0
+
+  -- Creates dimensions from width and height in logical pixels.
+  constructor(width: double = 0.0, height: double = 0.0)
+    @width = width
+    @height = height
+
+-- Top-left position in logical pixels relative to the viewport origin.
+rune Position
+  x: double = 0.0
+  y: double = 0.0
+
+  -- Creates a position from horizontal and vertical logical pixel coordinates.
+  constructor(x: double = 0.0, y: double = 0.0)
+    @x = x
+    @y = y
+
+-- Axis-aligned rectangle in logical pixels.
+--
+-- The x and y fields locate the top-left corner. The width and height fields are
+-- nonnegative extents.
+rune Rectangle
+  x: double = 0.0
+  y: double = 0.0
+  width: double = 0.0
+  height: double = 0.0
+
+  -- Creates a rectangle from top-left coordinates and extents in logical pixels.
+  constructor(x: double = 0.0, y: double = 0.0, width: double = 0.0, height: double = 0.0)
+    @x = x
+    @y = y
+    @width = width
+    @height = height
+
+-- Padding around the four sides of a node in logical pixels.
+rune PaddingEdges
+  top: double = 0.0
+  right: double = 0.0
+  bottom: double = 0.0
+  left: double = 0.0
+
+  -- Creates padding from top, right, bottom, and left extents in logical pixels.
+  constructor(top: double = 0.0, right: double = 0.0, bottom: double = 0.0, left: double = 0.0)
+    @top = top
+    @right = right
+    @bottom = bottom
+    @left = left
+
+enchanting PaddingEdges
+  -- Returns the combined left and right padding in logical pixels.
+  horizontal = -> double
+    @left + @right
+
+  -- Returns the combined top and bottom padding in logical pixels.
+  vertical = -> double
+    @top + @bottom
+
+-- Returns padding with the same extent on all four sides in logical pixels.
+uniform_padding = (amount: double) -> PaddingEdges
+  PaddingEdges(amount, amount, amount, amount)
+
+-- Sizing choice before minimum and maximum limits are applied.
+omen SizePolicy
+  -- Size to the node's own content plus padding.
+  FitContent
+  -- Use an explicit nonnegative extent in logical pixels.
+  Fixed(double)
+  -- Grow on the parent's main axis by a positive finite weight.
+  Grow(double)
+
+enchanting SizePolicy
+  -- Returns true when this policy sizes to content plus padding.
+  is_fit_content = -> bool
+    match @
+      when FitContent then true
+      when Fixed(_) then false
+      when Grow(_) then false
+
+  -- Returns true when this policy grows to share main-axis space.
+  is_grow = -> bool
+    match @
+      when FitContent then false
+      when Fixed(_) then false
+      when Grow(_) then true
+
+  -- Returns the explicit fixed extent in logical pixels, or none for other policies.
+  fixed_extent_pixels = -> double?
+    mut extent: double? = none
+    match @
+      when FitContent then
+        extent = none
+      when Fixed(pixels) then
+        extent = pixels
+      when Grow(_) then
+        extent = none
+    extent
+
+  -- Returns the grow weight, or zero when this policy is not Grow.
+  grow_weight = -> double
+    match @
+      when FitContent then 0.0
+      when Fixed(_) then 0.0
+      when Grow(weight) then weight
+
+  -- Resolves a fit-content measurement without applying size limits.
+  resolve_measured_extent = (fit_content_extent: double) -> double
+    match @
+      when FitContent then fit_content_extent
+      when Fixed(pixels) then pixels
+      when Grow(_) then fit_content_extent
+
+-- One axis size request with limits in logical pixels.
+--
+-- minimum defaults to 0.0. maximum is absent when the axis is unbounded. A
+-- Fixed value and a measured extent are clamped to the inclusive limits.
+rune Size
+  policy: SizePolicy = SizePolicy::FitContent
+  minimum: double = 0.0
+  maximum: double? = none
+
+  -- Creates a size request with policy and optional limits in logical pixels.
+  constructor(policy: SizePolicy = SizePolicy::FitContent, minimum: double = 0.0, maximum: double? = none)
+    @policy = policy
+    @minimum = minimum
+    @maximum = maximum
+
+-- Main-axis direction of a container's children.
+omen LayoutDirection
+  -- Place children left to right along the horizontal main axis.
+  Row
+  -- Place children top to bottom along the vertical main axis.
+  Column
+
+enchanting LayoutDirection
+  -- Returns true when the main axis is horizontal.
+  is_horizontal = -> bool
+    match @
+      when Row then true
+      when Column then false
+
+-- Cross-axis placement of children inside a container.
+omen CrossAxisAlignment
+  -- Align children to the start of the cross axis.
+  Start
+  -- Center children within the container's inner cross extent.
+  Center
+  -- Align children to the end of the cross axis.
+  End
+  -- Stretch fit-content children across the inner cross extent.
+  Stretch
+
+enchanting CrossAxisAlignment
+  -- Returns true when fit-content children stretch across the inner cross extent.
+  is_stretch = -> bool
+    match @
+      when Start then false
+      when Center then false
+      when End then false
+      when Stretch then true
+
+  -- Returns the cross-axis offset of a child within the inner extent in logical pixels.
+  calculate_offset = (inner_cross_extent: double, child_cross_extent: double) -> double
+    match @
+      when Start then 0.0
+      when Center then(inner_cross_extent - child_cross_extent) * constants::center_alignment_factor
+      when End then inner_cross_extent - child_cross_extent
+      when Stretch then 0.0
+
+-- Visual and layout style for one node.
+--
+-- Styles are explicit values with no selectors or cascade. Colors use the
+-- standard library float RGBA representation. All lengths and font sizes are
+-- logical pixels.
+rune LayoutStyle
+  -- Horizontal size request; defaults to fit-content.
+  width: Size = Size()
+  -- Vertical size request; defaults to fit-content.
+  height: Size = Size()
+  -- Padding around the node content; defaults to zero on every side.
+  padding: PaddingEdges = PaddingEdges()
+  -- Space between adjacent children in a row or column, in logical pixels.
+  gap: double = constants::default_gap_pixels
+  -- Placement of children on the container's cross axis.
+  cross_axis_alignment: CrossAxisAlignment = CrossAxisAlignment::Start
+  -- Optional background fill; none emits no background rectangle.
+  background_color: color::Color? = none
+  -- Text color used by text nodes.
+  text_color: color::Color = color::black()
+  -- Font size for text nodes in logical pixels.
+  font_size: double = constants::default_font_size_pixels
+  -- Corner radius for background rectangles in logical pixels.
+  corner_radius: double = constants::default_corner_radius_pixels
+
+enchanting LayoutStyle
+  -- Returns true when this style requests a background rectangle.
+  has_background_color = -> bool
+    @background_color.is_some()
+
+-- Content carried by a layout node.
+omen NodeContent
+  -- A row or column container with its main-axis direction.
+  Container(LayoutDirection)
+  -- A leaf box with no text content.
+  Box
+  -- A leaf text node owning a copy of its text string.
+  Text(string)
+
+enchanting NodeContent
+  -- Returns true when this content is a row or column container.
+  is_container = -> bool
+    match @
+      when Container(_) then true
+      when Box then false
+      when Text(_) then false
+
+  -- Returns the container direction, or none when this content is not a container.
+  container_direction = -> LayoutDirection?
+    mut direction: LayoutDirection? = none
+    match @
+      when Container(container_direction) then
+        direction = container_direction
+      when Box then
+        direction = none
+      when Text(_) then
+        direction = none
+    direction
+
+  -- Returns a copy of the text content, or none when this content is not text.
+  text_content = -> string?
+    mut content_text: string? = none
+    match @
+      when Container(_) then
+        content_text = none
+      when Box then
+        content_text = none
+      when Text(text) then
+        content_text = text
+    content_text
+
+-- One entry in the per-frame node arena.
+--
+-- children holds arena indices of this node's children. Indices remain stable
+-- during a frame because nodes are appended and never removed until the next
+-- begin_frame. desired_size and arranged_rectangle are filled by the layout
+-- passes and are meaningful after finish_frame.
+rune LayoutNode
+  style: LayoutStyle = LayoutStyle()
+  content: NodeContent = NodeContent::Box
+  children: vector<size_t> = []
+  desired_size: Dimensions = Dimensions()
+  arranged_rectangle: Rectangle = Rectangle()
+
+-- Flat rendering instruction emitted for arranged nodes.
+--
+-- Commands own their text strings and contain only values. They remain valid
+-- after the interface context advances or is destroyed.
+omen RenderCommand
+  -- Filled rectangle with x, y, width, height, fill color, and corner radius in
+  -- logical pixels.
+  BackgroundRectangle(Rectangle, color::Color, double)
+  -- Text content, top-left position in logical pixels, color, font size in pixels.
+  TextLabel(string, Position, color::Color, double)
+
+-- Payload extracted from a BackgroundRectangle render command.
+rune BackgroundRectangleData
+  -- Rectangle to fill in logical pixels.
+  rectangle: Rectangle
+  -- Fill color.
+  color: color::Color
+  -- Corner radius in logical pixels.
+  corner_radius: double
+
+  -- Creates rectangle command data from its rectangle, color, and radius.
+  constructor(rectangle: Rectangle, color: color::Color, corner_radius: double)
+    @rectangle = rectangle
+    @color = color
+    @corner_radius = corner_radius
+
+-- Payload extracted from a TextLabel render command.
+rune TextLabelData
+  -- Text content copied from the command.
+  text: string
+  -- Top-left text position in logical pixels.
+  position: Position
+  -- Text color.
+  color: color::Color
+  -- Font size in logical pixels.
+  font_size: double
+
+  -- Creates text command data from its text, position, color, and font size.
+  constructor(text: string, position: Position, color: color::Color, font_size: double)
+    @text = text
+    @position = position
+    @color = color
+    @font_size = font_size
+
+enchanting RenderCommand
+  -- Returns rectangle command data, or none when this command is text.
+  as_background_rectangle = -> BackgroundRectangleData?
+    mut rectangle_data: BackgroundRectangleData? = none
+    match @
+      when BackgroundRectangle(rectangle, color, corner_radius) then
+        rectangle_data = BackgroundRectangleData(rectangle, color, corner_radius)
+      when TextLabel(_, _, _, _) then
+        rectangle_data = none
+    rectangle_data
+
+  -- Returns text command data, or none when this command is a rectangle.
+  as_text_label = -> TextLabelData?
+    mut label_data: TextLabelData? = none
+    match @
+      when BackgroundRectangle(_, _, _) then
+        label_data = none
+      when TextLabel(text, position, color, font_size) then
+        label_data = TextLabelData(text, position, color, font_size)
+    label_data
+
+-- Renderer-supplied text measurement function.
+--
+-- The function receives text and a font size in logical pixels and returns the
+-- measured text extent in logical pixels without padding. The stored function
+-- value owns its captures by copy.
+rune TextMeasurer
+  measure_text: function<(string, double) -> Dimensions>
+
+  -- Creates a measurer from a text measurement callback.
+  constructor(measure_text: function<(string, double) -> Dimensions>)
+    @measure_text = measure_text
+
+enchanting TextMeasurer
+  -- Returns measured text dimensions for the given content and font size.
+  measure = (text: string, font_size: double) -> Dimensions
+    @measure_text(text, font_size)

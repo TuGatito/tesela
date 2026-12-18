@@ -1,0 +1,265 @@
+-- Two-pass layout: bottom-up measurement and top-down arrangement.
+--
+-- This module computes desired sizes and rectangles for the nodes in one frame
+-- arena. It does not emit render commands, validate user input, open windows, or
+-- handle input events. It depends on the standard math module and on Tesela's
+-- types module. Functions that accept a mutable node arena mutate only the arena's
+-- layout results; styles and text measurements are read without borrowing beyond
+-- each call, and no renderer resources are owned.
+realm tesela_layout
+
+invoke "std/math"
+invoke "./types" as types
+
+-- Clamps an extent in logical pixels to a size request's inclusive limits.
+--
+-- Assumes the size request has been validated. Returns the clamped extent without
+-- mutating the size value.
+clamp_extent_to_size_limits = (extent: double, size: types::Size) -> double
+  mut clamped_extent = extent
+  if clamped_extent < size.minimum
+    clamped_extent = size.minimum
+  if size.maximum.is_some() and clamped_extent > size.maximum.value()
+    clamped_extent = size.maximum.value()
+  clamped_extent
+
+-- Resolves a fit-content extent through a size policy and clamps it to limits.
+--
+-- FitContent and Grow use fit_content_extent; Fixed uses its explicit extent.
+-- Returns the final measured extent in logical pixels.
+resolve_size_with_limits = (fit_content_extent: double, size: types::Size) -> double
+  measured_extent = size.policy.resolve_measured_extent(fit_content_extent)
+  clamp_extent_to_size_limits(measured_extent, size)
+
+-- Returns the total gap in logical pixels between adjacent children.
+--
+-- Zero or one child produces no gap. gap must be finite and nonnegative.
+calculate_total_gap_extent = (gap: double, child_count: int) -> double
+  if child_count <= 1
+    return 0.0
+  gap * ((child_count - 1) as double)
+
+-- Selects the width or height size request for the requested main axis.
+main_axis_size = (style: types::LayoutStyle, main_axis_is_horizontal: bool) -> types::Size
+  if main_axis_is_horizontal
+    return style.width
+  style.height
+
+-- Returns the sum of grow weights among children on the main axis.
+--
+-- Children whose main-axis policy is not Grow contribute zero. Returns 0.0 when
+-- no child grows.
+calculate_total_grow_weight = (children: vector<size_t>, nodes: vector<types::LayoutNode>, main_axis_is_horizontal: bool) -> double
+  mut total_grow_weight = 0.0
+  for child_index in children
+    child_style = nodes[child_index].style
+    child_size = main_axis_size(child_style, main_axis_is_horizontal)
+    if child_size.policy.is_grow()
+      total_grow_weight += child_size.policy.grow_weight()
+  total_grow_weight
+
+-- Returns a child's measured extent on the main axis in logical pixels.
+--
+-- Fixed children use their measured fixed extent; fit-content and grow children
+-- use their fit-content basis.
+calculate_base_main_extent = (node: types::LayoutNode, main_axis_is_horizontal: bool) -> double
+  if main_axis_is_horizontal
+    return node.desired_size.width
+  node.desired_size.height
+
+-- Returns the surplus main-axis space allocated to one grow child.
+--
+-- remaining_space must be positive for allocation. Returns zero when remaining
+-- space is non-positive or total_grow_weight is non-positive. Weight-distributed
+-- results are not clamped here; the caller applies the child's limits.
+distribute_remaining_main_axis_space = (remaining_space: double, total_grow_weight: double, child_grow_weight: double) -> double
+  if remaining_space <= 0.0 or total_grow_weight <= 0.0 or child_grow_weight <= 0.0
+    return 0.0
+  remaining_space * (child_grow_weight / total_grow_weight)
+
+-- Resolves a child's main-axis extent including grow distribution and limits.
+--
+-- grow children add their weighted surplus share to their measured fit basis.
+-- Non-grow children keep their measured basis (fixed or fit-content). The final
+-- extent is clamped to the child's main-axis size limits.
+calculate_child_main_extent = (child: types::LayoutNode, main_axis_is_horizontal: bool, remaining_space: double, total_grow_weight: double) -> double
+  child_size = main_axis_size(child.style, main_axis_is_horizontal)
+  mut child_extent = calculate_base_main_extent(child, main_axis_is_horizontal)
+  if child_size.policy.is_grow()
+    child_extent += distribute_remaining_main_axis_space(remaining_space, total_grow_weight, child_size.policy.grow_weight())
+  clamp_extent_to_size_limits(child_extent, child_size)
+
+-- Resolves a child's cross-axis extent in logical pixels.
+--
+-- A Fixed cross size keeps its fixed extent. A Grow cross size stretches to the
+-- container's inner cross extent. A FitContent size keeps its measured extent
+-- unless the container alignment is Stretch, in which case it stretches. The
+-- result is clamped to the child's cross-axis size limits.
+resolve_child_cross_extent = (child: types::LayoutNode, inner_cross_extent: double, main_axis_is_horizontal: bool, alignment: types::CrossAxisAlignment) -> double
+  mut cross_size = child.style.width
+  mut fit_cross_extent = child.desired_size.width
+  if main_axis_is_horizontal
+    cross_size = child.style.height
+    fit_cross_extent = child.desired_size.height
+  mut resolved_extent = fit_cross_extent
+  fixed_extent = cross_size.policy.fixed_extent_pixels()
+  if fixed_extent.is_some()
+    resolved_extent = fixed_extent.value()
+  else if cross_size.policy.is_grow()
+    resolved_extent = inner_cross_extent
+  else if alignment.is_stretch()
+    resolved_extent = inner_cross_extent
+  clamp_extent_to_size_limits(resolved_extent, cross_size)
+
+-- Measures a box leaf node without children or text.
+measure_box_desired_size = (style: types::LayoutStyle) -> types::Dimensions
+  fit_width = style.padding.horizontal()
+  fit_height = style.padding.vertical()
+  types::Dimensions(resolve_size_with_limits(fit_width, style.width), resolve_size_with_limits(fit_height, style.height))
+
+-- Measures a text leaf node using the injected text measurer plus padding.
+measure_text_desired_size = (style: types::LayoutStyle, text: string, measurer: types::TextMeasurer) -> types::Dimensions
+  measured_text = measurer.measure(text, style.font_size)
+  fit_width = measured_text.width + style.padding.horizontal()
+  fit_height = measured_text.height + style.padding.vertical()
+  types::Dimensions(resolve_size_with_limits(fit_width, style.width), resolve_size_with_limits(fit_height, style.height))
+
+-- Measures a container by recursively measuring its children.
+--
+-- grow children contribute their fit-content basis during measurement because
+-- surplus space is only known during arrangement. Padding is included in the
+-- container's fit-content extent, and gaps count only between children.
+measure_container_desired_size = ( mut nodes: vector<types::LayoutNode>, children: vector<size_t>, style: types::LayoutStyle, direction: types::LayoutDirection, measurer: types::TextMeasurer) -> types::Dimensions
+  main_axis_is_horizontal = direction.is_horizontal()
+  mut main_extent = 0.0
+  mut cross_extent = 0.0
+  mut child_count = 0
+  for child_index in children
+    child_desired = measure_layout_node( mut nodes, child_index, measurer)
+    if main_axis_is_horizontal
+      main_extent += child_desired.width
+      cross_extent = math::max(cross_extent, child_desired.height)
+    else
+      main_extent += child_desired.height
+      cross_extent = math::max(cross_extent, child_desired.width)
+    child_count += 1
+  total_gap_extent = calculate_total_gap_extent(style.gap, child_count)
+  mut content_width = 0.0
+  mut content_height = 0.0
+  if main_axis_is_horizontal
+    content_width = main_extent + total_gap_extent
+    content_height = cross_extent
+  else
+    content_width = cross_extent
+    content_height = main_extent + total_gap_extent
+  fit_width = content_width + style.padding.horizontal()
+  fit_height = content_height + style.padding.vertical()
+  types::Dimensions(resolve_size_with_limits(fit_width, style.width), resolve_size_with_limits(fit_height, style.height))
+
+-- Measures one node and its descendants, storing desired_size in the arena.
+--
+-- Returns the node's resolved outer desired dimensions in logical pixels. The
+-- measurer callback is called only for text nodes. Panics if container content
+-- is missing its direction, which cannot occur for a valid container node.
+measure_layout_node = ( mut nodes: vector<types::LayoutNode>, node_index: size_t, measurer: types::TextMeasurer) -> types::Dimensions
+  node = nodes[node_index]
+  mut desired_size = types::Dimensions()
+  if node.content.is_container()
+    direction = node.content.container_direction().value()
+    desired_size = measure_container_desired_size( mut nodes, node.children, node.style, direction, measurer)
+  else
+    text_content = node.content.text_content()
+    if text_content.is_some()
+      desired_size = measure_text_desired_size(node.style, text_content.value(), measurer)
+    else
+      desired_size = measure_box_desired_size(node.style)
+  nodes[node_index].desired_size = desired_size
+  desired_size
+
+-- Resolves the root extent on one axis from viewport dimensions.
+--
+-- FitContent keeps the measured extent, Fixed uses its explicit extent, and Grow
+-- fills the viewport extent. The result is clamped to the root's size limits.
+resolve_root_axis_extent = (desired_extent: double, size: types::Size, viewport_extent: double) -> double
+  mut resolved_extent = desired_extent
+  if size.policy.is_grow()
+    resolved_extent = viewport_extent
+  else
+    fixed_extent = size.policy.fixed_extent_pixels()
+    if fixed_extent.is_some()
+      resolved_extent = fixed_extent.value()
+  clamp_extent_to_size_limits(resolved_extent, size)
+
+-- Arranges one node at the assigned rectangle and lays out its children.
+--
+-- Leaf nodes only store the assigned rectangle. Containers recurse into their
+-- children in declaration order.
+arrange_layout_node = ( mut nodes: vector<types::LayoutNode>, node_index: size_t, assigned_rectangle: types::Rectangle) -> void
+  nodes[node_index].arranged_rectangle = assigned_rectangle
+  content = nodes[node_index].content
+  if content.is_container()
+    arrange_layout_node_children( mut nodes, node_index)
+
+-- Arranges the children of one container node.
+--
+-- Computes the inner rectangle by removing padding, distributes positive main-axis
+-- surplus among grow children, resolves cross-axis extents and alignment, and
+-- places children sequentially with gaps. When children exceed the inner extent,
+-- no shrink is applied and later children overflow deterministically.
+arrange_layout_node_children = ( mut nodes: vector<types::LayoutNode>, node_index: size_t) -> void
+  node = nodes[node_index]
+  style = node.style
+  rectangle = node.arranged_rectangle
+  children = node.children
+  direction = node.content.container_direction().value()
+  main_axis_is_horizontal = direction.is_horizontal()
+  padding = style.padding
+  inner_x = rectangle.x + padding.left
+  inner_y = rectangle.y + padding.top
+  inner_width = math::max(rectangle.width - padding.horizontal(), 0.0)
+  inner_height = math::max(rectangle.height - padding.vertical(), 0.0)
+  mut inner_main_extent = inner_height
+  mut inner_cross_extent = inner_width
+  if main_axis_is_horizontal
+    inner_main_extent = inner_width
+    inner_cross_extent = inner_height
+  mut occupied_main_extent = 0.0
+  mut child_count = 0
+  for child_index in children
+    child = nodes[child_index]
+    occupied_main_extent += calculate_base_main_extent(child, main_axis_is_horizontal)
+    child_count += 1
+  occupied_main_extent += calculate_total_gap_extent(style.gap, child_count)
+  total_grow_weight = calculate_total_grow_weight(children, nodes, main_axis_is_horizontal)
+  remaining_main_space = inner_main_extent - occupied_main_extent
+  mut main_cursor = inner_y
+  if main_axis_is_horizontal
+    main_cursor = inner_x
+  for child_index in children
+    child = nodes[child_index]
+    child_main_extent = calculate_child_main_extent(child, main_axis_is_horizontal, remaining_main_space, total_grow_weight)
+    child_cross_extent = resolve_child_cross_extent(child, inner_cross_extent, main_axis_is_horizontal, style.cross_axis_alignment)
+    mut child_rectangle = types::Rectangle()
+    if main_axis_is_horizontal
+      cross_offset = style.cross_axis_alignment.calculate_offset(inner_height, child_cross_extent)
+      child_rectangle = types::Rectangle(main_cursor, inner_y + cross_offset, child_main_extent, child_cross_extent)
+    else
+      cross_offset = style.cross_axis_alignment.calculate_offset(inner_width, child_cross_extent)
+      child_rectangle = types::Rectangle(inner_x + cross_offset, main_cursor, child_cross_extent, child_main_extent)
+    main_cursor += child_main_extent + style.gap
+    arrange_layout_node( mut nodes, child_index, child_rectangle)
+
+-- Measures and arranges the root node for a frame.
+--
+-- Returns the root rectangle in logical pixels. Grow root axes fill the viewport;
+-- fit and fixed root axes keep their resolved extent at the viewport origin. Nodes
+-- in the arena receive desired sizes and arranged rectangles, and the arena is
+-- mutated in place.
+measure_and_arrange_root = ( mut nodes: vector<types::LayoutNode>, root_index: size_t, viewport: types::Dimensions, measurer: types::TextMeasurer) -> types::Rectangle
+  measure_layout_node( mut nodes, root_index, measurer)
+  root_node = nodes[root_index]
+  root_width = resolve_root_axis_extent(root_node.desired_size.width, root_node.style.width, viewport.width)
+  root_height = resolve_root_axis_extent(root_node.desired_size.height, root_node.style.height, viewport.height)
+  root_rectangle = types::Rectangle(0.0, 0.0, root_width, root_height)
+  arrange_layout_node( mut nodes, root_index, root_rectangle)
+  root_rectangle

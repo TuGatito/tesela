@@ -1,0 +1,37 @@
+-- Flat render-command emission from an arranged node arena.
+--
+-- This module walks arranged nodes in declaration order and produces owned
+-- rectangle and text commands. It does not compute layout, validate styles, draw
+-- anything, or access a window or graphics API. It depends only on Tesela's types
+-- module. Returned commands own copies of strings and values and do not borrow the
+-- node arena.
+realm tesela_commands
+
+invoke "./types" as types
+
+-- Appends commands for one node and its descendants to a command vector.
+--
+-- Background commands are emitted before text commands for the same node, and
+-- container children follow their parent in declaration order. The command vector
+-- is mutated in place and retains ownership of all appended values.
+emit_node_commands = (nodes: vector<types::LayoutNode>, node_index: size_t, mut commands: vector<types::RenderCommand>) -> void
+  node = nodes[node_index]
+  style = node.style
+  rectangle = node.arranged_rectangle
+  if style.has_background_color()
+    commands.push(types::RenderCommand::BackgroundRectangle(rectangle, style.background_color.value(), style.corner_radius))
+  text_content = node.content.text_content()
+  if text_content.is_some()
+    position = types::Position(rectangle.x + style.padding.left, rectangle.y + style.padding.top)
+    commands.push(types::RenderCommand::TextLabel(text_content.value(), position, style.text_color, style.font_size))
+  for child_index in node.children
+    emit_node_commands(nodes, child_index, mut commands)
+
+-- Emits the owned render-command list for one root node.
+--
+-- Returns a new vector containing commands for the root and all descendants in
+-- declaration order. The returned list does not share storage with the arena.
+emit_render_commands = (nodes: vector<types::LayoutNode>, root_index: size_t) -> vector<types::RenderCommand>
+  mut commands: vector<types::RenderCommand> = []
+  emit_node_commands(nodes, root_index, mut commands)
+  commands

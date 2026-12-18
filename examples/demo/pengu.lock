@@ -1,0 +1,16 @@
+lock_version = 1
+manifest = "sha256:c58e3540e11e6881e6106476371c6e84fb81ec80b5dff4f1461270eea84f4270"
+
+[root.requires]
+raylib_penguscript = "file:///home/tugatito/Documentos/GitHub/raylib-penguscript#6064be0c85b612b95fdff03a5d3dfe43e94d7ba6:."
+
+[root.dev-requires]
+
+[packages."file:///home/tugatito/Documentos/GitHub/raylib-penguscript#6064be0c85b612b95fdff03a5d3dfe43e94d7ba6:."]
+name = "raylib-penguscript"
+source = "file:///home/tugatito/Documentos/GitHub/raylib-penguscript"
+ref = ""
+commit = "6064be0c85b612b95fdff03a5d3dfe43e94d7ba6"
+subpath = "."
+checksum = "sha256:8b49f8c955a0ba5c58aaac1b61f986e6cbcd6773172b09a56589b788c763f96d"
+kind = "cpp"

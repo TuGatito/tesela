@@ -1,0 +1,129 @@
+-- Validation helpers that produce descriptive English error messages.
+--
+-- This module checks programmer-supplied geometry, styles, and frame state. It
+-- does not mutate state, run layout, or emit commands. It depends on the standard
+-- math module and on Tesela's constants and types modules. Validation returns an
+-- optional owned string; none means valid. The interface context converts a
+-- present message into an assertion failure.
+realm tesela_validation
+
+invoke "std/math"
+invoke "./constants" as constants
+invoke "./types" as types
+
+-- Returns an error message when a value is not finite or is negative.
+private validate_nonnegative_finite_value = (value: double, value_description: string, operation_name: string) -> string?
+  if not math::is_finite(value)
+    return "Failed to #{operation_name}: expected #{value_description} to be finite, received #{value}."
+  if value < constants::minimum_size_extent_pixels
+    return "Failed to #{operation_name}: expected #{value_description} to be nonnegative, received #{value}."
+  none
+
+-- Validates width and height as finite nonnegative logical pixel extents.
+--
+-- Returns none when valid, otherwise a message naming operation_name and the
+-- invalid field. Does not mutate or retain the input.
+validate_dimensions = (dimensions: types::Dimensions, operation_name: string) -> string?
+  width_error = validate_nonnegative_finite_value(dimensions.width, "width", operation_name)
+  if width_error.is_some()
+    return width_error
+  validate_nonnegative_finite_value(dimensions.height, "height", operation_name)
+
+-- Validates padding edges as finite nonnegative logical pixel extents.
+--
+-- Returns none when valid or a message describing the first invalid edge.
+validate_padding_edges = (padding: types::PaddingEdges, operation_name: string) -> string?
+  top_error = validate_nonnegative_finite_value(padding.top, "padding top", operation_name)
+  if top_error.is_some()
+    return top_error
+  right_error = validate_nonnegative_finite_value(padding.right, "padding right", operation_name)
+  if right_error.is_some()
+    return right_error
+  bottom_error = validate_nonnegative_finite_value(padding.bottom, "padding bottom", operation_name)
+  if bottom_error.is_some()
+    return bottom_error
+  validate_nonnegative_finite_value(padding.left, "padding left", operation_name)
+
+-- Validates one size request including its policy, limits, and grow weight.
+--
+-- Returns none when valid or a message naming operation_name and the invalid
+-- value. Validation never clamps input; clamping happens only during layout on
+-- valid limits.
+validate_size = (size: types::Size, operation_name: string) -> string?
+  minimum_error = validate_nonnegative_finite_value(size.minimum, "minimum size", operation_name)
+  if minimum_error.is_some()
+    return minimum_error
+  if size.maximum.is_some()
+    maximum = size.maximum.value()
+    maximum_error = validate_nonnegative_finite_value(maximum, "maximum size", operation_name)
+    if maximum_error.is_some()
+      return maximum_error
+    if maximum < size.minimum
+      return "Failed to #{operation_name}: expected maximum size to be greater than or equal to minimum size #{size.minimum}, received #{maximum}."
+  fixed_extent = size.policy.fixed_extent_pixels()
+  if fixed_extent.is_some()
+    fixed_error = validate_nonnegative_finite_value(fixed_extent.value(), "fixed size", operation_name)
+    if fixed_error.is_some()
+      return fixed_error
+  if size.policy.is_grow()
+    weight = size.policy.grow_weight()
+    if not math::is_finite(weight)
+      return "Failed to #{operation_name}: expected grow weight to be finite, received #{weight}."
+    if weight <= constants::minimum_grow_weight
+      return "Failed to #{operation_name}: expected grow weight to be greater than 0.0, received #{weight}."
+  none
+
+-- Validates a complete layout style before declaration.
+--
+-- Checks gap, font size, corner radius, padding, and both axis sizes. Returns
+-- none when valid or the first English error message found.
+validate_layout_style = (style: types::LayoutStyle, operation_name: string) -> string?
+  gap_error = validate_nonnegative_finite_value(style.gap, "gap", operation_name)
+  if gap_error.is_some()
+    return gap_error
+  if not math::is_finite(style.font_size)
+    return "Failed to #{operation_name}: expected font size to be finite, received #{style.font_size}."
+  if style.font_size <= constants::minimum_size_extent_pixels
+    return "Failed to #{operation_name}: expected font size to be positive, received #{style.font_size}."
+  radius_error = validate_nonnegative_finite_value(style.corner_radius, "corner radius", operation_name)
+  if radius_error.is_some()
+    return radius_error
+  padding_error = validate_padding_edges(style.padding, operation_name)
+  if padding_error.is_some()
+    return padding_error
+  width_error = validate_size(style.width, operation_name)
+  if width_error.is_some()
+    return width_error
+  validate_size(style.height, operation_name)
+
+-- Validates that close_container may close a currently open container.
+--
+-- Returns none when can_close_container is true, otherwise the operation error
+-- message. Does not modify the container stack.
+validate_close_container = (can_close_container: bool) -> string?
+  if not can_close_container
+    return "Failed to close container: no container is currently open."
+  none
+
+-- Validates that begin_frame may start a new frame with the given viewport.
+--
+-- Returns none when valid or a message for an already active frame or invalid
+-- viewport dimensions. Does not modify the context.
+validate_begin_frame = (is_frame_in_progress: bool, viewport: types::Dimensions) -> string?
+  if is_frame_in_progress
+    return "Failed to begin frame: a frame is already in progress; expected finish_frame() before beginning another frame."
+  validate_dimensions(viewport, "begin frame")
+
+-- Validates that finish_frame may complete the current frame.
+--
+-- Returns none when a frame is active, no containers are open, and exactly one
+-- root node exists. Otherwise returns an English message with expected and
+-- received counts. Does not modify the context.
+validate_finish_frame = (is_frame_in_progress: bool, open_container_count: size_t, root_node_count: size_t) -> string?
+  if not is_frame_in_progress
+    return "Failed to finish frame: no frame is active; expected begin_frame(...) before finish_frame()."
+  if open_container_count != 0
+    return "Failed to finish frame: expected 0 open containers, received #{open_container_count}."
+  if root_node_count != 1
+    return "Failed to finish frame: expected exactly 1 root node, received #{root_node_count}."
+  none

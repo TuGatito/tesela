@@ -1,0 +1,8 @@
+[package]
+name = "tesela"
+version = "0.1.0"
+type = "lib"
+kind = "pengu"
+entry = "src/lib.pengu"
+description = "Declarative immediate-mode user interface layout and render commands for PenguScript."
+license = "MIT"

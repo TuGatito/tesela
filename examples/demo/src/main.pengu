@@ -1,0 +1,124 @@
+-- Raylib desktop demo for Tesela version zero.
+--
+-- Responsibility: open the demo window, declare a declarative interface each
+-- frame, and execute the resulting render commands through the Raylib
+-- renderer. It does not compute layout, perform hit testing, or implement
+-- interactive buttons; the Save and Cancel labels are styled text nodes only.
+-- Dependencies: Tesela core, the local demo constants and renderer, and the
+-- safe Raylib bindings. Ownership: the window and font handles are local shared
+-- resources released through language destructors; the interface context owns
+-- its arena and the commands returned by each frame.
+realm tesela_demo
+
+invoke "std/color"
+invoke "raylib_penguscript/native/raylib.d" as rl
+invoke "raylib_penguscript/src/penguray"
+invoke "../../../src/lib" as tesela
+invoke "../../../src/types" as types
+invoke "./constants" as constants
+invoke "./renderer" as renderer
+
+-- Builds the window background color from the named palette constants.
+create_window_background_color = -> color::Color
+  color::from_rgb8(constants::window_background_red, constants::window_background_green, constants::window_background_blue)
+
+-- Builds the root panel background color from the named palette constants.
+create_root_background_color = -> color::Color
+  color::from_rgb8(constants::root_background_red, constants::root_background_green, constants::root_background_blue)
+
+-- Builds the growing panel background color from the named palette constants.
+create_panel_background_color = -> color::Color
+  color::from_rgb8(constants::panel_background_red, constants::panel_background_green, constants::panel_background_blue)
+
+-- Builds the Save label background color from the named palette constants.
+create_save_button_color = -> color::Color
+  color::from_rgb8(constants::save_button_red, constants::save_button_green, constants::save_button_blue)
+
+-- Builds the Cancel label background color from the named palette constants.
+create_cancel_button_color = -> color::Color
+  color::from_rgb8(constants::cancel_button_red, constants::cancel_button_green, constants::cancel_button_blue)
+
+-- Builds the primary text color from the named palette constants.
+create_primary_text_color = -> color::Color
+  color::from_rgb8(constants::primary_text_red, constants::primary_text_green, constants::primary_text_blue)
+
+-- Builds the secondary text color from the named palette constants.
+create_secondary_text_color = -> color::Color
+  color::from_rgb8(constants::secondary_text_red, constants::secondary_text_green, constants::secondary_text_blue)
+
+-- Declares the demo interface for one already-begun frame.
+--
+-- The context is mutated by opening and closing containers and adding nodes.
+-- The growing panel receives all remaining vertical space, so resizing the
+-- window changes only the panel and leaves the button labels at fit content.
+declare_demo_interface = ( mut interface_context: tesela::InterfaceContext, window_width_pixels: int, window_height_pixels: int) -> void
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
+  root_style.height = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
+  root_style.padding = types::uniform_padding(constants::root_padding_pixels)
+  root_style.gap = constants::root_gap_pixels
+  root_style.background_color = create_root_background_color()
+  interface_context.open_column(root_style)
+
+  mut header_style = types::LayoutStyle()
+  header_style.width = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
+  header_style.gap = constants::header_gap_pixels
+  header_style.cross_axis_alignment = types::CrossAxisAlignment::Center
+  interface_context.open_row(header_style)
+
+  mut title_style = types::LayoutStyle()
+  title_style.text_color = create_primary_text_color()
+  title_style.font_size = constants::title_font_size_pixels
+  interface_context.add_text(constants::window_title, title_style)
+
+  mut spacer_style = types::LayoutStyle()
+  spacer_style.width = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
+  interface_context.add_box(spacer_style)
+
+  mut button_style = types::LayoutStyle()
+  button_style.width = types::Size(types::SizePolicy::FitContent)
+  button_style.height = types::Size(types::SizePolicy::FitContent)
+  button_style.padding = types::PaddingEdges(constants::button_vertical_padding_pixels, constants::button_horizontal_padding_pixels, constants::button_vertical_padding_pixels, constants::button_horizontal_padding_pixels)
+  button_style.text_color = color::white()
+  button_style.font_size = constants::button_font_size_pixels
+  button_style.corner_radius = constants::button_corner_radius_pixels
+  button_style.background_color = create_save_button_color()
+  interface_context.add_text("Save", button_style)
+  button_style.background_color = create_cancel_button_color()
+  interface_context.add_text("Cancel", button_style)
+
+  interface_context.close_container()
+
+  mut panel_style = types::LayoutStyle()
+  panel_style.width = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
+  panel_style.height = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
+  panel_style.background_color = create_panel_background_color()
+  panel_style.corner_radius = constants::panel_corner_radius_pixels
+  interface_context.add_box(panel_style)
+
+  mut footer_style = types::LayoutStyle()
+  footer_style.padding = types::uniform_padding(constants::footer_padding_pixels)
+  footer_style.text_color = create_secondary_text_color()
+  footer_style.font_size = constants::footer_font_size_pixels
+  footer_message = "Layout only: Save and Cancel are styled text, not interactive buttons. Resize the window to see the panel absorb the change. Viewport: #{window_width_pixels} x #{window_height_pixels}."
+  interface_context.add_text(footer_message, footer_style)
+
+  interface_context.close_container()
+
+main = -> void
+  window = penguray::Window(constants::initial_window_width_pixels, constants::initial_window_height_pixels, constants::window_title)
+  window.set_target_fps(constants::target_frames_per_second)
+  window.set_min_size(constants::minimum_window_width_pixels, constants::minimum_window_height_pixels)
+  font_handle = penguray::default_font(window)
+  mut interface_context = tesela::InterfaceContext(renderer::create_text_measurer(font_handle))
+
+  while not window.should_close()
+    frame = window.begin_frame()
+    renderer::clear_background(ref(frame), create_window_background_color())
+
+    viewport_width_pixels = window.width()
+    viewport_height_pixels = window.height()
+    interface_context.begin_frame(types::Dimensions(viewport_width_pixels as double, viewport_height_pixels as double))
+    declare_demo_interface( mut interface_context, viewport_width_pixels, viewport_height_pixels)
+    commands = interface_context.finish_frame()
+    renderer::execute_render_commands(commands, ref(frame), font_handle)

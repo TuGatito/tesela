@@ -1,0 +1,153 @@
+-- Public Tesela interface context: per-frame declaration, layout, and commands.
+--
+-- This module owns the reusable node arena and exposes the immediate-mode
+-- declaration API. It does not open windows, measure fonts itself, process input,
+-- or draw anything; callers inject a text measurer and execute returned commands.
+-- It depends on the standard assertion module and on Tesela's types, validation,
+-- layout, and command-emission modules. The context owns its arena, open-container
+-- stack, root list, viewport, and measurer copy; begin_frame clears frame state
+-- while preserving vector capacity, and returned commands own copied values.
+realm tesela
+
+invoke "std/assert"
+invoke "./types" as types
+invoke "./validation" as validation
+invoke "./layout" as layout
+invoke "./commands" as commands
+
+-- Immediate-mode user-interface context for one application.
+--
+-- Create one context with a renderer-supplied text measurer, then call
+-- begin_frame, declaration methods, and finish_frame in a loop. Mutation methods
+-- require a `mut` binding. The context keeps no implicit global state and can be
+-- reused across frames.
+rune InterfaceContext
+  -- Per-frame node arena. Entries are appended during declaration and cleared at
+  -- the next begin_frame; capacity is preserved across frames.
+  private layout_nodes: vector<types::LayoutNode> = []
+  -- Arena indices of currently open containers, innermost last.
+  private open_container_indices: vector<size_t> = []
+  -- Arena indices of top-level nodes declared outside any open container.
+  private root_node_indices: vector<size_t> = []
+  -- Viewport dimensions for the active frame in logical pixels.
+  private viewport_dimensions: types::Dimensions = types::Dimensions()
+  -- Renderer-supplied text measurer copied for the context lifetime.
+  private text_measurer: types::TextMeasurer
+  -- True between a successful begin_frame and the matching finish_frame.
+  private is_frame_active: bool = false
+
+  -- Creates a context that measures text through the supplied measurer.
+  --
+  -- The measurer function value is stored by copy for the context lifetime.
+  constructor(text_measurer: types::TextMeasurer)
+    @text_measurer = text_measurer
+
+enchanting InterfaceContext
+  -- Validates a style for one declaration operation and panics on failure.
+  private check_style = (style: types::LayoutStyle, operation_name: string) -> void
+    validation_message = validation::validate_layout_style(style, operation_name)
+    if validation_message.is_some()
+      assert::fail(validation_message.value())
+
+  -- Appends a node to the arena and attaches it to the current parent or roots.
+  --
+  -- Returns the new node's stable arena index. Mutates the arena, the current
+  -- parent's child list, or the root list.
+  private mut append_node = (node: types::LayoutNode) -> size_t
+    node_index = @layout_nodes.size()
+    @layout_nodes.push(node)
+    if @open_container_indices.is_empty()
+      @root_node_indices.push(node_index)
+    else
+      parent_index = @open_container_indices[#@open_container_indices - 1]
+      @layout_nodes[parent_index].children.push(node_index)
+    node_index
+
+  -- Validates and opens a container of the requested direction.
+  private mut start_container = (style: types::LayoutStyle, direction: types::LayoutDirection, operation_name: string) -> void
+    @.check_style(style, operation_name)
+    mut node = types::LayoutNode()
+    node.style = style
+    node.content = types::NodeContent::Container(direction)
+    node_index = @.append_node(node)
+    @open_container_indices.push(node_index)
+
+  -- Starts a frame and clears the previous frame arena while keeping capacity.
+  --
+  -- viewport is the logical pixel size of the available drawing area. Panics if
+  -- a frame is already active or viewport dimensions are not finite and
+  -- nonnegative. Requires a `mut` context binding.
+  mut begin_frame = (viewport: types::Dimensions) -> void
+    validation_message = validation::validate_begin_frame(@is_frame_active, viewport)
+    if validation_message.is_some()
+      assert::fail(validation_message.value())
+    @layout_nodes.clear()
+    @open_container_indices.clear()
+    @root_node_indices.clear()
+    @viewport_dimensions = viewport
+    @is_frame_active = true
+
+  -- Opens a column container and makes it the parent of following declarations.
+  --
+  -- style must contain finite nonnegative dimensions and valid limits. Panics
+  -- with an English message when validation fails. Requires a `mut` binding.
+  mut open_column = (style: types::LayoutStyle) -> void
+    @.start_container(style, types::LayoutDirection::Column, "open column")
+
+  -- Opens a row container and makes it the parent of following declarations.
+  --
+  -- style must contain finite nonnegative dimensions and valid limits. Panics
+  -- with an English message when validation fails. Requires a `mut` binding.
+  mut open_row = (style: types::LayoutStyle) -> void
+    @.start_container(style, types::LayoutDirection::Row, "open row")
+
+  -- Adds a leaf box with no text content to the current parent or roots.
+  --
+  -- style must contain finite nonnegative dimensions and valid limits. Panics
+  -- with an English message when validation fails. Requires a `mut` binding.
+  mut add_box = (style: types::LayoutStyle) -> void
+    @.check_style(style, "add box")
+    mut node = types::LayoutNode()
+    node.style = style
+    node.content = types::NodeContent::Box
+    @.append_node(node)
+
+  -- Adds a text leaf with an owned copy of text to the current parent or roots.
+  --
+  -- style must contain finite nonnegative dimensions, a positive font size, and
+  -- valid limits. Panics with an English message when validation fails. The
+  -- caller may release its string immediately after this call. Requires a `mut`
+  -- binding.
+  mut add_text = (text: string, style: types::LayoutStyle) -> void
+    @.check_style(style, "add text")
+    mut node = types::LayoutNode()
+    node.style = style
+    node.content = types::NodeContent::Text(text)
+    @.append_node(node)
+
+  -- Closes the innermost open container.
+  --
+  -- Panics with an English message when no container is open. Requires a `mut`
+  -- context binding.
+  mut close_container = -> void
+    validation_message = validation::validate_close_container( not @open_container_indices.is_empty())
+    if validation_message.is_some()
+      assert::fail(validation_message.value())
+    @open_container_indices.pop()
+
+  -- Completes the frame, runs layout, and returns owned render commands.
+  --
+  -- Validates that a frame is active, no container remains open, and exactly one
+  -- root exists; any failure panics with an English message. Measures and arranges
+  -- nodes in the viewport using the injected text measurer, then emits commands in
+  -- declaration order. The returned vector owns copies of its text strings and
+  -- remains valid after the next frame starts or the context is destroyed.
+  -- Requires a `mut` context binding.
+  mut finish_frame = -> vector<types::RenderCommand>
+    validation_message = validation::validate_finish_frame(@is_frame_active, #@open_container_indices, #@root_node_indices)
+    if validation_message.is_some()
+      assert::fail(validation_message.value())
+    root_index = @root_node_indices[0]
+    layout::measure_and_arrange_root( mut @layout_nodes, root_index, @viewport_dimensions, @text_measurer)
+    @is_frame_active = false
+    commands::emit_render_commands(@layout_nodes, root_index)

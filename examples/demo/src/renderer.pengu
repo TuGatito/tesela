@@ -1,0 +1,78 @@
+-- Raylib command renderer and text measurer for the Tesela demo.
+--
+-- Responsibility: translate Tesela render commands into Raylib draw calls and
+-- measure text with a Raylib font. It does not compute layout, declare nodes,
+-- own the interface context, or decide visual styling beyond executing the
+-- supplied command values. Dependencies: Tesela core types, the local demo
+-- constants, and the safe Raylib bindings. Ownership: commands are borrowed,
+-- the frame guard is borrowed, and the font handle is copied as a shared
+-- handle; this module owns no persistent resources.
+realm tesela_demo_renderer
+
+invoke "std/color"
+invoke "std/math"
+invoke "raylib_penguscript/native/raylib.d" as rl
+invoke "raylib_penguscript/src/penguray"
+invoke "./constants" as constants
+invoke "../../../src/types" as types
+
+-- Converts a Tesela color into the Raylib color representation.
+convert_color_to_raylib_color = (color: color::Color) -> rl::Color
+  rl::Color(uint8_t::from(color.red8()), uint8_t::from(color.green8()), uint8_t::from(color.blue8()), uint8_t::from(color.alpha8()))
+
+-- Clears the frame with the supplied background color.
+clear_background = (frame: ref<penguray::FrameGuard>, background_color: color::Color) -> void
+  frame.clear_background(convert_color_to_raylib_color(background_color))
+
+-- Builds a Tesela text measurer backed by the supplied Raylib font handle.
+--
+-- The returned measurer copies the shared font handle into its closure, so the
+-- font remains valid for as long as the measurer lives. The caller owns the
+-- returned measurer and its callback value.
+create_text_measurer = (font_handle: penguray::FontHandle) -> types::TextMeasurer
+  measure_with_font = (text: string, font_size_pixels: double) -> types::Dimensions
+    measured_size = font_handle.measure(text, float::from(font_size_pixels), float::from(constants::text_spacing_pixels))
+    types::Dimensions(measured_size.x as double, measured_size.y as double)
+  types::TextMeasurer(measure_with_font)
+
+-- Executes one background rectangle command on the frame.
+--
+-- Empty or negative rectangles are skipped because Raylib rejects them; Tesela
+-- already clamps layout extents to nonnegative values. The frame is borrowed and
+-- not retained.
+execute_background_rectangle = (background: types::BackgroundRectangleData, frame: ref<penguray::FrameGuard>) -> void
+  rectangle = background.rectangle
+  if rectangle.width <= 0.0 or rectangle.height <= 0.0
+    return
+
+  raylib_rectangle = rl::Rectangle(float::from(rectangle.x), float::from(rectangle.y), float::from(rectangle.width), float::from(rectangle.height))
+  raylib_color = convert_color_to_raylib_color(background.color)
+  if background.corner_radius > 0.0
+    minimum_dimension = math::min(rectangle.width, rectangle.height)
+    roundness = math::clamp(background.corner_radius / minimum_dimension, 0.0, 1.0)
+    frame.draw_rectangle_rounded(raylib_rectangle, float::from(roundness), constants::rounded_rectangle_segments, raylib_color)
+  else
+    frame.draw_rectangle(raylib_rectangle, raylib_color)
+
+-- Executes one text label command on the frame using the supplied font.
+--
+-- The frame and font handle are borrowed for the duration of the call and are
+-- not retained. Text wrapping and clipping are not part of version zero.
+execute_text_label = (label: types::TextLabelData, frame: ref<penguray::FrameGuard>, font_handle: penguray::FontHandle) -> void
+  raylib_position = rl::Vector2(float::from(label.position.x), float::from(label.position.y))
+  font_handle.draw(frame, label.text, raylib_position, float::from(label.font_size), float::from(constants::text_spacing_pixels), convert_color_to_raylib_color(label.color))
+
+-- Executes every render command in declaration order.
+--
+-- Commands are read from the borrowed vector; the renderer never mutates or
+-- retains them. Command data values are copied out through accessor methods so
+-- this module does not need to match imported omens.
+execute_render_commands = (commands: vector<types::RenderCommand>, frame: ref<penguray::FrameGuard>, font_handle: penguray::FontHandle) -> void
+  for command in commands
+    background = command.as_background_rectangle()
+    if background.is_some()
+      execute_background_rectangle(background.value(), frame)
+
+    label = command.as_text_label()
+    if label.is_some()
+      execute_text_label(label.value(), frame, font_handle)

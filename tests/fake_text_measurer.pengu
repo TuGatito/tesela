@@ -1,0 +1,22 @@
+-- Deterministic text measurer used by windowless layout tests.
+--
+-- This module provides a fake measurement function whose results can be
+-- predicted exactly from text byte length and font size. It does not load fonts,
+-- inspect glyphs, or depend on any renderer. It owns no resources.
+realm tesela_fake_text_measurer
+
+invoke "std/int"
+invoke "../src/types" as types
+
+-- Width in logical pixels assigned to each text byte at font size 1.0.
+private fake_text_width_per_byte = 0.5
+
+-- Measures text as half its byte length times the font size, with height equal
+-- to the font size. All values are logical pixels.
+fake_measure_text = (text: string, font_size: double) -> types::Dimensions
+  byte_count = int::try_from(#text).value_or(0).to_double()
+  types::Dimensions(byte_count * font_size * fake_text_width_per_byte, font_size)
+
+-- Creates a deterministic measurer for layout tests.
+fake_text_measurer = -> types::TextMeasurer
+  types::TextMeasurer(fake_measure_text)

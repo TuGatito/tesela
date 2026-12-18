@@ -1,0 +1,17 @@
+[package]
+name = "tesela-demo"
+version = "0.1.0"
+type = "bin"
+kind = "pengu"
+entry = "src/main.pengu"
+description = "Raylib demo application showing Tesela layout and render commands."
+license = "MIT"
+
+[android]
+package = "apk"
+application_id = "org.tugatito.teselademo"
+label = "Tesela Demo"
+orientation = "landscape"
+
+[dependencies.raylib_penguscript]
+git = "file:///home/tugatito/Documentos/GitHub/raylib-penguscript"

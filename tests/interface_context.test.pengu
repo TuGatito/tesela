@@ -1,0 +1,187 @@
+-- Behavioral tests for InterfaceContext frames, commands, and reuse.
+--
+-- These tests exercise the public declaration API with the deterministic fake
+-- measurer. They do not open a window or depend on Raylib.
+realm tesela_interface_context_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+-- Named test values keep expected geometry readable.
+private test_viewport_width = 300.0
+private test_viewport_height = 200.0
+private test_root_padding = 10.0
+private test_root_gap = 8.0
+private test_button_padding = 8.0
+private test_button_vertical_padding = 4.0
+private test_button_gap = 6.0
+private test_button_font_size = 16.0
+private test_button_corner_radius = 4.0
+private test_footer_font_size = 12.0
+private test_footer_padding = 2.0
+private test_panel_corner_radius = 6.0
+private test_expected_command_count = 7
+
+-- Declares the representative demo-like frame used by several tests.
+declare_sample_frame = ( mut interface_context: tesela::InterfaceContext, viewport: types::Dimensions) -> void
+  interface_context.begin_frame(viewport)
+
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::Size(types::SizePolicy::Grow(1.0))
+  root_style.height = types::Size(types::SizePolicy::Grow(1.0))
+  root_style.padding = types::uniform_padding(test_root_padding)
+  root_style.gap = test_root_gap
+  root_style.background_color = color::from_rgb8(24, 28, 40)
+  interface_context.open_column(root_style)
+
+  mut header_style = types::LayoutStyle()
+  header_style.gap = test_button_gap
+  interface_context.open_row(header_style)
+
+  mut button_style = types::LayoutStyle()
+  button_style.width = types::Size(types::SizePolicy::FitContent)
+  button_style.height = types::Size(types::SizePolicy::FitContent)
+  button_style.padding = types::PaddingEdges(test_button_vertical_padding, test_button_padding, test_button_vertical_padding, test_button_padding)
+  button_style.background_color = color::from_rgb8(70, 120, 200)
+  button_style.text_color = color::white()
+  button_style.font_size = test_button_font_size
+  button_style.corner_radius = test_button_corner_radius
+  interface_context.add_text("Save", button_style)
+  interface_context.add_text("Cancel", button_style)
+  interface_context.close_container()
+
+  mut panel_style = types::LayoutStyle()
+  panel_style.width = types::Size(types::SizePolicy::Grow(1.0))
+  panel_style.height = types::Size(types::SizePolicy::Grow(1.0))
+  panel_style.background_color = color::from_rgb8(40, 48, 68)
+  panel_style.corner_radius = test_panel_corner_radius
+  interface_context.add_box(panel_style)
+
+  mut footer_style = types::LayoutStyle()
+  footer_style.padding = types::uniform_padding(test_footer_padding)
+  footer_style.text_color = color::from_rgb8(180, 190, 210)
+  footer_style.font_size = test_footer_font_size
+  interface_context.add_text("Ready", footer_style)
+
+  interface_context.close_container()
+
+-- Returns rectangle command data at a command index for assertions.
+rectangle_command = (commands: vector<types::RenderCommand>, command_index: int) -> types::BackgroundRectangleData
+  commands[command_index].as_background_rectangle().value()
+
+-- Returns text command data at a command index for assertions.
+text_command = (commands: vector<types::RenderCommand>, command_index: int) -> types::TextLabelData
+  commands[command_index].as_text_label().value()
+
+complete_frame_emits_commands_in_declaration_order = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
+  commands = interface_context.finish_frame()
+  test::equal<size_t>(#commands, size_t::from(test_expected_command_count), "complete frame emits expected command count")
+
+  root_background = rectangle_command(commands, 0)
+  test::equal<double>(root_background.rectangle.width, test_viewport_width, "root background fills viewport width")
+  test::equal<double>(root_background.rectangle.height, test_viewport_height, "root background fills viewport height")
+
+  save_background = rectangle_command(commands, 1)
+  test::equal<double>(save_background.rectangle.x, 10.0, "save button starts at root inner origin")
+  test::equal<double>(save_background.rectangle.width, 48.0, "save button width includes text and padding")
+  test::equal<double>(save_background.rectangle.height, 24.0, "save button height includes text and padding")
+  test::equal<double>(save_background.corner_radius, test_button_corner_radius, "save button keeps corner radius")
+
+  save_text = text_command(commands, 2)
+  test::equal<string>(save_text.text, "Save", "save button text command follows its background")
+  test::equal<double>(save_text.position.x, 18.0, "save text starts after left padding")
+  test::equal<double>(save_text.position.y, 14.0, "save text starts after top padding")
+  test::equal<double>(save_text.font_size, test_button_font_size, "save text keeps font size")
+
+  cancel_background = rectangle_command(commands, 3)
+  test::equal<double>(cancel_background.rectangle.x, 64.0, "cancel button follows save with gap")
+  test::equal<double>(cancel_background.rectangle.width, 64.0, "cancel button width includes text and padding")
+
+  cancel_text = text_command(commands, 4)
+  test::equal<string>(cancel_text.text, "Cancel", "cancel button text command follows its background")
+  test::equal<double>(cancel_text.position.x, 72.0, "cancel text starts after left padding")
+
+  panel_background = rectangle_command(commands, 5)
+  test::equal<double>(panel_background.rectangle.x, 10.0, "growing panel starts at root content origin")
+  test::equal<double>(panel_background.rectangle.y, 42.0, "growing panel starts below header and gap")
+  test::equal<double>(panel_background.rectangle.width, 280.0, "growing panel fills root inner width")
+  test::equal<double>(panel_background.rectangle.height, 124.0, "growing panel absorbs remaining main-axis space")
+  test::equal<double>(panel_background.corner_radius, test_panel_corner_radius, "panel keeps corner radius")
+
+  footer_text = text_command(commands, 6)
+  test::equal<string>(footer_text.text, "Ready", "footer emits its English text")
+  test::equal<double>(footer_text.position.x, 12.0, "footer text starts after left padding")
+  test::equal<double>(footer_text.position.y, 176.0, "footer text follows growing panel and gap")
+
+closing_container_allows_sibling_children = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  interface_context.begin_frame(types::Dimensions(100.0, 50.0))
+
+  mut column_style = types::LayoutStyle()
+  column_style.width = types::Size(types::SizePolicy::Grow(1.0))
+  column_style.height = types::Size(types::SizePolicy::Grow(1.0))
+  interface_context.open_column(column_style)
+  interface_context.open_row(types::LayoutStyle())
+  interface_context.close_container()
+
+  mut leaf_style = types::LayoutStyle()
+  leaf_style.background_color = color::white()
+  interface_context.add_box(leaf_style)
+  interface_context.close_container()
+  commands = interface_context.finish_frame()
+  test::equal<size_t>(#commands, size_t::from(1), "closed containers emit no background and box emits one command")
+
+resizing_viewport_changes_only_growing_panel = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
+  initial_commands = interface_context.finish_frame()
+  initial_save = rectangle_command(initial_commands, 1)
+
+  wider_viewport_width = 420.0
+  taller_viewport_height = 340.0
+  declare_sample_frame( mut interface_context, types::Dimensions(wider_viewport_width, taller_viewport_height))
+  resized_commands = interface_context.finish_frame()
+  resized_panel = rectangle_command(resized_commands, 5)
+  resized_save = rectangle_command(resized_commands, 1)
+
+  test::equal<double>(resized_panel.rectangle.width, 400.0, "panel absorbs horizontal viewport growth")
+  test::equal<double>(resized_panel.rectangle.height, 264.0, "panel absorbs vertical viewport growth")
+  test::equal<double>(resized_save.rectangle.width, initial_save.rectangle.width, "button remains fit-content on resize")
+
+repeated_frames_reuse_capacity_without_stale_state = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut frame_index = 0
+  while frame_index < 5
+    declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
+    commands = interface_context.finish_frame()
+    test::equal<size_t>(#commands, size_t::from(test_expected_command_count), "repeated frame keeps the same command count")
+    test::equal<string>(text_command(commands, 2).text, "Save", "repeated frame keeps current frame text")
+    frame_index += 1
+
+owned_commands_remain_valid_after_next_frame = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
+  previous_commands = interface_context.finish_frame()
+
+  interface_context.begin_frame(types::Dimensions(80.0, 40.0))
+  mut leaf_style = types::LayoutStyle()
+  leaf_style.background_color = color::white()
+  interface_context.add_box(leaf_style)
+  current_commands = interface_context.finish_frame()
+
+  test::equal<size_t>(#current_commands, size_t::from(1), "next frame replaces previous nodes")
+  test::equal<size_t>(#previous_commands, size_t::from(test_expected_command_count), "previous command vector keeps its size")
+  test::equal<string>(text_command(previous_commands, 2).text, "Save", "previous command keeps owned text copy")
+  test::equal<double>(rectangle_command(previous_commands, 5).rectangle.width, 280.0, "previous command keeps owned geometry")
+
+main = ->
+  complete_frame_emits_commands_in_declaration_order()
+  closing_container_allows_sibling_children()
+  resizing_viewport_changes_only_growing_panel()
+  repeated_frames_reuse_capacity_without_stale_state()
+  owned_commands_remain_valid_after_next_frame()

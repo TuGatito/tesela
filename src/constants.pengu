@@ -1,0 +1,25 @@
+-- Named defaults and unit constants for Tesela layout and styling.
+--
+-- All spatial values in Tesela are logical pixels, with the origin at the
+-- top-left corner of the viewport and positive axes increasing rightward and
+-- downward. This module does not perform layout, validation, or rendering.
+-- It depends on no other module and owns no resources.
+realm tesela_constants
+
+-- Default font size in logical pixels for text nodes.
+default_font_size_pixels = 16.0
+
+-- Default gap between adjacent children in logical pixels.
+default_gap_pixels = 0.0
+
+-- Default corner radius for rounded background rectangles in logical pixels.
+default_corner_radius_pixels = 0.0
+
+-- Smallest valid extent for sizes, padding, gaps, and font sizes.
+minimum_size_extent_pixels = 0.0
+
+-- Smallest valid grow weight; weights must be strictly greater than this value.
+minimum_grow_weight = 0.0
+
+-- Fraction of free cross-axis space placed before a centered child.
+center_alignment_factor = 0.5
