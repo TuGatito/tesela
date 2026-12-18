@@ -77,11 +77,15 @@ enchanting InterfaceContext
   private pointer_storage_key = (pointer_id: types::PointerId) -> string
     "#{pointer_id.value}"
 
-  -- Clamps a scroll offset to the negative range from minus maximum to zero.
-  private clamp_scroll_value = (value: double, maximum_magnitude: double) -> double
+  -- Clamps a scroll offset between negative trailing overflow and positive leading overflow.
+  private clamp_scroll_value = (value: double, maximum_magnitude: double, leading_capacity: double = 0.0) -> double
+    mut lower_bound = -maximum_magnitude
     if maximum_magnitude < constants::minimum_size_extent_pixels
-      return constants::minimum_size_extent_pixels
-    math::clamp(value, -maximum_magnitude, constants::minimum_size_extent_pixels)
+      lower_bound = constants::minimum_size_extent_pixels
+    mut upper_bound = leading_capacity
+    if leading_capacity < constants::minimum_size_extent_pixels
+      upper_bound = constants::minimum_size_extent_pixels
+    math::clamp(value, lower_bound, upper_bound)
 
   -- Panics with an English message when validation returned an error.
   private check_validation_message = (validation_message: string?) -> void
@@ -156,7 +160,13 @@ enchanting InterfaceContext
     mut old_offset = types::Position()
     if identifier.value() in @scroll_offsets
       old_offset = @scroll_offsets[identifier.value()]
-    new_offset = types::Position(@.clamp_scroll_value(old_offset.x, maximum_x), @.clamp_scroll_value(old_offset.y, maximum_y))
+    mut leading_x = constants::minimum_size_extent_pixels
+    mut leading_y = constants::minimum_size_extent_pixels
+    if node.style.overflow_horizontal.is_scroll()
+      leading_x = node.scroll_leading_overflow.width
+    if node.style.overflow_vertical.is_scroll()
+      leading_y = node.scroll_leading_overflow.height
+    new_offset = types::Position(@.clamp_scroll_value(old_offset.x, maximum_x, leading_x), @.clamp_scroll_value(old_offset.y, maximum_y, leading_y))
     changed = new_offset.x != old_offset.x or new_offset.y != old_offset.y
     if not(identifier.value() in @scroll_offsets)
       @scroll_offsets.insert(identifier.value(), new_offset)
@@ -197,7 +207,13 @@ enchanting InterfaceContext
     mut old_offset = types::Position()
     if identifier.value() in @scroll_offsets
       old_offset = @scroll_offsets[identifier.value()]
-    new_offset = types::Position(@.clamp_scroll_value(requested_offset.x, maximum_x), @.clamp_scroll_value(requested_offset.y, maximum_y))
+    mut leading_x = constants::minimum_size_extent_pixels
+    mut leading_y = constants::minimum_size_extent_pixels
+    if node.style.overflow_horizontal.is_scroll()
+      leading_x = node.scroll_leading_overflow.width
+    if node.style.overflow_vertical.is_scroll()
+      leading_y = node.scroll_leading_overflow.height
+    new_offset = types::Position(@.clamp_scroll_value(requested_offset.x, maximum_x, leading_x), @.clamp_scroll_value(requested_offset.y, maximum_y, leading_y))
     actual_delta = types::Position(new_offset.x - old_offset.x, new_offset.y - old_offset.y)
     if not(identifier.value() in @scroll_offsets)
       @scroll_offsets.insert(identifier.value(), new_offset)
@@ -645,6 +661,9 @@ enchanting InterfaceContext
         if identifier.value() in @interaction_states
           state = @interaction_states[identifier.value()]
         visual = resolver.value().resolve(state)
+        validation_error = validation::validate_visual_style(visual, "resolve visual style")
+        if validation_error.is_some()
+          assert::fail(validation_error.value())
         if visual.background_color.is_some()
           @layout_nodes[index].style.background_color = visual.background_color
         if visual.text_color.is_some()
@@ -835,7 +854,7 @@ enchanting InterfaceContext
       maximum_x = constants::minimum_size_extent_pixels
     if maximum_y < constants::minimum_size_extent_pixels
       maximum_y = constants::minimum_size_extent_pixels
-    types::ScrollState(offset_value, types::Position(maximum_x, maximum_y), node.scroll_viewport_size, node.scroll_content_size)
+    types::ScrollState(offset_value, types::Position(maximum_x, maximum_y), node.scroll_viewport_size, node.scroll_content_size, node.scroll_leading_overflow)
 
   -- Returns the currently focused node identifier during or after a frame.
   focused_node = -> types::NodeId?

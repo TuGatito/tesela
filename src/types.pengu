@@ -265,12 +265,15 @@ rune Size
   shrink_weight: double = constants::default_shrink_weight
   minimum: double = 0.0
   maximum: double? = none
-  constructor(basis: SizeBasis = SizeBasis::FitContent, grow_weight: double = 0.0, shrink_weight: double = constants::default_shrink_weight, minimum: double = 0.0, maximum: double? = none)
+  -- When true, minimum replaces the automatic min-content floor (CSS min-width: 0 behavior).
+  minimum_overrides_intrinsic: bool = false
+  constructor(basis: SizeBasis = SizeBasis::FitContent, grow_weight: double = 0.0, shrink_weight: double = constants::default_shrink_weight, minimum: double = 0.0, maximum: double? = none, minimum_overrides_intrinsic: bool = false)
     @basis = basis
     @grow_weight = grow_weight
     @shrink_weight = shrink_weight
     @minimum = minimum
     @maximum = maximum
+    @minimum_overrides_intrinsic = minimum_overrides_intrinsic
 
 -- Creates a fit-content size request.
 fit_content_size = -> Size
@@ -290,6 +293,14 @@ viewport_percent_size = (percentage: double) -> Size
 -- Creates a grow request with weight and fit-content basis.
 grow_size = (weight: double, minimum: double = 0.0, maximum: double? = none) -> Size
   Size(SizeBasis::FitContent, weight, constants::default_shrink_weight, minimum, maximum)
+
+-- Creates a size request whose explicit minimum (including zero) overrides the automatic min-content floor.
+shrinkable_size = (minimum: double = 0.0, maximum: double? = none) -> Size
+  Size(SizeBasis::FitContent, 0.0, 1.0, minimum, maximum, true)
+
+-- Creates a fixed size request whose explicit minimum may be smaller than its content floor.
+fixed_shrinkable_size = (pixels: double, minimum: double = 0.0) -> Size
+  Size(SizeBasis::Fixed(pixels), 0.0, constants::default_shrink_weight, minimum, none, true)
 
 -- Main-axis direction of a container.
 omen LayoutDirection
@@ -889,6 +900,8 @@ rune LayoutNode
   scroll_offset: Position = Position()
   scroll_content_size: Dimensions = Dimensions()
   scroll_viewport_size: Dimensions = Dimensions()
+  -- Content extending above/left of the scroll origin, reachable with positive offsets.
+  scroll_leading_overflow: Dimensions = Dimensions()
   text_layout: TextLayout = TextLayout()
   available_text_width_pixels: double? = none
   line_baseline_pixels: double = 0.0
@@ -1531,11 +1544,14 @@ rune ScrollState
   max_offset: Position = Position()
   viewport_size: Dimensions = Dimensions()
   content_size: Dimensions = Dimensions()
-  constructor(offset: Position = Position(), max_offset: Position = Position(), viewport_size: Dimensions = Dimensions(), content_size: Dimensions = Dimensions())
+  -- Positive offset reach available for content above/left of the origin.
+  leading_overflow_size: Dimensions = Dimensions()
+  constructor(offset: Position = Position(), max_offset: Position = Position(), viewport_size: Dimensions = Dimensions(), content_size: Dimensions = Dimensions(), leading_overflow_size: Dimensions = Dimensions())
     @offset = offset
     @max_offset = max_offset
     @viewport_size = viewport_size
     @content_size = content_size
+    @leading_overflow_size = leading_overflow_size
 
 -- Owned result of finish_frame: commands and events remain valid after next frame.
 rune FrameOutput

@@ -4,18 +4,18 @@ Tesela is a declarative immediate-mode user-interface library for PenguScript. E
 
 The core is pure PenguScript with no Raylib, window, FFI, or `unsafe` dependency.
 
-## Current state: version 0.6.0
+## Current state: version 0.7.0
 
 Implemented core and layout capabilities:
 
-- **Flexible sizing**: `Size` separates `SizeBasis` (`FitContent`, `Fixed`, `Percent`, `MinContent`, `ViewportPercent`), `grow_weight`, `shrink_weight`, `minimum`, and `maximum`. Positive main-axis surplus uses bounded iterative grow freezing; deficits shrink proportionally to minimum-content floors.
+- **Flexible sizing**: `Size` separates `SizeBasis` (`FitContent`, `Fixed`, `Percent`, `MinContent`, `ViewportPercent`), `grow_weight`, `shrink_weight`, `minimum`, and `maximum`. Positive main-axis surplus uses bounded iterative grow freezing; deficits shrink proportionally to minimum-content floors. `shrinkable_size(...)` and `fixed_shrinkable_size(...)` set an explicit minimum that overrides the automatic min-content floor, allowing CSS-style `min-width: 0` shrinking.
 - **Intrinsic measurement**: containers, grids, text, and leaves maintain distinct preferred and minimum content sizes. Wrapped flow minimum main extent uses the largest child minimum; fixed bases contribute their explicit minimum; absolute children do not contribute to flow intrinsics.
 - **Aspect ratio**: `LayoutStyle.aspect_ratio` derives the missing definite dimension; explicit width and height take precedence.
 - **Responsive environment**: `LayoutEnvironment` carries viewport, safe-area insets, keyboard insets, device pixel ratio, and text scale. Layout works in logical pixels in the usable viewport; effective text size is `font_size * text_scale`.
-- **Containers**: rows, columns, and grid. Grid supports fixed equal column counts and auto-fit tracks with minimum track width and optional maximum column count, row-major one child per cell. Grid cells honor `justify_self`, `AlignSelf`, percent/viewport/min-content bases, grow fill, aspect ratio, and align-content row distribution.
+- **Containers**: rows, columns, and grid. Grid supports fixed equal column counts and auto-fit tracks with minimum track width and optional maximum column count, row-major one child per cell. Grid intrinsic heights aggregate per-row maxima and include row gaps; `row_gap_pixels`/`column_gap_pixels` on the style take precedence over the definition gap, then fall back to `gap`. Grid cells honor `justify_self`, `AlignSelf`, percent/viewport/min-content bases, grow fill, aspect ratio, and align-content row distribution.
 - **Wrap and alignment**: `FlexWrap::Wrap`, `AlignContent` (including Stretch), `CrossAxisAlignment::Baseline`, `AlignSelf`, `justify_self`, main/cross gaps, `justify_content`, padding, and absolute positioning with `InsetEdges`, `z_index`, and containing blocks. Each wrapped line measures its own cross extent before alignment.
 - **Text**: constrained `TextMeasurer` contract returning lines with widths, heights, baselines, block size, and minimum width. Supports wrap, ellipsis, maximum line count, and text alignment inside nodes. Layout refines constrained width per root subtree with named convergence epsilon bounds.
-- **Overflow and clipping**: `Visible`, `Hidden`, and `Scroll` per axis. Clips are `ClipShape` values with rectangle and corner radius, intersected down the tree and attached to every command. Scroll content bounds derive from final local child geometry without double-counting padding; scroll offsets are retained by `NodeId`.
+- **Overflow and clipping**: `Visible`, `Hidden`, and `Scroll` per axis. Clips are `ClipShape` values with rectangle and corner radius, intersected independently per axis and attached to every command. Content boxes and clips exclude padding and effective border width. Scroll content bounds derive from final local child geometry without double-counting padding, and track leading (left/top) overflow in addition to trailing overflow; scroll offsets can reach both ranges and are retained by `NodeId`.
 - **Overlays**: `open_overlay(style, options, placement)`/`close_overlay()` declare independent root trees measured against the usable viewport. `OverlayPlacement` supports Start/Center/End/Stretch alignment; absolute overlays apply insets inside the usable viewport. All roots paint in stable ascending `z_index` order with main before overlays at ties; overlays escape parent clips and are hit-tested first.
 - **Generic interaction**: pointer IDs, pointer kinds (Mouse/Touch/Pen), typed pointer capture, cancellable pointers, hover only for mouse/pen, typed key codes, directional focus navigation, Tab/Shift+Tab wrapping, focus traps for overlays, focus restoration, activation events for pointer and keyboard, and visual style resolvers. Core has no button types; the reusable button lives in `src/widgets/button.pengu`.
 - **Scroll**: horizontal and vertical scroll containers with wheel delta X/Y, upward chaining of unused delta, retained offsets, `scroll_node`, `scroll_to`, `scroll_metrics`, and bounded clamp/re-layout convergence after every layout.
@@ -80,13 +80,13 @@ main = -> void
 - Shrink reduces main-axis deficit by `shrink_weight` down to `max(minimum, minimum_content_size)`.
 - Grid columns are equal-width tracks inside the inner width, with optional column/row gaps. Grid children resolve width against their track and height against their row; fit-content cells keep their content width unless `justify_self` stretches or grows, and rows distribute free cross space through `align_content`.
 - Wrapped flow lines measure base cross extents without stretching; Stretch alignment then fills the line's final cross extent, and align-content distributes leftover cross space between lines.
-- Overflowing, clipped content remains deterministic and is never shrunk unless shrink weights request it; hit testing respects effective clips including rounded clip bounds.
+- Overflowing, clipped content remains deterministic and is never shrunk unless shrink weights request it; hit testing respects effective per-axis clips including rounded clip bounds. Visible descendants outside an unclipped parent remain hit-testable. Containers propagate their first descendant baseline to parent alignment.
 
 ## Input, focus, and scroll
 
 `FrameInput` carries `pointer_id`-tagged snapshots and chronological events. Pointer events carry kind, position, and primary status. Points captured on press receive release and click only if released inside the captured node; cancelled pointers never click. Focusable nodes are traversed in declaration order; overlays with `traps_focus` confine Tab traversal and restore previous focus when closed. Arrow keys move focus to nearest candidates in the chosen direction.
 
-Scroll containers clip their children and retain offsets by `NodeId`. Wheel events start at the deepest scrollable node under the pointer and propagate leftover delta upward unless a node blocks wheel handling. Offsets are clamped on every layout after resize or content changes.
+Scroll containers clip their children per axis and retain offsets by `NodeId`. Wheel events start at the deepest scrollable node under the pointer and propagate leftover delta upward unless a node blocks wheel handling. Offsets are clamped on every layout after resize or content changes, including positive offsets for content above or left of the origin.
 
 ## Renderer contract
 
@@ -107,6 +107,7 @@ Windowless deterministic tests live in `tests/`:
 - `text_layout.test.pengu`: wrapped padding, ellipsis line limits, and root-subtree refinement isolation.
 - `interaction.test.pengu`: pointer click, capture, cancellation, multi-pointer capture, Tab/arrow focus, focus traps and restore, vertical/horizontal scroll, chaining, programmatic scroll, resize clamping.
 - `commands_validation.test.pengu`: wrapped/ellipsized text, alignment, rounded border/clip, opacity multiplication, primitives, images, custom payloads, validation errors.
+- `layout_p0.test.pengu`: explicit minimum override, overflow hit testing outside unclipped parents, per-axis clipping, negative scroll reach, grid intrinsic height/style gaps, and border-box subtraction.
 
 Run from the repository root:
 
@@ -134,9 +135,9 @@ The demo window is titled `Tesela` and contains a space-between header with real
 
 ## Limitations and roadmap
 
-Not yet implemented: rich text runs, RTL/bidi shaping, font style/line-height customization beyond the measurer, gradients/shadows/transforms, animations, themes, scroll physics/inertia, text input widgets, accessibility semantics, and component widgets beyond the reusable button.
+Not yet implemented: margins and percentage units for padding/gaps/radii, full flex basis/order/reverse, grid track templates/span/placement, sticky/fixed positioning, anchored overlays, scrollbars and touch physics, rich text runs and bidi shaping, font style/line-height customization, gradients/shadows/transforms, animations, themes/tokens, text input, accessibility semantics, virtualization, and component widgets beyond the reusable button.
 
-Next work: theme/style tokens, widget layer (text input, checkbox, scrollbar, lists, menus, dialogs), renderer extraction as a package, DPI-rounded rendering refinements, and platform CI for desktop, web, and Android.
+Next work: finish the P0 measurement/caching and validation pass, then add margins and full units, complete flex/grid, anchored overlays and scrollbars, and the text/input/accessibility contracts described in `docs/PLAN.md`.
 
 ## Compiler notes
 

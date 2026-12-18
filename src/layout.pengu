@@ -107,15 +107,38 @@ cross_axis_size = (style: types::LayoutStyle, main_axis_is_horizontal: bool) -> 
     return style.height
   style.width
 
--- Returns the inner rectangle after removing padding, never negative.
-inner_rectangle = (rectangle: types::Rectangle, padding: types::PaddingEdges) -> types::Rectangle
-  mut inner_width = rectangle.width - padding.horizontal()
-  mut inner_height = rectangle.height - padding.vertical()
+-- Effective border inset per side; border width counts only when a border is painted.
+effective_border_inset = (style: types::LayoutStyle) -> double
+  if style.has_border()
+    return style.border_width_pixels
+  constants::minimum_size_extent_pixels
+
+-- Horizontal padding plus border consumed by a style.
+box_horizontal_inset = (style: types::LayoutStyle) -> double
+  style.padding.horizontal() + effective_border_inset(style) * 2.0
+
+-- Vertical padding plus border consumed by a style.
+box_vertical_inset = (style: types::LayoutStyle) -> double
+  style.padding.vertical() + effective_border_inset(style) * 2.0
+
+-- Content-box left offset from the border box.
+content_offset_x = (style: types::LayoutStyle) -> double
+  style.padding.left + effective_border_inset(style)
+
+-- Content-box top offset from the border box.
+content_offset_y = (style: types::LayoutStyle) -> double
+  style.padding.top + effective_border_inset(style)
+
+-- Returns the content rectangle after removing border and padding, never negative.
+inner_rectangle = (rectangle: types::Rectangle, style: types::LayoutStyle) -> types::Rectangle
+  border_inset = effective_border_inset(style)
+  mut inner_width = rectangle.width - box_horizontal_inset(style)
+  mut inner_height = rectangle.height - box_vertical_inset(style)
   if inner_width < constants::minimum_size_extent_pixels
     inner_width = constants::minimum_size_extent_pixels
   if inner_height < constants::minimum_size_extent_pixels
     inner_height = constants::minimum_size_extent_pixels
-  types::Rectangle(rectangle.x + padding.left, rectangle.y + padding.top, inner_width, inner_height)
+  types::Rectangle(rectangle.x + content_offset_x(style), rectangle.y + content_offset_y(style), inner_width, inner_height)
 
 -- Converts a size_t count to int for spacing formulas.
 count_as_int = (length: size_t) -> int
@@ -250,8 +273,11 @@ calculate_main_axis_extents = (children: vector<size_t>, nodes: vector<types::La
         child_node = nodes[children[shrink_index]]
         size_request = main_axis_size(child_node.style, main_axis_is_horizontal)
         mut floor_value = minimum_extent(child_node, main_axis_is_horizontal)
-        if size_request.minimum > floor_value
+        if size_request.minimum_overrides_intrinsic
           floor_value = size_request.minimum
+        else
+          if size_request.minimum > floor_value
+            floor_value = size_request.minimum
         if final_extents[shrink_index] > floor_value
           active_shrink_weight += main_axis_shrink_weight(child_node, main_axis_is_horizontal)
         shrink_index += size_t::from(1)
@@ -263,8 +289,11 @@ calculate_main_axis_extents = (children: vector<size_t>, nodes: vector<types::La
         child_node = nodes[children[shrink_index]]
         size_request = main_axis_size(child_node.style, main_axis_is_horizontal)
         mut floor_value = minimum_extent(child_node, main_axis_is_horizontal)
-        if size_request.minimum > floor_value
+        if size_request.minimum_overrides_intrinsic
           floor_value = size_request.minimum
+        else
+          if size_request.minimum > floor_value
+            floor_value = size_request.minimum
         if final_extents[shrink_index] > floor_value
           weight = main_axis_shrink_weight(child_node, main_axis_is_horizontal)
           if weight > constants::minimum_grow_weight
@@ -340,7 +369,7 @@ measure_line_cross_extent = (children: vector<size_t>, nodes: vector<types::Layo
 
 -- Measures a box leaf from padding only.
 measure_box_desired_size = (style: types::LayoutStyle) -> types::Dimensions
-  types::Dimensions(style.padding.horizontal(), style.padding.vertical())
+  types::Dimensions(box_horizontal_inset(style), box_vertical_inset(style))
 
 -- Builds a text layout request using the environment text scale.
 build_text_layout_request = (style: types::LayoutStyle, text: string, available_width_pixels: double?, environment: types::LayoutEnvironment) -> types::TextLayoutRequest
@@ -357,11 +386,11 @@ build_text_layout_request = (style: types::LayoutStyle, text: string, available_
 measure_text_desired_size = (style: types::LayoutStyle, text: string, measurer: types::TextMeasurer, available_width_pixels: double?, environment: types::LayoutEnvironment) -> types::Dimensions
   request = build_text_layout_request(style, text, available_width_pixels, environment)
   layout_value = measurer.measure(request)
-  minimum_width = layout_value.minimum_width_pixels + style.padding.horizontal()
-  fit_width = layout_value.block_size.width + style.padding.horizontal()
-  fit_height = layout_value.block_size.height + style.padding.vertical()
+  minimum_width = layout_value.minimum_width_pixels + box_horizontal_inset(style)
+  fit_width = layout_value.block_size.width + box_horizontal_inset(style)
+  fit_height = layout_value.block_size.height + box_vertical_inset(style)
   usable = environment.usable_viewport_rectangle()
-  types::Dimensions(resolve_basis_extent(style.width.basis, minimum_width, fit_width, none, usable.width), resolve_basis_extent(style.height.basis, style.padding.vertical(), fit_height, none, usable.height))
+  types::Dimensions(resolve_basis_extent(style.width.basis, minimum_width, fit_width, none, usable.width), resolve_basis_extent(style.height.basis, box_vertical_inset(style), fit_height, none, usable.height))
 
 -- Stores measured text layout, baseline, and desired/minimum sizes.
 store_text_measurement = ( mut node: types::LayoutNode, available_width_pixels: double?, environment: types::LayoutEnvironment, measurer: types::TextMeasurer) -> types::Dimensions
@@ -372,11 +401,11 @@ store_text_measurement = ( mut node: types::LayoutNode, available_width_pixels: 
   request = build_text_layout_request(node.style, text_value.value(), available_width_pixels, environment)
   layout_value = measurer.measure(request)
   node.text_layout = layout_value
-  node.line_baseline_pixels = layout_value.first_baseline_pixels + node.style.padding.top
-  minimum_width = layout_value.minimum_width_pixels + node.style.padding.horizontal()
-  minimum_height = layout_value.block_size.height + node.style.padding.vertical()
-  fit_width = layout_value.block_size.width + node.style.padding.horizontal()
-  fit_height = layout_value.block_size.height + node.style.padding.vertical()
+  node.line_baseline_pixels = layout_value.first_baseline_pixels + content_offset_y(node.style)
+  minimum_width = layout_value.minimum_width_pixels + box_horizontal_inset(node.style)
+  minimum_height = layout_value.block_size.height + box_vertical_inset(node.style)
+  fit_width = layout_value.block_size.width + box_horizontal_inset(node.style)
+  fit_height = layout_value.block_size.height + box_vertical_inset(node.style)
   node.desired_size = resolve_measured_dimensions(node.style, minimum_width, fit_width, minimum_height, fit_height, environment, none, none)
   node.minimum_content_size = types::Dimensions(clamp_extent_to_size_limits(minimum_width, node.style.width), clamp_extent_to_size_limits(minimum_height, node.style.height))
   node.desired_size
@@ -395,19 +424,19 @@ leaf_intrinsic_size = (node: types::LayoutNode) -> types::Dimensions
     mut height = line_value.start_offset.y
     if line_value.end_offset.y > height
       height = line_value.end_offset.y
-    return types::Dimensions(width + line_value.thickness_pixels + node.style.padding.horizontal(), height + line_value.thickness_pixels + node.style.padding.vertical())
+    return types::Dimensions(width + line_value.thickness_pixels + box_horizontal_inset(node.style), height + line_value.thickness_pixels + box_vertical_inset(node.style))
   image_content = node.content.as_image()
   if image_content.is_some()
     intrinsic = image_content.value().intrinsic_size
-    return types::Dimensions(intrinsic.width + node.style.padding.horizontal(), intrinsic.height + node.style.padding.vertical())
+    return types::Dimensions(intrinsic.width + box_horizontal_inset(node.style), intrinsic.height + box_vertical_inset(node.style))
   custom_content = node.content.as_custom()
   if custom_content.is_some()
     intrinsic = custom_content.value().intrinsic_size
-    return types::Dimensions(intrinsic.width + node.style.padding.horizontal(), intrinsic.height + node.style.padding.vertical())
-  types::Dimensions(node.style.padding.horizontal(), node.style.padding.vertical())
+    return types::Dimensions(intrinsic.width + box_horizontal_inset(node.style), intrinsic.height + box_vertical_inset(node.style))
+  types::Dimensions(box_horizontal_inset(node.style), box_vertical_inset(node.style))
 
 -- Returns grid column count for available width and definition.
-grid_column_count = (definition: types::GridDefinition, inner_width: double) -> int
+grid_column_count = (definition: types::GridDefinition, inner_width: double, column_gap: double = constants::default_gap_pixels) -> int
   fixed_count = definition.columns.fixed_column_count()
   if fixed_count.is_some()
     return fixed_count.value()
@@ -415,12 +444,9 @@ grid_column_count = (definition: types::GridDefinition, inner_width: double) -> 
   auto_fit = definition.columns.auto_fit_definition()
   if auto_fit.is_some()
     auto_fit_value = auto_fit.value()
-    mut gap = constants::default_gap_pixels
-    if definition.column_gap_pixels.is_some()
-      gap = definition.column_gap_pixels.value()
-    denominator = auto_fit_value.minimum_track_width_pixels + gap
+    denominator = auto_fit_value.minimum_track_width_pixels + column_gap
     if denominator > constants::minimum_size_extent_pixels
-      count = int::try_from(math::floor((inner_width + gap) / denominator)).value_or(1)
+      count = int::try_from(math::floor((inner_width + column_gap) / denominator)).value_or(1)
     if count < constants::minimum_grid_column_count
       count = constants::minimum_grid_column_count
     if auto_fit_value.maximum_track_count.is_some()
@@ -428,29 +454,68 @@ grid_column_count = (definition: types::GridDefinition, inner_width: double) -> 
         count = auto_fit_value.maximum_track_count.value()
   count
 
+-- Effective grid column gap: style gap overrides definition gap when specified.
+grid_column_gap = (definition: types::GridDefinition, style: types::LayoutStyle) -> double
+  if style.column_gap_pixels.is_some()
+    return style.column_gap_pixels.value()
+  if definition.column_gap_pixels.is_some()
+    return definition.column_gap_pixels.value()
+  style.gap
+
+-- Effective grid row gap: style gap overrides definition gap when specified.
+grid_row_gap = (definition: types::GridDefinition, style: types::LayoutStyle) -> double
+  if style.row_gap_pixels.is_some()
+    return style.row_gap_pixels.value()
+  if definition.row_gap_pixels.is_some()
+    return definition.row_gap_pixels.value()
+  style.gap
+
+-- Sums per-row maxima for grid intrinsic height using a row-wide cell metric.
+grid_rows_intrinsic_height = (nodes: vector<types::LayoutNode>, children: vector<size_t>, columns: int, use_minimum: bool) -> double
+  if columns < 1
+    return 0.0
+  mut flow_children: vector<size_t> = []
+  for child_index in children
+    if not nodes[child_index].style.position_type.is_absolute()
+      flow_children.push(child_index)
+  mut total = 0.0
+  mut row = 0
+  flow_count = count_as_int(#flow_children)
+  row_count = int::try_from(math::ceil((flow_count as double) / (columns as double))).value_or(1)
+  while row < row_count
+    mut row_height = 0.0
+    mut column = 0
+    while column < columns
+      flat_index = row * columns + column
+      if flat_index < flow_count
+        child_node = nodes[flow_children[size_t::from(flat_index)]]
+        mut candidate = child_node.desired_size.height
+        if use_minimum
+          candidate = child_node.minimum_content_size.height
+        if candidate > row_height
+          row_height = candidate
+      column += 1
+    total += row_height
+    row += 1
+  total
+
 -- Measures a grid container's preferred and minimum intrinsic dimensions.
 measure_grid_intrinsic = ( mut nodes: vector<types::LayoutNode>, children: vector<size_t>, definition: types::GridDefinition, style: types::LayoutStyle, environment: types::LayoutEnvironment) -> IntrinsicContentSize
   usable = environment.usable_viewport_rectangle()
-  mut column_gap = constants::default_gap_pixels
-  if definition.column_gap_pixels.is_some()
-    column_gap = definition.column_gap_pixels.value()
-  mut row_gap = constants::default_gap_pixels
-  if definition.row_gap_pixels.is_some()
-    row_gap = definition.row_gap_pixels.value()
+  column_gap = grid_column_gap(definition, style)
+  row_gap = grid_row_gap(definition, style)
   mut flow_children: vector<size_t> = []
   for child_index in children
     if not nodes[child_index].style.position_type.is_absolute()
       flow_children.push(child_index)
   if #flow_children == 0
-    padding_width = style.padding.horizontal()
-    padding_height = style.padding.vertical()
+    padding_width = box_horizontal_inset(style)
+    padding_height = box_vertical_inset(style)
     preferred = resolve_measured_dimensions(style, padding_width, padding_width, padding_height, padding_height, environment, none, none)
     return IntrinsicContentSize(preferred, types::Dimensions(padding_width, padding_height))
   mut flow_count = 0
   mut max_preferred_width = 0.0
   mut max_minimum_width = 0.0
-  mut sum_minimum_height = 0.0
-  mut sum_preferred_height = 0.0
   for child_index in flow_children
     child_node = nodes[child_index]
     flow_count += 1
@@ -458,8 +523,6 @@ measure_grid_intrinsic = ( mut nodes: vector<types::LayoutNode>, children: vecto
       max_preferred_width = child_node.desired_size.width
     if child_node.minimum_content_size.width > max_minimum_width
       max_minimum_width = child_node.minimum_content_size.width
-    sum_preferred_height += child_node.desired_size.height
-    sum_minimum_height += child_node.minimum_content_size.height
   fixed_count = definition.columns.fixed_column_count()
   auto_fit = definition.columns.auto_fit_definition()
   mut minimum_columns = 1
@@ -491,10 +554,10 @@ measure_grid_intrinsic = ( mut nodes: vector<types::LayoutNode>, children: vecto
   mut minimum_width_content = (minimum_columns as double) * max_minimum_width + calculate_total_gap_extent(column_gap, minimum_columns)
   if auto_fit.is_some() and max_minimum_width < minimum_track_width
     minimum_width_content = minimum_track_width + calculate_total_gap_extent(column_gap, minimum_columns)
-  minimum_width = style.padding.horizontal() + minimum_width_content
-  minimum_height = style.padding.vertical() + sum_minimum_height + calculate_total_gap_extent(row_gap, flow_count)
-  preferred_width = style.padding.horizontal() + (preferred_columns as double) * max_preferred_width + calculate_total_gap_extent(column_gap, preferred_columns)
-  preferred_height = style.padding.vertical() + (preferred_rows as double) * max_preferred_height_cell(nodes, flow_children) + calculate_total_gap_extent(row_gap, preferred_rows)
+  minimum_width = box_horizontal_inset(style) + minimum_width_content
+  minimum_height = box_vertical_inset(style) + grid_rows_intrinsic_height(nodes, flow_children, minimum_columns, true) + calculate_total_gap_extent(row_gap, minimum_rows)
+  preferred_width = box_horizontal_inset(style) + (preferred_columns as double) * max_preferred_width + calculate_total_gap_extent(column_gap, preferred_columns)
+  preferred_height = box_vertical_inset(style) + grid_rows_intrinsic_height(nodes, flow_children, preferred_columns, false) + calculate_total_gap_extent(row_gap, preferred_rows)
   preferred_size = resolve_measured_dimensions(style, minimum_width, preferred_width, minimum_height, preferred_height, environment, none, none)
   minimum_size = types::Dimensions(clamp_extent_to_size_limits(minimum_width, style.width), clamp_extent_to_size_limits(minimum_height, style.height))
   IntrinsicContentSize(preferred_size, minimum_size)
@@ -554,10 +617,10 @@ measure_container_intrinsic_size = ( mut nodes: vector<types::LayoutNode>, child
     fit_height = main_total
     minimum_width = minimum_cross_maximum
     minimum_height = minimum_main
-  fit_width += style.padding.horizontal()
-  fit_height += style.padding.vertical()
-  minimum_width += style.padding.horizontal()
-  minimum_height += style.padding.vertical()
+  fit_width += box_horizontal_inset(style)
+  fit_height += box_vertical_inset(style)
+  minimum_width += box_horizontal_inset(style)
+  minimum_height += box_vertical_inset(style)
   preferred = resolve_measured_dimensions(style, minimum_width, fit_width, minimum_height, fit_height, environment, none, none)
   minimum = types::Dimensions(clamp_extent_to_size_limits(minimum_width, style.width), clamp_extent_to_size_limits(minimum_height, style.height))
   IntrinsicContentSize(preferred, minimum)
@@ -587,6 +650,12 @@ measure_layout_node_with_width = ( mut nodes: vector<types::LayoutNode>, node_in
       intrinsic = measure_container_intrinsic_size( mut nodes, children_copy, nodes[node_index].style, direction_container.value(), environment)
     nodes[node_index].desired_size = intrinsic.preferred_size
     nodes[node_index].minimum_content_size = intrinsic.minimum_size
+    if nodes[node_index].line_baseline_pixels <= constants::minimum_size_extent_pixels
+      for child_index in children_copy
+        if nodes[child_index].line_baseline_pixels > constants::minimum_size_extent_pixels
+          mut candidate_baseline = content_offset_y(nodes[node_index].style) + nodes[child_index].line_baseline_pixels
+          nodes[node_index].line_baseline_pixels = candidate_baseline
+          break
     return intrinsic.preferred_size
 
   if grid_definition.is_none() and direction_container.is_none() and node.content.text_content().is_some()
@@ -594,8 +663,8 @@ measure_layout_node_with_width = ( mut nodes: vector<types::LayoutNode>, node_in
 
   intrinsic_size = leaf_intrinsic_size(nodes[node_index])
   style = nodes[node_index].style
-  mut minimum_width = style.padding.horizontal()
-  mut minimum_height = style.padding.vertical()
+  mut minimum_width = box_horizontal_inset(style)
+  mut minimum_height = box_vertical_inset(style)
   if node.content.text_content().is_some()
     minimum_width = nodes[node_index].minimum_content_size.width
     minimum_height = nodes[node_index].minimum_content_size.height
@@ -630,7 +699,7 @@ effective_cross_alignment = (child: types::LayoutNode, parent_alignment: types::
 
 -- Returns the baseline offset of a node.
 child_baseline_offset = (node: types::LayoutNode, main_axis_is_horizontal: bool) -> double
-  if node.content.text_content().is_some()
+  if node.line_baseline_pixels > constants::minimum_size_extent_pixels
     return node.line_baseline_pixels
   if main_axis_is_horizontal
     return node.arranged_rectangle.height
@@ -650,15 +719,51 @@ intersect_clip_shapes = (first: types::ClipShape?, second: types::ClipShape?) ->
     radius = second.value().corner_radius_pixels
   types::ClipShape(intersection.value(), radius)
 
--- Returns effective clip for children of a container.
+-- Returns effective clip for children of a container, clipping independently per axis.
 children_clip_shape = ( mut nodes: vector<types::LayoutNode>, node_index: size_t, inner_bounds: types::Rectangle) -> types::ClipShape?
   style = nodes[node_index].style
-  mut clip: types::ClipShape? = nodes[node_index].clip_rectangle
-  if not style.overflow_horizontal.is_visible() or not style.overflow_vertical.is_visible()
-    clip_bounds = inner_bounds
-    overflow_shape = types::ClipShape(clip_bounds, style.corner_radius)
-    clip = intersect_clip_shapes(clip, overflow_shape)
-  clip
+  unbounded = 1000000000.0
+  mut left = -unbounded
+  mut right = unbounded
+  mut top = -unbounded
+  mut bottom = unbounded
+  mut radius = 0.0
+  inherited = nodes[node_index].clip_rectangle
+  if inherited.is_some()
+    inherited_rect = inherited.value().rectangle
+    left = inherited_rect.x
+    right = inherited_rect.x + inherited_rect.width
+    top = inherited_rect.y
+    bottom = inherited_rect.y + inherited_rect.height
+    radius = inherited.value().corner_radius_pixels
+  mut local_clipped = false
+  if not style.overflow_horizontal.is_visible()
+    local_left = inner_bounds.x
+    local_right = inner_bounds.x + inner_bounds.width
+    if local_left > left
+      left = local_left
+    if local_right < right
+      right = local_right
+    local_clipped = true
+  if not style.overflow_vertical.is_visible()
+    local_top = inner_bounds.y
+    local_bottom = inner_bounds.y + inner_bounds.height
+    if local_top > top
+      top = local_top
+    if local_bottom < bottom
+      bottom = local_bottom
+    local_clipped = true
+  if local_clipped and style.corner_radius > radius
+    radius = style.corner_radius
+  if left <= -unbounded and right >= unbounded and top <= -unbounded and bottom >= unbounded
+    return none
+  mut clip_width = right - left
+  mut clip_height = bottom - top
+  if clip_width < constants::minimum_size_extent_pixels
+    clip_width = constants::minimum_size_extent_pixels
+  if clip_height < constants::minimum_size_extent_pixels
+    clip_height = constants::minimum_size_extent_pixels
+  types::ClipShape(types::Rectangle(left, top, clip_width, clip_height), radius)
 
 -- Arranges one flow child at the supplied outer rectangle and recurses.
 arrange_child_at = ( mut nodes: vector<types::LayoutNode>, node_index: size_t, rectangle: types::Rectangle, environment: types::LayoutEnvironment) -> void
@@ -681,9 +786,11 @@ arrange_flow_line = ( mut nodes: vector<types::LayoutNode>, children: vector<siz
   spacing = style.justify_content.calculate_spacing(remaining, count_as_int(#children))
   mut maximum_baseline = 0.0
   for child_index in children
-    baseline = child_baseline_offset(nodes[child_index], main_axis_is_horizontal)
-    if baseline > maximum_baseline
-      maximum_baseline = baseline
+    child_alignment = effective_cross_alignment(nodes[child_index], style.cross_axis_alignment)
+    if child_alignment.is_baseline()
+      baseline = child_baseline_offset(nodes[child_index], main_axis_is_horizontal)
+      if baseline > maximum_baseline
+        maximum_baseline = baseline
   mut cursor = spacing.leading_offset_pixels
   mut index = size_t::from(0)
   while index < #children
@@ -795,19 +902,28 @@ update_scroll_content_size = ( mut nodes: vector<types::LayoutNode>, node_index:
   origin_y = inner_bounds.y + scroll_offset.y
   mut maximum_right = 0.0
   mut maximum_bottom = 0.0
+  mut minimum_left = 0.0
+  mut minimum_top = 0.0
   for child_index in nodes[node_index].children
     child_rectangle = nodes[child_index].arranged_rectangle
     right_value = child_rectangle.x + child_rectangle.width - origin_x
     bottom_value = child_rectangle.y + child_rectangle.height - origin_y
+    left_value = child_rectangle.x - origin_x
+    top_value = child_rectangle.y - origin_y
     if right_value > maximum_right
       maximum_right = right_value
     if bottom_value > maximum_bottom
       maximum_bottom = bottom_value
+    if left_value < minimum_left
+      minimum_left = left_value
+    if top_value < minimum_top
+      minimum_top = top_value
   if maximum_right < constants::minimum_size_extent_pixels
     maximum_right = constants::minimum_size_extent_pixels
   if maximum_bottom < constants::minimum_size_extent_pixels
     maximum_bottom = constants::minimum_size_extent_pixels
   nodes[node_index].scroll_content_size = types::Dimensions(maximum_right, maximum_bottom)
+  nodes[node_index].scroll_leading_overflow = types::Dimensions(-minimum_left, -minimum_top)
   nodes[node_index].scroll_viewport_size = types::Dimensions(inner_bounds.width, inner_bounds.height)
 
 -- Returns true when a grid size request fills the available cell extent.
@@ -868,16 +984,12 @@ grid_child_base_height = (child: types::LayoutNode, track_width: double, environ
 -- Arranges a grid container's children row-major with cell alignment and wrap-like row distribution.
 arrange_grid_children = ( mut nodes: vector<types::LayoutNode>, node_index: size_t, definition: types::GridDefinition, style: types::LayoutStyle, environment: types::LayoutEnvironment) -> void
   outer = nodes[node_index].arranged_rectangle
-  inner_bounds = inner_rectangle(outer, style.padding)
+  inner_bounds = inner_rectangle(outer, style)
   scroll_offset = nodes[node_index].scroll_offset
   content_bounds = types::Rectangle(inner_bounds.x + scroll_offset.x, inner_bounds.y + scroll_offset.y, inner_bounds.width, inner_bounds.height)
-  mut column_gap = constants::default_gap_pixels
-  if definition.column_gap_pixels.is_some()
-    column_gap = definition.column_gap_pixels.value()
-  mut row_gap = constants::default_gap_pixels
-  if definition.row_gap_pixels.is_some()
-    row_gap = definition.row_gap_pixels.value()
-  column_count = grid_column_count(definition, inner_bounds.width)
+  column_gap = grid_column_gap(definition, style)
+  row_gap = grid_row_gap(definition, style)
+  column_count = grid_column_count(definition, inner_bounds.width, column_gap)
   gaps_total = calculate_total_gap_extent(column_gap, column_count)
   mut track_width = (inner_bounds.width - gaps_total) / (column_count as double)
   if track_width < constants::minimum_size_extent_pixels
@@ -927,7 +1039,22 @@ arrange_grid_children = ( mut nodes: vector<types::LayoutNode>, node_index: size
     row_starts.push(row_cursor)
     row_cursor += row_heights[row_index] + row_gap + between_rows_extra
     row_index += 1
+  mut row_baselines: vector<double> = []
+  row_index = 0
+  while row_index < row_count
+    row_baselines.push(0.0)
+    row_index += 1
   mut index = size_t::from(0)
+  while index < #flow_children
+    probe_row = count_as_int(index) / column_count
+    probe_child = nodes[flow_children[index]]
+    probe_alignment = probe_child.style.align_self.resolve_for(types::CrossAxisAlignment::Start)
+    if probe_alignment.is_baseline()
+      probe_baseline = child_baseline_offset(probe_child, true)
+      if probe_baseline > row_baselines[probe_row]
+        row_baselines[probe_row] = probe_baseline
+    index += size_t::from(1)
+  index = size_t::from(0)
   while index < #flow_children
     row_index_of_child = count_as_int(index) / column_count
     column_index = count_as_int(index) - row_index_of_child * column_count
@@ -942,7 +1069,9 @@ arrange_grid_children = ( mut nodes: vector<types::LayoutNode>, node_index: size
     horizontal_offset = horizontal_alignment.calculate_offset(track_width, dimensions.width)
     mut vertical_offset = vertical_alignment.calculate_offset(cell_height, dimensions.height)
     if vertical_alignment.is_baseline()
-      vertical_offset = 0.0
+      vertical_offset = row_baselines[row_index_of_child] - child_baseline_offset(child_node, true)
+      if vertical_offset < 0.0
+        vertical_offset = 0.0
     assigned_rectangle = types::Rectangle(cell_x + horizontal_offset, cell_y + vertical_offset, dimensions.width, dimensions.height)
     nodes[active_child_index].clip_rectangle = clip_children
     arrange_layout_node( mut nodes, active_child_index, assigned_rectangle, environment)
@@ -960,7 +1089,7 @@ arrange_layout_node_children = ( mut nodes: vector<types::LayoutNode>, node_inde
   direction = direction_optional.value()
   main_axis_is_horizontal = direction.is_horizontal()
   outer = nodes[node_index].arranged_rectangle
-  inner_bounds = inner_rectangle(outer, style.padding)
+  inner_bounds = inner_rectangle(outer, style)
   scroll_offset = nodes[node_index].scroll_offset
   content_bounds = types::Rectangle(inner_bounds.x + scroll_offset.x, inner_bounds.y + scroll_offset.y, inner_bounds.width, inner_bounds.height)
   children_available = nodes[node_index].children
@@ -1035,6 +1164,12 @@ arrange_layout_node = ( mut nodes: vector<types::LayoutNode>, node_index: size_t
   else
     if nodes[node_index].content.container_direction().is_some()
       arrange_layout_node_children( mut nodes, node_index, environment)
+  if nodes[node_index].content.text_content().is_none() and nodes[node_index].line_baseline_pixels <= constants::minimum_size_extent_pixels
+    for child_index in nodes[node_index].children
+      if nodes[child_index].line_baseline_pixels > constants::minimum_size_extent_pixels
+        offset = nodes[child_index].arranged_rectangle.y - nodes[node_index].arranged_rectangle.y + nodes[child_index].line_baseline_pixels
+        nodes[node_index].line_baseline_pixels = offset
+        break
 
 -- Collects one root subtree's arena indices in declaration order.
 collect_subtree_indices_into = ( mut nodes: vector<types::LayoutNode>, node_index: size_t, mut indices: vector<size_t>) -> void
@@ -1104,8 +1239,7 @@ measure_and_arrange_root = ( mut nodes: vector<types::LayoutNode>, root_index: s
     arrange_layout_node( mut nodes, root_index, root_rectangle, environment)
     converged = true
     for node_index in subtree_indices
-      padding = nodes[node_index].style.padding
-      mut available_width = nodes[node_index].arranged_rectangle.width - padding.horizontal()
+      mut available_width = nodes[node_index].arranged_rectangle.width - box_horizontal_inset(nodes[node_index].style)
       if available_width < constants::minimum_size_extent_pixels
         available_width = constants::minimum_size_extent_pixels
       if math::abs(previous_widths[node_index] - available_width) > constants::text_width_convergence_epsilon_pixels

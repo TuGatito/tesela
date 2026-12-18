@@ -65,13 +65,16 @@ emit_node_commands = (nodes: vector<types::LayoutNode>, node_index: size_t, inhe
 
   text_value = node.content.text_content()
   if text_value.is_some()
-    mut inner_width = rectangle.width - style.padding.horizontal()
+    mut border_inset = 0.0
+    if style.has_border()
+      border_inset = style.border_width_pixels
+    mut inner_width = rectangle.width - style.padding.horizontal() - border_inset * 2.0
     if inner_width < constants::minimum_size_extent_pixels
       inner_width = constants::minimum_size_extent_pixels
-    mut line_top = rectangle.y + style.padding.top
+    mut line_top = rectangle.y + style.padding.top + border_inset
     for line in node.text_layout.lines
       horizontal_offset = style.text_alignment.calculate_offset(inner_width, line.width_pixels)
-      position = types::Position(rectangle.x + style.padding.left + horizontal_offset, line_top)
+      position = types::Position(rectangle.x + style.padding.left + border_inset + horizontal_offset, line_top)
       if opacity > constants::minimum_opacity
         commands.push(types::RenderCommand::PositionedTextLabel(line.text, position, style.text_color, node.effective_font_size_pixels, clip, opacity))
       line_top += line.height_pixels

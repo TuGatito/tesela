@@ -1,0 +1,221 @@
+-- P0 correctness regressions: explicit shrink minima, overflow hit testing,
+-- per-axis clipping, negative scroll extents, grid gaps/intrinsics, and border boxes.
+realm tesela_layout_p0_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
+
+optional_double = (value: double) -> double?
+  mut result: double? = none
+  result = value
+  result
+
+empty_pointers = -> vector<types::PointerSnapshot>
+  mut result: vector<types::PointerSnapshot> = []
+  result
+
+empty_events = -> vector<types::InputEvent>
+  mut result: vector<types::InputEvent> = []
+  result
+
+test_explicit_zero_minimum_shrinks_text_below_intrinsic_width = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(60.0)
+  row_style.height = types::fixed_size(40.0)
+  mut text_style = types::LayoutStyle()
+  text_style.width = types::shrinkable_size(0.0, none)
+  text_style.text_wrapping = types::TextWrapping::Wrap
+  text_id = types::NodeId("shrink_text")
+  mut text_options = types::NodeOptions()
+  text_options.node_id = text_id
+  context.begin_frame(make_environment(200.0, 100.0))
+  context.open_row(row_style)
+  context.add_text("abcdefghij klmnopqrst", text_style, text_options)
+  context.close_container()
+  context.finish_frame()
+  rectangle = context.arranged_rectangle(text_id).value()
+  test::is_true(rectangle.width <= 60.0, "explicit minimum overrides min-content floor")
+  test::is_false(rectangle.width < 0.0, "shrunk width remains nonnegative")
+
+test_visible_child_outside_parent_receives_pointer = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(120.0)
+  mut parent_style = types::LayoutStyle()
+  parent_style.width = types::fixed_size(20.0)
+  parent_style.height = types::fixed_size(20.0)
+  mut child_style = types::LayoutStyle()
+  child_style.position_type = types::PositionType::Absolute
+  child_style.insets = types::InsetEdges( none, none, none, optional_double(60.0))
+  child_style.width = types::fixed_size(40.0)
+  child_style.height = types::fixed_size(30.0)
+  child_id = types::NodeId("outside_child")
+  mut child_options = types::NodeOptions(child_id, types::NodeInteraction( true, true, true, false, false, false), none)
+  mut pointers: vector<types::PointerSnapshot> = []
+  pointers.push(types::PointerSnapshot(types::PointerId(1), types::PointerKind::Mouse, types::Position(70.0, 10.0), true, true))
+  mut events: vector<types::InputEvent> = []
+  events.push(types::InputEvent::PointerPressed(types::PointerEventData(types::PointerId(1), types::PointerKind::Mouse, types::Position(70.0, 10.0), true)))
+  context.begin_frame(make_environment(200.0, 120.0), types::FrameInput(pointers, events))
+  context.open_column(root_style)
+  context.open_column(parent_style)
+  context.add_box(child_style, child_options)
+  context.close_container()
+  context.close_container()
+  context.finish_frame()
+  test::is_true(context.interaction_state(child_id).is_pointer_down, "visible overflow child outside parent is hit-testable")
+
+test_horizontal_clip_does_not_clip_visible_vertical_overflow = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(220.0)
+  root_style.height = types::fixed_size(200.0)
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(100.0)
+  scroll_style.overflow_horizontal = types::OverflowAxis::Hidden
+  scroll_style.overflow_vertical = types::OverflowAxis::Visible
+  client_id = types::NodeId("vertical_visible_client")
+  mut client_style = types::LayoutStyle()
+  client_style.position_type = types::PositionType::Absolute
+  client_style.insets = types::InsetEdges(optional_double(120.0), none, none, optional_double(10.0))
+  client_style.width = types::fixed_size(40.0)
+  client_style.height = types::fixed_size(20.0)
+  client_options = types::NodeOptions(client_id, types::NodeInteraction( true, true, true, false, false, false), none)
+  mut pointers: vector<types::PointerSnapshot> = []
+  pointers.push(types::PointerSnapshot(types::PointerId(1), types::PointerKind::Mouse, types::Position(20.0, 130.0), true, true))
+  mut events: vector<types::InputEvent> = []
+  events.push(types::InputEvent::PointerPressed(types::PointerEventData(types::PointerId(1), types::PointerKind::Mouse, types::Position(20.0, 130.0), true)))
+  context.begin_frame(make_environment(220.0, 200.0), types::FrameInput(pointers, events))
+  context.open_column(root_style)
+  context.open_column(scroll_style)
+  context.add_box(client_style, client_options)
+  context.close_container()
+  context.close_container()
+  context.finish_frame()
+  test::is_true(context.interaction_state(client_id).is_pointer_down, "vertical overflow stays hit-testable under horizontal-only clip")
+
+  mut release_pointers: vector<types::PointerSnapshot> = []
+  mut release_events: vector<types::InputEvent> = []
+  release_events.push(types::InputEvent::PointerReleased(types::PointerEventData(types::PointerId(1), types::PointerKind::Mouse, types::Position(20.0, 130.0), true)))
+  context.begin_frame(make_environment(220.0, 200.0), types::FrameInput(release_pointers, release_events))
+  context.open_column(root_style)
+  context.open_column(scroll_style)
+  context.add_box(client_style, client_options)
+  context.close_container()
+  context.close_container()
+  context.finish_frame()
+
+  mut miss_pointers: vector<types::PointerSnapshot> = []
+  miss_pointers.push(types::PointerSnapshot(types::PointerId(1), types::PointerKind::Mouse, types::Position(130.0, 130.0), true, true))
+  mut miss_events: vector<types::InputEvent> = []
+  miss_events.push(types::InputEvent::PointerPressed(types::PointerEventData(types::PointerId(1), types::PointerKind::Mouse, types::Position(130.0, 130.0), true)))
+  context.begin_frame(make_environment(220.0, 200.0), types::FrameInput(miss_pointers, miss_events))
+  context.open_column(root_style)
+  context.open_column(scroll_style)
+  context.add_box(client_style, client_options)
+  context.close_container()
+  context.close_container()
+  context.finish_frame()
+  test::is_false(context.interaction_state(client_id).is_pointer_down, "horizontally clipped overflow does not receive pointer")
+
+test_negative_scroll_overflow_is_reachable = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(100.0)
+  scroll_style.overflow_horizontal = types::OverflowAxis::Scroll
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_id = types::NodeId("negative_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut child_style = types::LayoutStyle()
+  child_style.position_type = types::PositionType::Absolute
+  child_style.insets = types::InsetEdges( none, optional_double(0.0), none, none)
+  child_style.width = types::fixed_size(150.0)
+  child_style.height = types::fixed_size(40.0)
+  mut child_options = types::NodeOptions()
+  child_options.node_id = types::NodeId("negative_child")
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_row(scroll_style, scroll_options)
+  context.add_box(child_style, child_options)
+  context.close_container()
+  context.finish_frame()
+  metrics = context.scroll_metrics(scroll_id).value()
+  test::equal<double>(metrics.leading_overflow_size.width, 50.0, "leading overflow records content to the left of the origin")
+  test::equal<double>(context.arranged_rectangle(types::NodeId("negative_child")).value().x, -50.0, "child starts left of the content origin")
+
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_row(scroll_style, scroll_options)
+  context.add_box(child_style, child_options)
+  context.close_container()
+  context.scroll_to(scroll_id, 50.0, 0.0)
+  context.finish_frame()
+  test::equal<double>(context.scroll_offset(scroll_id).x, 50.0, "positive scroll offset reaches left overflow")
+  test::equal<double>(context.arranged_rectangle(types::NodeId("negative_child")).value().x, 0.0, "leading content becomes visible at the origin")
+
+test_grid_intrinsic_height_and_style_gap_per_row = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut grid_style = types::LayoutStyle()
+  grid_style.width = types::fixed_size(200.0)
+  grid_style.height = types::fit_content_size()
+  grid_style.gap = 10.0
+  definition = types::GridDefinition(types::GridColumns::FixedCount(2), none, none)
+  grid_id = types::NodeId("gapped_grid")
+  mut grid_options = types::NodeOptions()
+  grid_options.node_id = grid_id
+  mut first_style = types::LayoutStyle()
+  first_style.height = types::fixed_size(20.0)
+  mut second_style = types::LayoutStyle()
+  second_style.height = types::fixed_size(30.0)
+  mut third_style = types::LayoutStyle()
+  third_style.height = types::fixed_size(40.0)
+  context.begin_frame(make_environment(300.0, 300.0))
+  context.open_grid(definition, grid_style, grid_options)
+  context.add_box(first_style)
+  context.add_box(second_style)
+  context.add_box(third_style)
+  context.close_container()
+  context.finish_frame()
+  test::equal<double>(context.arranged_rectangle(grid_id).value().height, 80.0, "grid height sums per-row maxima and style gap")
+
+test_border_and_padding_reduce_content_box = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut outer_style = types::LayoutStyle()
+  outer_style.width = types::fixed_size(100.0)
+  outer_style.height = types::fixed_size(100.0)
+  outer_style.padding = types::uniform_padding(5.0)
+  outer_style.border_color = color::white()
+  outer_style.border_width_pixels = 10.0
+  outer_style.cross_axis_alignment = types::CrossAxisAlignment::Stretch
+  outer_style.align_content = types::AlignContent::Stretch
+  mut child_style = types::LayoutStyle()
+  child_style.width = types::grow_size(1.0)
+  child_style.height = types::grow_size(1.0)
+  child_id = types::NodeId("content_child")
+  mut child_options = types::NodeOptions()
+  child_options.node_id = child_id
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_column(outer_style)
+  context.add_box(child_style, child_options)
+  context.close_container()
+  context.finish_frame()
+  child = context.arranged_rectangle(child_id).value()
+  test::equal<double>(child.x, 15.0, "content box starts after border and padding")
+  test::equal<double>(child.width, 70.0, "border and padding reduce available content width")
+  test::equal<double>(child.height, 70.0, "border and padding reduce available content height")
+
+main = -> void
+  test_explicit_zero_minimum_shrinks_text_below_intrinsic_width()
+  test_visible_child_outside_parent_receives_pointer()
+  test_horizontal_clip_does_not_clip_visible_vertical_overflow()
+  test_negative_scroll_overflow_is_reachable()
+  test_grid_intrinsic_height_and_style_gap_per_row()
+  test_border_and_padding_reduce_content_box()

@@ -67,10 +67,9 @@ ordered_paint_children = (nodes: vector<types::LayoutNode>, node_index: size_t) 
   ordered
 
 -- Traverses one subtree in reverse paint order and returns the topmost hit candidate.
+-- Visible descendants outside an unclipped parent remain hit-testable; effective clips on each node still apply.
 find_interactive_in_subtree = (nodes: vector<types::LayoutNode>, node_index: size_t, point: types::Position) -> size_t?
   node = nodes[node_index]
-  if not node_contains_point(node, point)
-    return none
   children = ordered_paint_children(nodes, node_index)
   mut scan = #children
   while scan > size_t::from(0)
@@ -79,8 +78,9 @@ find_interactive_in_subtree = (nodes: vector<types::LayoutNode>, node_index: siz
     if child_hit.is_some()
       return child_hit
   interaction = node.options.interaction
-  if interaction.accepts_pointer or interaction.blocks_pointer_below
-    return node_index
+  if node_contains_point(node, point)
+    if interaction.accepts_pointer or interaction.blocks_pointer_below
+      return node_index
   none
 
 -- Returns the topmost interactive or blocking node over a paint-ordered root list.
@@ -94,30 +94,36 @@ find_topmost_interactive_node = (nodes: vector<types::LayoutNode>, root_indices:
   none
 
 -- Collects a chain of scrollable ancestors from deepest to outermost for one node.
+-- Descendants outside a parent's unclipped bounds still contribute to the chain;
+-- an ancestor is only added when the pointer is actually inside its box.
 collect_scroll_chain_in_subtree = (nodes: vector<types::LayoutNode>, node_index: size_t, point: types::Position, mut chain: vector<size_t>) -> int
   node = nodes[node_index]
-  if not node_contains_point(node, point)
-    return 0
   children = ordered_paint_children(nodes, node_index)
+  mut child_result = 0
   mut scan = #children
   while scan > size_t::from(0)
     scan -= size_t::from(1)
-    child_result = collect_scroll_chain_in_subtree(nodes, children[scan], point, mut chain)
-    if child_result == 2
+    result = collect_scroll_chain_in_subtree(nodes, children[scan], point, mut chain)
+    if result == 2
       return 2
-    if child_result == 1
-      if node.options.interaction.blocks_wheel_below
-        return 2
-      if node.style.overflow_vertical.is_scroll() or node.style.overflow_horizontal.is_scroll()
-        if node.node_id.is_some()
-          chain.push(node_index)
+    if result == 1 and child_result == 0
+      child_result = 1
+  if node_contains_point(node, point)
+    if node.options.interaction.blocks_wheel_below
+      return 2
+    if node.style.overflow_vertical.is_scroll() or node.style.overflow_horizontal.is_scroll()
+      if node.node_id.is_some()
+        chain.push(node_index)
       return 1
+  if child_result == 1
+    return 1
   if node.options.interaction.blocks_wheel_below
     return 2
   if node.style.overflow_vertical.is_scroll() or node.style.overflow_horizontal.is_scroll()
     if node.node_id.is_some()
-      chain.push(node_index)
-      return 1
+      if node_contains_point(node, point)
+        chain.push(node_index)
+        return 1
   0
 
 -- Returns scrollable nodes from deepest to outermost for the pointer position.
