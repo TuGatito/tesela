@@ -1,0 +1,181 @@
+-- P1 positioning and ordering: anchored overlays, fixed and relative placement, and flex order.
+realm tesela_layout_p1_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
+
+optional_double = (value: double) -> double?
+  mut result: double? = none
+  result = value
+  result
+
+empty_pointers = -> vector<types::PointerSnapshot>
+  mut result: vector<types::PointerSnapshot> = []
+  result
+
+empty_events = -> vector<types::InputEvent>
+  mut result: vector<types::InputEvent> = []
+  result
+
+test_anchored_overlay_shifts_inside_viewport_and_flips = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(300.0)
+  root_style.height = types::fixed_size(200.0)
+  root_style.padding = types::uniform_padding(10.0)
+  mut anchor_style = types::LayoutStyle()
+  anchor_style.width = types::fixed_size(40.0)
+  anchor_style.height = types::fixed_size(20.0)
+  anchor_id = types::NodeId("menu_anchor")
+  mut anchor_options = types::NodeOptions()
+  anchor_options.node_id = anchor_id
+  mut popover_style = types::LayoutStyle()
+  popover_style.width = types::fixed_size(80.0)
+  popover_style.height = types::fixed_size(40.0)
+  popover_id = types::NodeId("anchored_popover")
+  mut overlay_options = types::NodeOptions()
+  overlay_options.node_id = popover_id
+  centered_below = types::OverlayPlacement(types::AlignSelf::Center, types::AlignSelf::Start, anchor_id, types::OverlaySide::Below, 0.0, 4.0)
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_column(root_style)
+  context.add_box(anchor_style, anchor_options)
+  context.close_container()
+  context.open_overlay(popover_style, overlay_options, centered_below)
+  context.close_overlay()
+  context.finish_frame()
+  popover = context.arranged_rectangle(popover_id).value()
+  test::equal<double>(popover.x, 0.0, "shift keeps anchored overlay inside the left viewport edge")
+  test::equal<double>(popover.y, 34.0, "anchored overlay is placed below the anchor with offset")
+
+test_anchored_overlay_flips_above_near_bottom = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(300.0)
+  root_style.height = types::fixed_size(200.0)
+  mut anchor_style = types::LayoutStyle()
+  anchor_style.position_type = types::PositionType::Absolute
+  anchor_style.insets = types::InsetEdges(optional_double(170.0), none, none, optional_double(20.0))
+  anchor_style.width = types::fixed_size(40.0)
+  anchor_style.height = types::fixed_size(20.0)
+  anchor_id = types::NodeId("bottom_anchor")
+  mut anchor_options = types::NodeOptions()
+  anchor_options.node_id = anchor_id
+  mut popover_style = types::LayoutStyle()
+  popover_style.width = types::fixed_size(80.0)
+  popover_style.height = types::fixed_size(40.0)
+  popover_id = types::NodeId("flipped_popover")
+  mut overlay_options = types::NodeOptions()
+  overlay_options.node_id = popover_id
+  placement = types::OverlayPlacement(types::AlignSelf::Center, types::AlignSelf::Start, anchor_id, types::OverlaySide::Below, 0.0, 4.0)
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_column(root_style)
+  context.add_box(anchor_style, anchor_options)
+  context.close_container()
+  context.open_overlay(popover_style, overlay_options, placement)
+  context.close_overlay()
+  context.finish_frame()
+  popover = context.arranged_rectangle(popover_id).value()
+  test::equal<double>(popover.y, 126.0, "anchored overlay flips above when below would overflow")
+
+test_fixed_child_escapes_clipped_parent = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(150.0)
+  mut parent_style = types::LayoutStyle()
+  parent_style.width = types::fixed_size(20.0)
+  parent_style.height = types::fixed_size(20.0)
+  parent_style.overflow_horizontal = types::OverflowAxis::Hidden
+  parent_style.overflow_vertical = types::OverflowAxis::Hidden
+  fixed_id = types::NodeId("fixed_toolbar")
+  mut fixed_style = types::LayoutStyle()
+  fixed_style.position_type = types::PositionType::Fixed
+  fixed_style.insets = types::InsetEdges(optional_double(50.0), none, none, optional_double(60.0))
+  fixed_style.width = types::fixed_size(40.0)
+  fixed_style.height = types::fixed_size(20.0)
+  mut fixed_options = types::NodeOptions(fixed_id, types::NodeInteraction( true, true, true, false, false, false), none)
+  mut pointers: vector<types::PointerSnapshot> = []
+  pointers.push(types::PointerSnapshot(types::PointerId(1), types::PointerKind::Mouse, types::Position(70.0, 55.0), true, true))
+  mut events: vector<types::InputEvent> = []
+  events.push(types::InputEvent::PointerPressed(types::PointerEventData(types::PointerId(1), types::PointerKind::Mouse, types::Position(70.0, 55.0), true)))
+  context.begin_frame(make_environment(200.0, 150.0), types::FrameInput(pointers, events))
+  context.open_column(root_style)
+  context.open_column(parent_style)
+  context.add_box(fixed_style, fixed_options)
+  context.close_container()
+  context.close_container()
+  context.finish_frame()
+  fixed_rectangle = context.arranged_rectangle(fixed_id).value()
+  test::equal<double>(fixed_rectangle.x, 60.0, "fixed child uses viewport horizontal coordinates")
+  test::equal<double>(fixed_rectangle.y, 50.0, "fixed child uses viewport vertical coordinates")
+  test::is_true(context.interaction_state(fixed_id).is_pointer_down, "fixed child escapes parent clip for hit testing")
+
+test_relative_offset_preserves_flow_slot_and_order_reorders_layout = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(120.0)
+  row_style.height = types::fixed_size(40.0)
+  mut first_style = types::LayoutStyle()
+  first_style.width = types::fixed_size(20.0)
+  first_style.height = types::fixed_size(20.0)
+  first_style.position_type = types::PositionType::Relative
+  first_style.insets = types::InsetEdges(optional_double(3.0), none, none, optional_double(5.0))
+  first_style.order = 1
+  mut second_style = types::LayoutStyle()
+  second_style.width = types::fixed_size(20.0)
+  second_style.height = types::fixed_size(20.0)
+  second_style.order = 0
+  first_id = types::NodeId("ordered_first")
+  second_id = types::NodeId("ordered_second")
+  mut first_options = types::NodeOptions()
+  first_options.node_id = first_id
+  mut second_options = types::NodeOptions()
+  second_options.node_id = second_id
+  context.begin_frame(make_environment(200.0, 100.0))
+  context.open_row(row_style)
+  context.add_box(first_style, first_options)
+  context.add_box(second_style, second_options)
+  context.close_container()
+  context.finish_frame()
+  first = context.arranged_rectangle(first_id).value()
+  second = context.arranged_rectangle(second_id).value()
+  test::equal<double>(second.x, 0.0, "lower order is laid out first")
+  test::equal<double>(first.x, 25.0, "relative inset shifts after ordered flow placement")
+  test::equal<double>(first.y, 3.0, "relative vertical inset preserves the flow slot")
+
+test_scroll_metrics_report_reach_and_thumb_fraction = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(50.0)
+  scroll_style.overflow_horizontal = types::OverflowAxis::Scroll
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_id = types::NodeId("metric_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut content_style = types::LayoutStyle()
+  content_style.width = types::fixed_size(300.0)
+  content_style.height = types::fixed_size(150.0)
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_row(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  metrics = context.scroll_metrics(scroll_id).value()
+  test::is_true(metrics.can_scroll_horizontal, "horizontal scroll metrics detect reachable overflow")
+  test::is_true(metrics.can_scroll_vertical, "vertical scroll metrics detect reachable overflow")
+  test::is_true(metrics.horizontal_thumb_fraction < 1.0, "horizontal thumb fraction shrinks with overflow")
+  test::is_true(metrics.vertical_thumb_fraction < 1.0, "vertical thumb fraction shrinks with overflow")
+
+main = -> void
+  test_anchored_overlay_shifts_inside_viewport_and_flips()
+  test_anchored_overlay_flips_above_near_bottom()
+  test_fixed_child_escapes_clipped_parent()
+  test_relative_offset_preserves_flow_slot_and_order_reorders_layout()
+  test_scroll_metrics_report_reach_and_thumb_fraction()

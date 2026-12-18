@@ -303,6 +303,16 @@ validate_finish_frame = (is_frame_in_progress: bool, open_container_count: size_
 
 -- Validates an overlay placement, rejecting baseline alignment modes.
 validate_overlay_placement = (placement: types::OverlayPlacement, operation_name: string) -> string?
+  if placement.anchor_node_id.is_some()
+    anchor_error = validate_node_id(placement.anchor_node_id.value(), operation_name)
+    if anchor_error.is_some()
+      return anchor_error
+  mut error = validate_finite_value(placement.offset_x_pixels, "overlay horizontal offset", operation_name)
+  if error.is_some()
+    return error
+  error = validate_finite_value(placement.offset_y_pixels, "overlay vertical offset", operation_name)
+  if error.is_some()
+    return error
   if placement.horizontal_alignment == types::AlignSelf::Baseline
     return "Failed to #{operation_name}: expected overlay horizontal alignment to be Auto, Start, Center, End, or Stretch, received Baseline."
   if placement.vertical_alignment == types::AlignSelf::Baseline

@@ -687,7 +687,12 @@ enchanting InterfaceContext
       mut placement = types::OverlayPlacement()
       if overlay_position < #@overlay_placements
         placement = @overlay_placements[overlay_position]
-      layout::measure_and_arrange_root( mut @layout_nodes, @overlay_root_indices[overlay_position], @layout_environment, @text_measurer, placement)
+      mut anchor_rectangle: types::Rectangle? = none
+      if placement.anchor_node_id.is_some()
+        anchor_index = @.find_node_index(placement.anchor_node_id.value())
+        if anchor_index.is_some()
+          anchor_rectangle = @layout_nodes[anchor_index.value()].arranged_rectangle
+      layout::measure_and_arrange_root( mut @layout_nodes, @overlay_root_indices[overlay_position], @layout_environment, @text_measurer, placement, anchor_rectangle)
       overlay_position += 1
 
   -- Starts a new frame, clears arena declaration state, and stores environment/input.
@@ -854,7 +859,17 @@ enchanting InterfaceContext
       maximum_x = constants::minimum_size_extent_pixels
     if maximum_y < constants::minimum_size_extent_pixels
       maximum_y = constants::minimum_size_extent_pixels
-    types::ScrollState(offset_value, types::Position(maximum_x, maximum_y), node.scroll_viewport_size, node.scroll_content_size, node.scroll_leading_overflow)
+    can_x = maximum_x > constants::minimum_size_extent_pixels or node.scroll_leading_overflow.width > constants::minimum_size_extent_pixels
+    can_y = maximum_y > constants::minimum_size_extent_pixels or node.scroll_leading_overflow.height > constants::minimum_size_extent_pixels
+    mut thumb_x = 1.0
+    mut thumb_y = 1.0
+    total_x = node.scroll_viewport_size.width + maximum_x + node.scroll_leading_overflow.width
+    total_y = node.scroll_viewport_size.height + maximum_y + node.scroll_leading_overflow.height
+    if total_x > constants::minimum_size_extent_pixels
+      thumb_x = node.scroll_viewport_size.width / total_x
+    if total_y > constants::minimum_size_extent_pixels
+      thumb_y = node.scroll_viewport_size.height / total_y
+    types::ScrollState(offset_value, types::Position(maximum_x, maximum_y), node.scroll_viewport_size, node.scroll_content_size, node.scroll_leading_overflow, can_x, can_y, thumb_x, thumb_y)
 
   -- Returns the currently focused node identifier during or after a frame.
   focused_node = -> types::NodeId?

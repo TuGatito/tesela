@@ -4,11 +4,11 @@ Tesela is a declarative immediate-mode user-interface library for PenguScript. E
 
 The core is pure PenguScript with no Raylib, window, FFI, or `unsafe` dependency.
 
-## Current state: version 0.7.0
+## Current state: version 0.8.0
 
 Implemented core and layout capabilities:
 
-- **Flexible sizing**: `Size` separates `SizeBasis` (`FitContent`, `Fixed`, `Percent`, `MinContent`, `ViewportPercent`), `grow_weight`, `shrink_weight`, `minimum`, and `maximum`. Positive main-axis surplus uses bounded iterative grow freezing; deficits shrink proportionally to minimum-content floors. `shrinkable_size(...)` and `fixed_shrinkable_size(...)` set an explicit minimum that overrides the automatic min-content floor, allowing CSS-style `min-width: 0` shrinking.
+- **Flexible sizing**: `Size` separates `SizeBasis` (`FitContent`, `Fixed`, `Percent`, `MinContent`, `ViewportPercent`), `grow_weight`, `shrink_weight`, `minimum`, and `maximum`. Positive main-axis surplus uses bounded iterative grow freezing; deficits shrink proportionally to minimum-content floors. `shrinkable_size(...)` and `fixed_shrinkable_size(...)` set an explicit minimum that overrides the automatic min-content floor, allowing CSS-style `min-width: 0` shrinking. Flow children honor `order`, and relative positioning offsets a node without changing its flow slot.
 - **Intrinsic measurement**: containers, grids, text, and leaves maintain distinct preferred and minimum content sizes. Wrapped flow minimum main extent uses the largest child minimum; fixed bases contribute their explicit minimum; absolute children do not contribute to flow intrinsics.
 - **Aspect ratio**: `LayoutStyle.aspect_ratio` derives the missing definite dimension; explicit width and height take precedence.
 - **Responsive environment**: `LayoutEnvironment` carries viewport, safe-area insets, keyboard insets, device pixel ratio, and text scale. Layout works in logical pixels in the usable viewport; effective text size is `font_size * text_scale`.
@@ -16,9 +16,9 @@ Implemented core and layout capabilities:
 - **Wrap and alignment**: `FlexWrap::Wrap`, `AlignContent` (including Stretch), `CrossAxisAlignment::Baseline`, `AlignSelf`, `justify_self`, main/cross gaps, `justify_content`, padding, and absolute positioning with `InsetEdges`, `z_index`, and containing blocks. Each wrapped line measures its own cross extent before alignment.
 - **Text**: constrained `TextMeasurer` contract returning lines with widths, heights, baselines, block size, and minimum width. Supports wrap, ellipsis, maximum line count, and text alignment inside nodes. Layout refines constrained width per root subtree with named convergence epsilon bounds.
 - **Overflow and clipping**: `Visible`, `Hidden`, and `Scroll` per axis. Clips are `ClipShape` values with rectangle and corner radius, intersected independently per axis and attached to every command. Content boxes and clips exclude padding and effective border width. Scroll content bounds derive from final local child geometry without double-counting padding, and track leading (left/top) overflow in addition to trailing overflow; scroll offsets can reach both ranges and are retained by `NodeId`.
-- **Overlays**: `open_overlay(style, options, placement)`/`close_overlay()` declare independent root trees measured against the usable viewport. `OverlayPlacement` supports Start/Center/End/Stretch alignment; absolute overlays apply insets inside the usable viewport. All roots paint in stable ascending `z_index` order with main before overlays at ties; overlays escape parent clips and are hit-tested first.
+- **Overlays**: `open_overlay(style, options, placement)`/`close_overlay()` declare independent root trees measured against the usable viewport. `OverlayPlacement` supports Start/Center/End/Stretch alignment and optional anchor placement (`anchor_node_id`, `OverlaySide`, offsets) that follows the anchor, flips when it would overflow, and shifts inside the usable viewport. Absolute overlays apply insets inside the usable viewport. All roots paint in stable ascending `z_index` order with main before overlays at ties; overlays escape parent clips and are hit-tested first.
 - **Generic interaction**: pointer IDs, pointer kinds (Mouse/Touch/Pen), typed pointer capture, cancellable pointers, hover only for mouse/pen, typed key codes, directional focus navigation, Tab/Shift+Tab wrapping, focus traps for overlays, focus restoration, activation events for pointer and keyboard, and visual style resolvers. Core has no button types; the reusable button lives in `src/widgets/button.pengu`.
-- **Scroll**: horizontal and vertical scroll containers with wheel delta X/Y, upward chaining of unused delta, retained offsets, `scroll_node`, `scroll_to`, `scroll_metrics`, and bounded clamp/re-layout convergence after every layout.
+- **Scroll**: horizontal and vertical scroll containers with wheel delta X/Y, upward chaining of unused delta, retained offsets, `scroll_node`, `scroll_to`, `scroll_metrics`, and bounded clamp/re-layout convergence after every layout. Scroll metrics expose reachable axes and thumb visibility fractions.
 - **Render commands**: background rectangles, rounded borders, positioned text lines, lines, circles, images with fit/source-region metadata, and opaque custom commands. All commands carry `ClipShape`, opacity, and stable declaration/z ordering.
 - **Diagnostics/validation**: pure validation helpers produce English error messages; `InterfaceContext` fails fast with assertions.
 
@@ -108,6 +108,7 @@ Windowless deterministic tests live in `tests/`:
 - `interaction.test.pengu`: pointer click, capture, cancellation, multi-pointer capture, Tab/arrow focus, focus traps and restore, vertical/horizontal scroll, chaining, programmatic scroll, resize clamping.
 - `commands_validation.test.pengu`: wrapped/ellipsized text, alignment, rounded border/clip, opacity multiplication, primitives, images, custom payloads, validation errors.
 - `layout_p0.test.pengu`: explicit minimum override, overflow hit testing outside unclipped parents, per-axis clipping, negative scroll reach, grid intrinsic height/style gaps, and border-box subtraction.
+- `layout_p1.test.pengu`: anchored overlay shift/flip, fixed viewport positioning escaping clips, relative positioning, order, and scrollbar reach/thumb metrics.
 
 Run from the repository root:
 
@@ -135,7 +136,7 @@ The demo window is titled `Tesela` and contains a space-between header with real
 
 ## Limitations and roadmap
 
-Not yet implemented: margins and percentage units for padding/gaps/radii, full flex basis/order/reverse, grid track templates/span/placement, sticky/fixed positioning, anchored overlays, scrollbars and touch physics, rich text runs and bidi shaping, font style/line-height customization, gradients/shadows/transforms, animations, themes/tokens, text input, accessibility semantics, virtualization, and component widgets beyond the reusable button.
+Not yet implemented: margins and percentage units for padding/gaps/radii, complete flex/grid templates and spans, sticky positioning, scrollbar rendering/dragging and touch physics, rich text runs and bidi shaping, font style/line-height customization, gradients/shadows/transforms, animations, themes/tokens, text input, accessibility semantics, virtualization, and component widgets beyond the reusable button.
 
 Next work: finish the P0 measurement/caching and validation pass, then add margins and full units, complete flex/grid, anchored overlays and scrollbars, and the text/input/accessibility contracts described in `docs/PLAN.md`.
 

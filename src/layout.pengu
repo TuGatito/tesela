@@ -476,7 +476,7 @@ grid_rows_intrinsic_height = (nodes: vector<types::LayoutNode>, children: vector
     return 0.0
   mut flow_children: vector<size_t> = []
   for child_index in children
-    if not nodes[child_index].style.position_type.is_absolute()
+    if not nodes[child_index].style.position_type.is_out_of_flow()
       flow_children.push(child_index)
   mut total = 0.0
   mut row = 0
@@ -506,7 +506,7 @@ measure_grid_intrinsic = ( mut nodes: vector<types::LayoutNode>, children: vecto
   row_gap = grid_row_gap(definition, style)
   mut flow_children: vector<size_t> = []
   for child_index in children
-    if not nodes[child_index].style.position_type.is_absolute()
+    if not nodes[child_index].style.position_type.is_out_of_flow()
       flow_children.push(child_index)
   if #flow_children == 0
     padding_width = box_horizontal_inset(style)
@@ -586,7 +586,7 @@ measure_container_intrinsic_size = ( mut nodes: vector<types::LayoutNode>, child
   mut flow_count = 0
   for child_index in children
     child_node = nodes[child_index]
-    if child_node.style.position_type.is_absolute()
+    if child_node.style.position_type.is_out_of_flow()
       continue
     main_total += preferred_extent(child_node, main_axis_is_horizontal)
     cross_value = desired_cross_extent(child_node, main_axis_is_horizontal)
@@ -696,6 +696,38 @@ resolve_root_axis_extent = (desired_extent: double, minimum_content_extent: doub
 -- Returns effective cross alignment for a child.
 effective_cross_alignment = (child: types::LayoutNode, parent_alignment: types::CrossAxisAlignment) -> types::CrossAxisAlignment
   child.style.align_self.resolve_for(parent_alignment)
+
+-- Stable sort of flow children by CSS-like order, preserving declaration order on ties.
+order_flow_children = (nodes: vector<types::LayoutNode>, children: vector<size_t>) -> vector<size_t>
+  mut ordered: vector<size_t> = []
+  for child_index in children
+    child_order = nodes[child_index].style.order
+    mut insert_at = #ordered
+    mut scan = #ordered
+    while scan > size_t::from(0)
+      scan -= size_t::from(1)
+      if nodes[ordered[scan]].style.order > child_order
+        insert_at = scan
+    ordered.insert(insert_at, child_index)
+  ordered
+
+-- Applies relative insets without changing the node's flow slot.
+apply_relative_offset = (style: types::LayoutStyle, rectangle: types::Rectangle) -> types::Rectangle
+  if not style.position_type.is_relative()
+    return rectangle
+  mut shifted_x = rectangle.x
+  mut shifted_y = rectangle.y
+  if style.insets.left_pixels.is_some()
+    shifted_x += style.insets.left_pixels.value()
+  else
+    if style.insets.right_pixels.is_some()
+      shifted_x -= style.insets.right_pixels.value()
+  if style.insets.top_pixels.is_some()
+    shifted_y += style.insets.top_pixels.value()
+  else
+    if style.insets.bottom_pixels.is_some()
+      shifted_y -= style.insets.bottom_pixels.value()
+  types::Rectangle(shifted_x, shifted_y, rectangle.width, rectangle.height)
 
 -- Returns the baseline offset of a node.
 child_baseline_offset = (node: types::LayoutNode, main_axis_is_horizontal: bool) -> double
@@ -814,6 +846,7 @@ arrange_flow_line = ( mut nodes: vector<types::LayoutNode>, children: vector<siz
     else
       assigned.y += cursor
       assigned.x = line_cross_start + cross_offset
+    assigned = apply_relative_offset(nodes[active_child_index].style, assigned)
     nodes[active_child_index].clip_rectangle = children_clip
     arrange_child_at( mut nodes, active_child_index, assigned, environment)
     cursor += main_extent_value + gap + spacing.extra_space_between_pixels
@@ -821,7 +854,7 @@ arrange_flow_line = ( mut nodes: vector<types::LayoutNode>, children: vector<siz
   line_cross_extent
 
 -- Arranges a position:absolute child within the containing block.
-arrange_absolute_child = ( mut nodes: vector<types::LayoutNode>, child_index: size_t, style: types::LayoutStyle, containing_block: types::Rectangle, main_axis_is_horizontal: bool, children_clip: types::ClipShape?, environment: types::LayoutEnvironment) -> void
+arrange_absolute_child = ( mut nodes: vector<types::LayoutNode>, child_index: size_t, style: types::LayoutStyle, containing_block: types::Rectangle, main_axis_is_horizontal: bool, children_clip: types::ClipShape?, environment: types::LayoutEnvironment, escapes_clip: bool = false) -> void
   child_node = nodes[child_index]
   insets = style.insets
   usable = environment.usable_viewport_rectangle()
@@ -885,7 +918,10 @@ arrange_absolute_child = ( mut nodes: vector<types::LayoutNode>, child_index: si
   else
     if insets.bottom_pixels.is_some()
       y = containing_block.y + containing_block.height - insets.bottom_pixels.value() - explicit_height
-  nodes[child_index].clip_rectangle = children_clip
+  if escapes_clip
+    nodes[child_index].clip_rectangle = none
+  else
+    nodes[child_index].clip_rectangle = children_clip
   arrange_layout_node( mut nodes, child_index, types::Rectangle(x, y, explicit_width, explicit_height), environment)
 
 -- Returns true when both horizontal insets are present.
@@ -998,11 +1034,16 @@ arrange_grid_children = ( mut nodes: vector<types::LayoutNode>, node_index: size
   children_copy = nodes[node_index].children
   mut flow_children: vector<size_t> = []
   mut absolute_children: vector<size_t> = []
+  mut fixed_children: vector<size_t> = []
   for child_index in children_copy
-    if nodes[child_index].style.position_type.is_absolute()
-      absolute_children.push(child_index)
+    if nodes[child_index].style.position_type.is_fixed()
+      fixed_children.push(child_index)
     else
-      flow_children.push(child_index)
+      if nodes[child_index].style.position_type.is_out_of_flow()
+        absolute_children.push(child_index)
+      else
+        flow_children.push(child_index)
+  flow_children = order_flow_children(nodes, flow_children)
   mut row_count = 0
   if #flow_children > 0
     row_count = count_as_int((#flow_children + size_t::from(column_count) - size_t::from(1)) / size_t::from(column_count))
@@ -1072,12 +1113,14 @@ arrange_grid_children = ( mut nodes: vector<types::LayoutNode>, node_index: size
       vertical_offset = row_baselines[row_index_of_child] - child_baseline_offset(child_node, true)
       if vertical_offset < 0.0
         vertical_offset = 0.0
-    assigned_rectangle = types::Rectangle(cell_x + horizontal_offset, cell_y + vertical_offset, dimensions.width, dimensions.height)
+    assigned_rectangle = apply_relative_offset(child_node.style, types::Rectangle(cell_x + horizontal_offset, cell_y + vertical_offset, dimensions.width, dimensions.height))
     nodes[active_child_index].clip_rectangle = clip_children
     arrange_layout_node( mut nodes, active_child_index, assigned_rectangle, environment)
     index += size_t::from(1)
   for child_index in absolute_children
-    arrange_absolute_child( mut nodes, child_index, nodes[child_index].style, content_bounds, true, clip_children, environment)
+    arrange_absolute_child( mut nodes, child_index, nodes[child_index].style, content_bounds, true, clip_children, environment, false)
+  for child_index in fixed_children
+    arrange_absolute_child( mut nodes, child_index, nodes[child_index].style, environment.usable_viewport_rectangle(), true, none, environment, true)
   update_scroll_content_size( mut nodes, node_index, inner_bounds, scroll_offset)
 
 -- Arranges all children of a flow container including wrap and align_content.
@@ -1095,11 +1138,16 @@ arrange_layout_node_children = ( mut nodes: vector<types::LayoutNode>, node_inde
   children_available = nodes[node_index].children
   mut flow_children: vector<size_t> = []
   mut absolute_children: vector<size_t> = []
+  mut fixed_children: vector<size_t> = []
   for child_index in children_available
-    if nodes[child_index].style.position_type.is_absolute()
-      absolute_children.push(child_index)
+    if nodes[child_index].style.position_type.is_fixed()
+      fixed_children.push(child_index)
     else
-      flow_children.push(child_index)
+      if nodes[child_index].style.position_type.is_out_of_flow()
+        absolute_children.push(child_index)
+      else
+        flow_children.push(child_index)
+  flow_children = order_flow_children(nodes, flow_children)
   clip_for_children = children_clip_shape( mut nodes, node_index, inner_bounds)
   mut inner_main = inner_bounds.width
   mut inner_cross = inner_bounds.height
@@ -1152,7 +1200,9 @@ arrange_layout_node_children = ( mut nodes: vector<types::LayoutNode>, node_inde
     arrange_flow_line( mut nodes, line_children, style, content_bounds, cross_cursor, final_line_cross, main_axis_is_horizontal, clip_for_children, environment)
     cross_cursor += final_line_cross + cross_gap + between_lines_extra
   for child_index in absolute_children
-    arrange_absolute_child( mut nodes, child_index, nodes[child_index].style, content_bounds, main_axis_is_horizontal, clip_for_children, environment)
+    arrange_absolute_child( mut nodes, child_index, nodes[child_index].style, content_bounds, main_axis_is_horizontal, clip_for_children, environment, false)
+  for child_index in fixed_children
+    arrange_absolute_child( mut nodes, child_index, nodes[child_index].style, environment.usable_viewport_rectangle(), main_axis_is_horizontal, none, environment, true)
   update_scroll_content_size( mut nodes, node_index, inner_bounds, scroll_offset)
 
 -- Arranges a node by storing its rectangle and arranging container or grid children.
@@ -1185,7 +1235,7 @@ collect_subtree_indices = ( mut nodes: vector<types::LayoutNode>, root_index: si
   indices
 
 -- Resolves an overlay or main root rectangle with placement and optional inset anchoring.
-resolve_root_rectangle = (style: types::LayoutStyle, desired_size: types::Dimensions, minimum_size: types::Dimensions, environment: types::LayoutEnvironment, placement: types::OverlayPlacement) -> types::Rectangle
+resolve_root_rectangle = (style: types::LayoutStyle, desired_size: types::Dimensions, minimum_size: types::Dimensions, environment: types::LayoutEnvironment, placement: types::OverlayPlacement, anchor_rectangle: types::Rectangle? = none) -> types::Rectangle
   usable = environment.usable_viewport_rectangle()
   mut width_value = resolve_root_axis_extent(desired_size.width, minimum_size.width, style.width, usable.width)
   mut height_value = resolve_root_axis_extent(desired_size.height, minimum_size.height, style.height, usable.height)
@@ -1197,7 +1247,7 @@ resolve_root_rectangle = (style: types::LayoutStyle, desired_size: types::Dimens
     height_value = clamp_extent_to_size_limits(usable.height, style.height)
   mut x = usable.x
   mut y = usable.y
-  if style.position_type.is_absolute()
+  if style.position_type.is_out_of_flow()
     insets = style.insets
     if insets.left_pixels.is_some() and insets.right_pixels.is_some() and not basis_is_definite(style.width.basis)
       width_value = clamp_extent_to_size_limits(usable.width - insets.left_pixels.value() - insets.right_pixels.value(), style.width)
@@ -1216,10 +1266,41 @@ resolve_root_rectangle = (style: types::LayoutStyle, desired_size: types::Dimens
   else
     x = usable.x + horizontal_alignment.calculate_offset(usable.width, width_value)
     y = usable.y + vertical_alignment.calculate_offset(usable.height, height_value)
+  if anchor_rectangle.is_some() and placement.anchor_node_id.is_some()
+    anchor = anchor_rectangle.value()
+    side = placement.side
+    if side.is_horizontal()
+      if side.is_after()
+        x = anchor.x + anchor.width + placement.offset_x_pixels
+      else
+        x = anchor.x - width_value - placement.offset_x_pixels
+      y = anchor.y + vertical_alignment.calculate_offset(anchor.height, height_value) + placement.offset_y_pixels
+      if x + width_value > usable.x + usable.width and side.is_after() and anchor.x - width_value >= usable.x
+        x = anchor.x - width_value - placement.offset_x_pixels
+      if x < usable.x and not side.is_after() and anchor.x + anchor.width + width_value <= usable.x + usable.width
+        x = anchor.x + anchor.width + placement.offset_x_pixels
+    else
+      x = anchor.x + horizontal_alignment.calculate_offset(anchor.width, width_value) + placement.offset_x_pixels
+      if side.is_after()
+        y = anchor.y + anchor.height + placement.offset_y_pixels
+      else
+        y = anchor.y - height_value - placement.offset_y_pixels
+      if y + height_value > usable.y + usable.height and side.is_after() and anchor.y - height_value >= usable.y
+        y = anchor.y - height_value - placement.offset_y_pixels
+      if y < usable.y and not side.is_after() and anchor.y + anchor.height + height_value <= usable.y + usable.height
+        y = anchor.y + anchor.height + placement.offset_y_pixels
+    if x + width_value > usable.x + usable.width
+      x = usable.x + usable.width - width_value
+    if x < usable.x
+      x = usable.x
+    if y + height_value > usable.y + usable.height
+      y = usable.y + usable.height - height_value
+    if y < usable.y
+      y = usable.y
   types::Rectangle(x, y, width_value, height_value)
 
 -- Measures and arranges a root with bounded convergent text refinement passes.
-measure_and_arrange_root = ( mut nodes: vector<types::LayoutNode>, root_index: size_t, environment: types::LayoutEnvironment, measurer: types::TextMeasurer, placement: types::OverlayPlacement = types::OverlayPlacement()) -> types::Rectangle
+measure_and_arrange_root = ( mut nodes: vector<types::LayoutNode>, root_index: size_t, environment: types::LayoutEnvironment, measurer: types::TextMeasurer, placement: types::OverlayPlacement = types::OverlayPlacement(), anchor_rectangle: types::Rectangle? = none) -> types::Rectangle
   usable = environment.usable_viewport_rectangle()
   subtree_indices = collect_subtree_indices( mut nodes, root_index)
   mut previous_widths: vector<double> = []
@@ -1235,7 +1316,7 @@ measure_and_arrange_root = ( mut nodes: vector<types::LayoutNode>, root_index: s
     root_style = nodes[root_index].style
     root_desired = nodes[root_index].desired_size
     root_minimum = nodes[root_index].minimum_content_size
-    root_rectangle = resolve_root_rectangle(root_style, root_desired, root_minimum, environment, placement)
+    root_rectangle = resolve_root_rectangle(root_style, root_desired, root_minimum, environment, placement, anchor_rectangle)
     arrange_layout_node( mut nodes, root_index, root_rectangle, environment)
     converged = true
     for node_index in subtree_indices

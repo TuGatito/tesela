@@ -479,12 +479,34 @@ enchanting OverflowAxis
 -- Flow versus absolute positioning.
 omen PositionType
   Flow
+  Relative
   Absolute
+  Fixed
 enchanting PositionType
   is_absolute = -> bool
     match @
       when Flow then false
+      when Relative then false
       when Absolute then true
+      when Fixed then false
+  is_relative = -> bool
+    match @
+      when Flow then false
+      when Relative then true
+      when Absolute then false
+      when Fixed then false
+  is_fixed = -> bool
+    match @
+      when Flow then false
+      when Relative then false
+      when Absolute then false
+      when Fixed then true
+  is_out_of_flow = -> bool
+    match @
+      when Flow then false
+      when Relative then false
+      when Absolute then true
+      when Fixed then true
 
 -- Grid column template: fixed count or responsive auto-fit.
 rune GridAutoFit
@@ -571,17 +593,54 @@ enchanting LayoutEnvironment
 layout_environment_from_viewport = (viewport: Dimensions, text_scale: double = constants::default_text_scale) -> LayoutEnvironment
   LayoutEnvironment(viewport, PaddingEdges(), PaddingEdges(), constants::default_device_pixel_ratio, text_scale)
 
--- Placement of an independent overlay root within the usable viewport.
+-- Stable node identifier string, nonempty and unique within a frame.
+rune NodeId
+  value: string = ""
+  constructor(value: string)
+    @value = value
+
+-- Preferred side of an anchored overlay relative to its anchor rectangle.
+omen OverlaySide
+  Below
+  Above
+  Right
+  Left
+enchanting OverlaySide
+  is_horizontal = -> bool
+    match @
+      when Below then false
+      when Above then false
+      when Right then true
+      when Left then true
+  is_after = -> bool
+    match @
+      when Below then true
+      when Above then false
+      when Right then true
+      when Left then false
+
+-- Placement of an independent overlay root within the usable viewport or against an anchor node.
 rune OverlayPlacement
   -- Horizontal alignment of the overlay root; Auto behaves as Start.
   horizontal_alignment: AlignSelf = AlignSelf::Auto
   -- Vertical alignment of the overlay root; Auto behaves as Start.
   vertical_alignment: AlignSelf = AlignSelf::Auto
+  -- Optional anchor node; when present the overlay follows that node's arranged rectangle.
+  anchor_node_id: NodeId? = none
+  -- Preferred side of the anchor.
+  side: OverlaySide = OverlaySide::Below
+  -- Additional position offset applied after side placement.
+  offset_x_pixels: double = 0.0
+  offset_y_pixels: double = 0.0
 
-  -- Creates overlay placement with optional horizontal and vertical alignment.
-  constructor(horizontal_alignment: AlignSelf = AlignSelf::Auto, vertical_alignment: AlignSelf = AlignSelf::Auto)
+  -- Creates overlay placement with optional alignment, anchor, side, and offsets.
+  constructor(horizontal_alignment: AlignSelf = AlignSelf::Auto, vertical_alignment: AlignSelf = AlignSelf::Auto, anchor_node_id: NodeId? = none, side: OverlaySide = OverlaySide::Below, offset_x_pixels: double = 0.0, offset_y_pixels: double = 0.0)
     @horizontal_alignment = horizontal_alignment
     @vertical_alignment = vertical_alignment
+    @anchor_node_id = anchor_node_id
+    @side = side
+    @offset_x_pixels = offset_x_pixels
+    @offset_y_pixels = offset_y_pixels
 
 -- Full explicit visual and layout style for one node.
 rune LayoutStyle
@@ -603,6 +662,8 @@ rune LayoutStyle
   position_type: PositionType = PositionType::Flow
   insets: InsetEdges = InsetEdges()
   z_index: int = constants::default_z_index
+  -- Flex and grid flow ordering; lower values are placed first while declaration order breaks ties.
+  order: int = 0
   opacity: double = constants::maximum_opacity
   background_color: color::Color? = none
   text_color: color::Color = color::black()
@@ -636,12 +697,6 @@ enchanting LayoutStyle
       if @column_gap_pixels.is_some()
         return @column_gap_pixels.value()
     @gap
-
--- Stable node identifier string, nonempty and unique within a frame.
-rune NodeId
-  value: string = ""
-  constructor(value: string)
-    @value = value
 
 -- Retained generic state for a node across frames.
 rune InteractionState
@@ -1546,12 +1601,22 @@ rune ScrollState
   content_size: Dimensions = Dimensions()
   -- Positive offset reach available for content above/left of the origin.
   leading_overflow_size: Dimensions = Dimensions()
-  constructor(offset: Position = Position(), max_offset: Position = Position(), viewport_size: Dimensions = Dimensions(), content_size: Dimensions = Dimensions(), leading_overflow_size: Dimensions = Dimensions())
+  -- Whether each axis has any reachable scroll range.
+  can_scroll_horizontal: bool = false
+  can_scroll_vertical: bool = false
+  -- Visible fraction of the scrollable content represented by a scrollbar thumb.
+  horizontal_thumb_fraction: double = 1.0
+  vertical_thumb_fraction: double = 1.0
+  constructor(offset: Position = Position(), max_offset: Position = Position(), viewport_size: Dimensions = Dimensions(), content_size: Dimensions = Dimensions(), leading_overflow_size: Dimensions = Dimensions(), can_scroll_horizontal: bool = false, can_scroll_vertical: bool = false, horizontal_thumb_fraction: double = 1.0, vertical_thumb_fraction: double = 1.0)
     @offset = offset
     @max_offset = max_offset
     @viewport_size = viewport_size
     @content_size = content_size
     @leading_overflow_size = leading_overflow_size
+    @can_scroll_horizontal = can_scroll_horizontal
+    @can_scroll_vertical = can_scroll_vertical
+    @horizontal_thumb_fraction = horizontal_thumb_fraction
+    @vertical_thumb_fraction = vertical_thumb_fraction
 
 -- Owned result of finish_frame: commands and events remain valid after next frame.
 rune FrameOutput
