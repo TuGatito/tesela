@@ -1,21 +1,22 @@
--- Raylib desktop demo for Tesela version zero.
+-- Raylib desktop demo for Tesela version 0.2.
 --
--- Responsibility: open the demo window, declare a declarative interface each
--- frame, and execute the resulting render commands through the Raylib
--- renderer. It does not compute layout, perform hit testing, or implement
--- interactive buttons; the Save and Cancel labels are styled text nodes only.
--- Dependencies: Tesela core, the local demo constants and renderer, and the
--- safe Raylib bindings. Ownership: the window and font handles are local shared
--- resources released through language destructors; the interface context owns
--- its arena and the commands returned by each frame.
+-- Responsibility: open the demo window, translate Raylib input into pure Tesela
+-- frame input, declare a declarative interface each frame, read interaction
+-- events, and execute the resulting render commands through the Raylib
+-- renderer. It does not compute layout, measure text directly, or draw commands
+-- itself. Dependencies: Tesela core, the local demo constants, input adapter,
+-- and renderer, and the safe Raylib bindings. Ownership: the window and font
+-- handles are local shared resources released through language destructors; the
+-- interface context owns its arena and retained interaction state; the frame
+-- output owns copied commands and events.
 realm tesela_demo
 
 invoke "std/color"
-invoke "raylib_penguscript/native/raylib.d" as rl
 invoke "raylib_penguscript/src/penguray"
 invoke "../../../src/lib" as tesela
 invoke "../../../src/types" as types
 invoke "./constants" as constants
+invoke "./input" as demo_input
 invoke "./renderer" as renderer
 
 -- Builds the window background color from the named palette constants.
@@ -30,13 +31,29 @@ create_root_background_color = -> color::Color
 create_panel_background_color = -> color::Color
   color::from_rgb8(constants::panel_background_red, constants::panel_background_green, constants::panel_background_blue)
 
--- Builds the Save label background color from the named palette constants.
+-- Builds the Save button normal background color from named constants.
 create_save_button_color = -> color::Color
   color::from_rgb8(constants::save_button_red, constants::save_button_green, constants::save_button_blue)
 
--- Builds the Cancel label background color from the named palette constants.
+-- Builds the Save button hovered background color from named constants.
+create_save_hovered_button_color = -> color::Color
+  color::from_rgb8(constants::save_button_hovered_red, constants::save_button_hovered_green, constants::save_button_hovered_blue)
+
+-- Builds the Save button pressed background color from named constants.
+create_save_pressed_button_color = -> color::Color
+  color::from_rgb8(constants::save_button_pressed_red, constants::save_button_pressed_green, constants::save_button_pressed_blue)
+
+-- Builds the Cancel button normal background color from named constants.
 create_cancel_button_color = -> color::Color
   color::from_rgb8(constants::cancel_button_red, constants::cancel_button_green, constants::cancel_button_blue)
+
+-- Builds the Cancel button hovered background color from named constants.
+create_cancel_hovered_button_color = -> color::Color
+  color::from_rgb8(constants::cancel_button_hovered_red, constants::cancel_button_hovered_green, constants::cancel_button_hovered_blue)
+
+-- Builds the Cancel button pressed background color from named constants.
+create_cancel_pressed_button_color = -> color::Color
+  color::from_rgb8(constants::cancel_button_pressed_red, constants::cancel_button_pressed_green, constants::cancel_button_pressed_blue)
 
 -- Builds the primary text color from the named palette constants.
 create_primary_text_color = -> color::Color
@@ -46,12 +63,31 @@ create_primary_text_color = -> color::Color
 create_secondary_text_color = -> color::Color
   color::from_rgb8(constants::secondary_text_red, constants::secondary_text_green, constants::secondary_text_blue)
 
+-- Builds a button style with shared layout and three state backgrounds.
+create_button_style = (normal_color: color::Color, hovered_color: color::Color, pressed_color: color::Color) -> types::ButtonStyle
+  mut layout = types::LayoutStyle()
+  layout.padding = types::PaddingEdges(constants::button_vertical_padding_pixels, constants::button_horizontal_padding_pixels, constants::button_vertical_padding_pixels, constants::button_horizontal_padding_pixels)
+  layout.font_size = constants::button_font_size_pixels
+  text_color = color::white()
+  normal = types::ButtonAppearance(normal_color, text_color, constants::button_corner_radius_pixels)
+  hovered = types::ButtonAppearance(hovered_color, text_color, constants::button_corner_radius_pixels)
+  pressed = types::ButtonAppearance(pressed_color, text_color, constants::button_corner_radius_pixels)
+  types::ButtonStyle(layout, normal, hovered, pressed)
+
+-- Returns the string identifier of a clicked frame event, or none for other events.
+clicked_identifier = (event: types::FrameEvent) -> string?
+  clicked_id = event.clicked_node_id()
+  mut identifier: string? = none
+  if clicked_id.is_some()
+    identifier = clicked_id.value().value
+  identifier
+
 -- Declares the demo interface for one already-begun frame.
 --
 -- The context is mutated by opening and closing containers and adding nodes.
 -- The growing panel receives all remaining vertical space, so resizing the
 -- window changes only the panel and leaves the button labels at fit content.
-declare_demo_interface = ( mut interface_context: tesela::InterfaceContext, window_width_pixels: int, window_height_pixels: int) -> void
+declare_demo_interface = ( mut interface_context: tesela::InterfaceContext, window_width_pixels: int, window_height_pixels: int, save_click_count: int, cancel_click_count: int) -> void
   mut root_style = types::LayoutStyle()
   root_style.width = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
   root_style.height = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
@@ -75,17 +111,10 @@ declare_demo_interface = ( mut interface_context: tesela::InterfaceContext, wind
   spacer_style.width = types::Size(types::SizePolicy::Grow(constants::fill_grow_weight))
   interface_context.add_box(spacer_style)
 
-  mut button_style = types::LayoutStyle()
-  button_style.width = types::Size(types::SizePolicy::FitContent)
-  button_style.height = types::Size(types::SizePolicy::FitContent)
-  button_style.padding = types::PaddingEdges(constants::button_vertical_padding_pixels, constants::button_horizontal_padding_pixels, constants::button_vertical_padding_pixels, constants::button_horizontal_padding_pixels)
-  button_style.text_color = color::white()
-  button_style.font_size = constants::button_font_size_pixels
-  button_style.corner_radius = constants::button_corner_radius_pixels
-  button_style.background_color = create_save_button_color()
-  interface_context.add_text("Save", button_style)
-  button_style.background_color = create_cancel_button_color()
-  interface_context.add_text("Cancel", button_style)
+  save_button_style = create_button_style(create_save_button_color(), create_save_hovered_button_color(), create_save_pressed_button_color())
+  interface_context.add_button("Save", types::NodeId(constants::save_button_identifier), save_button_style)
+  cancel_button_style = create_button_style(create_cancel_button_color(), create_cancel_hovered_button_color(), create_cancel_pressed_button_color())
+  interface_context.add_button("Cancel", types::NodeId(constants::cancel_button_identifier), cancel_button_style)
 
   interface_context.close_container()
 
@@ -100,7 +129,7 @@ declare_demo_interface = ( mut interface_context: tesela::InterfaceContext, wind
   footer_style.padding = types::uniform_padding(constants::footer_padding_pixels)
   footer_style.text_color = create_secondary_text_color()
   footer_style.font_size = constants::footer_font_size_pixels
-  footer_message = "Layout only: Save and Cancel are styled text, not interactive buttons. Resize the window to see the panel absorb the change. Viewport: #{window_width_pixels} x #{window_height_pixels}."
+  footer_message = "Save clicks: #{save_click_count}, Cancel clicks: #{cancel_click_count}. Resize the window to see the panel absorb the change. Viewport: #{window_width_pixels} x #{window_height_pixels}."
   interface_context.add_text(footer_message, footer_style)
 
   interface_context.close_container()
@@ -111,6 +140,8 @@ main = -> void
   window.set_min_size(constants::minimum_window_width_pixels, constants::minimum_window_height_pixels)
   font_handle = penguray::default_font(window)
   mut interface_context = tesela::InterfaceContext(renderer::create_text_measurer(font_handle))
+  mut save_click_count = 0
+  mut cancel_click_count = 0
 
   while not window.should_close()
     frame = window.begin_frame()
@@ -118,7 +149,15 @@ main = -> void
 
     viewport_width_pixels = window.width()
     viewport_height_pixels = window.height()
-    interface_context.begin_frame(types::Dimensions(viewport_width_pixels as double, viewport_height_pixels as double))
-    declare_demo_interface( mut interface_context, viewport_width_pixels, viewport_height_pixels)
-    commands = interface_context.finish_frame()
-    renderer::execute_render_commands(commands, ref(frame), font_handle)
+    frame_input = demo_input::read_frame_input(window)
+    interface_context.begin_frame(types::Dimensions(viewport_width_pixels as double, viewport_height_pixels as double), frame_input)
+    declare_demo_interface( mut interface_context, viewport_width_pixels, viewport_height_pixels, save_click_count, cancel_click_count)
+    output = interface_context.finish_frame()
+    for event in output.events
+      identifier = clicked_identifier(event)
+      if identifier.is_some()
+        if identifier.value() == constants::save_button_identifier
+          save_click_count += 1
+        if identifier.value() == constants::cancel_button_identifier
+          cancel_click_count += 1
+    renderer::execute_render_commands(output.commands, ref(frame), font_handle)

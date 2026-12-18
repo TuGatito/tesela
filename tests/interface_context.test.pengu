@@ -79,7 +79,8 @@ text_command = (commands: vector<types::RenderCommand>, command_index: int) -> t
 complete_frame_emits_commands_in_declaration_order = -> void
   mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
   declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
-  commands = interface_context.finish_frame()
+  frame_output = interface_context.finish_frame()
+  commands = frame_output.commands
   test::equal<size_t>(#commands, size_t::from(test_expected_command_count), "complete frame emits expected command count")
 
   root_background = rectangle_command(commands, 0)
@@ -133,19 +134,22 @@ closing_container_allows_sibling_children = -> void
   leaf_style.background_color = color::white()
   interface_context.add_box(leaf_style)
   interface_context.close_container()
-  commands = interface_context.finish_frame()
+  frame_output = interface_context.finish_frame()
+  commands = frame_output.commands
   test::equal<size_t>(#commands, size_t::from(1), "closed containers emit no background and box emits one command")
 
 resizing_viewport_changes_only_growing_panel = -> void
   mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
   declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
-  initial_commands = interface_context.finish_frame()
+  initial_output = interface_context.finish_frame()
+  initial_commands = initial_output.commands
   initial_save = rectangle_command(initial_commands, 1)
 
   wider_viewport_width = 420.0
   taller_viewport_height = 340.0
   declare_sample_frame( mut interface_context, types::Dimensions(wider_viewport_width, taller_viewport_height))
-  resized_commands = interface_context.finish_frame()
+  resized_output = interface_context.finish_frame()
+  resized_commands = resized_output.commands
   resized_panel = rectangle_command(resized_commands, 5)
   resized_save = rectangle_command(resized_commands, 1)
 
@@ -158,7 +162,8 @@ repeated_frames_reuse_capacity_without_stale_state = -> void
   mut frame_index = 0
   while frame_index < 5
     declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
-    commands = interface_context.finish_frame()
+    frame_output = interface_context.finish_frame()
+    commands = frame_output.commands
     test::equal<size_t>(#commands, size_t::from(test_expected_command_count), "repeated frame keeps the same command count")
     test::equal<string>(text_command(commands, 2).text, "Save", "repeated frame keeps current frame text")
     frame_index += 1
@@ -166,18 +171,35 @@ repeated_frames_reuse_capacity_without_stale_state = -> void
 owned_commands_remain_valid_after_next_frame = -> void
   mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
   declare_sample_frame( mut interface_context, types::Dimensions(test_viewport_width, test_viewport_height))
-  previous_commands = interface_context.finish_frame()
+  previous_output = interface_context.finish_frame()
+  previous_commands = previous_output.commands
 
   interface_context.begin_frame(types::Dimensions(80.0, 40.0))
   mut leaf_style = types::LayoutStyle()
   leaf_style.background_color = color::white()
   interface_context.add_box(leaf_style)
-  current_commands = interface_context.finish_frame()
+  current_output = interface_context.finish_frame()
+  current_commands = current_output.commands
 
   test::equal<size_t>(#current_commands, size_t::from(1), "next frame replaces previous nodes")
   test::equal<size_t>(#previous_commands, size_t::from(test_expected_command_count), "previous command vector keeps its size")
   test::equal<string>(text_command(previous_commands, 2).text, "Save", "previous command keeps owned text copy")
   test::equal<double>(rectangle_command(previous_commands, 5).rectangle.width, 280.0, "previous command keeps owned geometry")
+
+optional_node_identifiers_do_not_change_commands = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  interface_context.begin_frame(types::Dimensions(50.0, 30.0))
+  mut box_style = types::LayoutStyle()
+  box_style.width = types::Size(types::SizePolicy::Fixed(20.0))
+  box_style.height = types::Size(types::SizePolicy::Fixed(10.0))
+  box_style.background_color = color::white()
+  interface_context.add_box(box_style, types::NodeId("optional_panel"))
+  output = interface_context.finish_frame()
+  test::equal<size_t>(#output.commands, size_t::from(1), "optional identifier still emits one box command")
+  test::equal<size_t>(#output.events, size_t::from(0), "non-interactive optional identifier emits no events")
+  background = rectangle_command(output.commands, 0)
+  test::equal<double>(background.rectangle.width, 20.0, "optional identifier does not change box width")
+  test::equal<double>(background.rectangle.height, 10.0, "optional identifier does not change box height")
 
 main = ->
   complete_frame_emits_commands_in_declaration_order()
@@ -185,3 +207,4 @@ main = ->
   resizing_viewport_changes_only_growing_panel()
   repeated_frames_reuse_capacity_without_stale_state()
   owned_commands_remain_valid_after_next_frame()
+  optional_node_identifiers_do_not_change_commands()

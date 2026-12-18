@@ -11,12 +11,94 @@ invoke "std/math"
 invoke "./constants" as constants
 invoke "./types" as types
 
+-- Returns an error message when a value is not finite.
+private validate_finite_value = (value: double, value_description: string, operation_name: string) -> string?
+  if not math::is_finite(value)
+    return "Failed to #{operation_name}: expected #{value_description} to be finite, received #{value}."
+  none
+
 -- Returns an error message when a value is not finite or is negative.
 private validate_nonnegative_finite_value = (value: double, value_description: string, operation_name: string) -> string?
   if not math::is_finite(value)
     return "Failed to #{operation_name}: expected #{value_description} to be finite, received #{value}."
   if value < constants::minimum_size_extent_pixels
     return "Failed to #{operation_name}: expected #{value_description} to be nonnegative, received #{value}."
+  none
+
+-- Validates a node identifier as nonempty.
+--
+-- Returns none when valid or a descriptive error message otherwise. Does not
+-- retain or modify the identifier.
+validate_node_id = (node_id: types::NodeId, operation_name: string) -> string?
+  if node_id.value.is_empty()
+    return "Failed to #{operation_name}: expected node identifier to be nonempty."
+  none
+
+-- Validates a node identifier for nonempty text and uniqueness in the frame.
+--
+-- is_already_used must be true when another node in the current frame already
+-- declared the same identifier text. Returns none when valid or a descriptive
+-- error message otherwise.
+validate_unique_node_id = (node_id: types::NodeId, is_already_used: bool, operation_name: string) -> string?
+  empty_error = validate_node_id(node_id, operation_name)
+  if empty_error.is_some()
+    return empty_error
+  if is_already_used
+    return "Failed to #{operation_name}: expected unique node identifier \"#{node_id.value}\", received duplicate."
+  none
+
+-- Validates a button appearance's corner radius.
+--
+-- Colors are already typed color values; this check enforces a finite
+-- nonnegative corner radius in logical pixels.
+validate_button_appearance = (appearance: types::ButtonAppearance, operation_name: string) -> string?
+  validate_nonnegative_finite_value(appearance.corner_radius, "button corner radius", operation_name)
+
+-- Validates a button style and all three state appearances.
+--
+-- Returns none when the shared layout and every appearance are valid. Does not
+-- mutate the style.
+validate_button_style = (style: types::ButtonStyle, operation_name: string) -> string?
+  layout_error = validate_layout_style(style.layout, operation_name)
+  if layout_error.is_some()
+    return layout_error
+  normal_error = validate_button_appearance(style.normal, operation_name)
+  if normal_error.is_some()
+    return normal_error
+  hovered_error = validate_button_appearance(style.hovered, operation_name)
+  if hovered_error.is_some()
+    return hovered_error
+  validate_button_appearance(style.pressed, operation_name)
+
+-- Validates pointer positions carried by frame input.
+--
+-- Positions may be negative or outside the viewport because they represent a
+-- pointer outside the UI, but they must be finite. Returns none when valid or a
+-- descriptive message for the first invalid position.
+validate_frame_input = (input: types::FrameInput, operation_name: string) -> string?
+  pointer_x_error = validate_finite_value(input.pointer_position.x, "pointer x", operation_name)
+  if pointer_x_error.is_some()
+    return pointer_x_error
+  pointer_y_error = validate_finite_value(input.pointer_position.y, "pointer y", operation_name)
+  if pointer_y_error.is_some()
+    return pointer_y_error
+  for event in input.events
+    press_position = event.pointer_press_position()
+    if press_position.is_some()
+      press_x_error = validate_finite_value(press_position.value().x, "pointer press x", operation_name)
+      if press_x_error.is_some()
+        return press_x_error
+      press_y_error = validate_finite_value(press_position.value().y, "pointer press y", operation_name)
+      if press_y_error.is_some()
+        return press_y_error
+    release_position = event.pointer_release_position()
+    if release_position.is_some()
+      release_x_error = validate_finite_value(release_position.value().x, "pointer release x", operation_name)
+      if release_x_error.is_some()
+        return release_x_error
+      release_y_error = validate_finite_value(release_position.value().y, "pointer release y", operation_name)
+      if release_y_error.is_some()
+        return release_y_error
   none
 
 -- Validates width and height as finite nonnegative logical pixel extents.
@@ -107,12 +189,16 @@ validate_close_container = (can_close_container: bool) -> string?
 
 -- Validates that begin_frame may start a new frame with the given viewport.
 --
--- Returns none when valid or a message for an already active frame or invalid
--- viewport dimensions. Does not modify the context.
-validate_begin_frame = (is_frame_in_progress: bool, viewport: types::Dimensions) -> string?
+-- Returns none when valid or a message for an already active frame, invalid
+-- viewport dimensions, or non-finite pointer positions in input. Input defaults
+-- to a neutral frame when omitted. Does not modify the context.
+validate_begin_frame = (is_frame_in_progress: bool, viewport: types::Dimensions, input: types::FrameInput = types::FrameInput()) -> string?
   if is_frame_in_progress
     return "Failed to begin frame: a frame is already in progress; expected finish_frame() before beginning another frame."
-  validate_dimensions(viewport, "begin frame")
+  viewport_error = validate_dimensions(viewport, "begin frame")
+  if viewport_error.is_some()
+    return viewport_error
+  validate_frame_input(input, "begin frame")
 
 -- Validates that finish_frame may complete the current frame.
 --

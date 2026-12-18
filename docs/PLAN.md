@@ -592,24 +592,40 @@ rune InterfaceContext
   private viewport_dimensions: types::Dimensions = types::Dimensions()
   private text_measurer: types::TextMeasurer
   private is_frame_active: bool = false
+  private interaction_states: map<string, types::InteractionState>
+  private used_node_ids: map<string, bool>
+  private frame_input: types::FrameInput
+  private active_pointer_target_id: string?
   constructor(text_measurer: types::TextMeasurer)
 
 enchanting InterfaceContext
-  mut begin_frame = (viewport: types::Dimensions) -> void
-  mut open_column = (style: types::LayoutStyle) -> void
-  mut open_row = (style: types::LayoutStyle) -> void
-  mut add_box = (style: types::LayoutStyle) -> void
-  mut add_text = (text: string, style: types::LayoutStyle) -> void
+  mut begin_frame = (
+    viewport: types::Dimensions,
+    input: types::FrameInput = types::FrameInput()
+  ) -> void
+  mut open_column = (style: types::LayoutStyle, node_id: types::NodeId? = none) -> void
+  mut open_row = (style: types::LayoutStyle, node_id: types::NodeId? = none) -> void
+  mut add_box = (style: types::LayoutStyle, node_id: types::NodeId? = none) -> void
+  mut add_text = (
+    text: string,
+    style: types::LayoutStyle,
+    node_id: types::NodeId? = none
+  ) -> void
+  mut add_button = (
+    text: string,
+    node_id: types::NodeId,
+    style: types::ButtonStyle
+  ) -> void
   mut close_container = -> void
-  mut finish_frame = -> vector<types::RenderCommand>
+  interaction_state = (node_id: types::NodeId) -> types::InteractionState
+  mut finish_frame = -> types::FrameOutput
 ```
 
 All mutating methods require a `mut interface_context` binding at the call site.
-`finish_frame` reads its own frame viewport and arena, validates that the frame is
-active, no container remains open, and exactly one root exists, then runs measure,
-arrange, and command emission. It clears the active flag before returning commands;
-the next `begin_frame` clears the arena vectors while preserving capacity. The
-returned command vector is owned by the caller and not retained by the context.
+`finish_frame` validates that the frame is active, no container remains open, has
+exactly one root, runs measure and arrange, processes pointer events against arranged
+interactive nodes, updates retained state, resolves button appearances, prunes stale
+identifiers, and returns `FrameOutput` containing owned commands and events.
 
 ### 5.7 Usage example
 
@@ -619,22 +635,87 @@ measurer = types::TextMeasurer(text_measurer_function)
 mut interface_context = tesela::InterfaceContext(measurer)
 
 -- Once per frame:
-interface_context.begin_frame(types::Dimensions(viewport_width, viewport_height))
+interface_context.begin_frame(
+  types::Dimensions(viewport_width, viewport_height),
+  types::FrameInput(pointer_position, is_pointer_down, input_events)
+)
 interface_context.open_column(root_style)
 interface_context.open_row(row_style)
-interface_context.add_text("Save", button_style)
-interface_context.add_text("Cancel", button_style)
+interface_context.add_button("Save", types::NodeId("save_button"), save_button_style)
+interface_context.add_button("Cancel", types::NodeId("cancel_button"), cancel_button_style)
 interface_context.close_container()
 interface_context.add_box(panel_style)
 interface_context.close_container()
-render_commands = interface_context.finish_frame()
+frame_output = interface_context.finish_frame()
+-- Render frame_output.commands and inspect frame_output.events.
 ```
+
+### 5.8 Interactive foundation API (version 0.2)
+
+`src/types.pengu` additionally defines:
+
+- `NodeId` (`value: string`) for stable interaction identity.
+- `InteractionState` (`is_hovered`, `is_pressed`) copies exposed by
+  `interaction_state`.
+- `InputEvent` (`PrimaryPointerPressed(Position)`, `PrimaryPointerReleased(Position)`)
+  with `pointer_press_position` and `pointer_release_position` extraction methods.
+- `FrameInput` (`pointer_position`, `is_primary_pointer_down`, `events`) in logical
+  pixel coordinates.
+- `ButtonAppearance` (`background_color`, `text_color`, `corner_radius`) and
+  `ButtonStyle` (`layout`, `normal`, `hovered`, `pressed`) with
+  `appearance_for(state)`.
+- `InteractionBehavior` (`None`, `Button(ButtonStyle)`) attached to `LayoutNode`.
+- `FrameEvent::ButtonClicked(NodeId)` with `clicked_node_id()`.
+- `FrameOutput` (`commands`, `events`) returned by `finish_frame()`.
+
+`LayoutNode` adds `node_id: NodeId?` and `interaction_behavior: InteractionBehavior`.
+`src/validation.pengu` adds `validate_node_id`, `validate_unique_node_id`,
+`validate_button_appearance`, `validate_button_style`, and `validate_frame_input`;
+`validate_begin_frame` accepts an optional `FrameInput` and validates finite pointer
+positions.
+
+`src/hit_testing.pengu` (`realm tesela_hit_testing`) is a pure geometry module:
+
+- `point_is_inside_rectangle(rectangle, point) -> bool` uses half-open bounds
+  (`x <= point.x < x + width`, `y <= point.y < y + height`) and rejects nonpositive
+  extents.
+- `find_topmost_interactive_node(nodes, root_index, pointer_position) -> size_t?`
+  traverses children in reverse paint order and returns the topmost button index.
+
+Interaction lifecycle inside `finish_frame()`:
+
+1. Measure and arrange the declared tree.
+2. Process `FrameInput.events` in chronological order. Press captures the topmost
+   button at the press position. Release emits `ButtonClicked` only when its position
+   resolves to the captured button, then clears capture.
+3. If capture remains while `is_primary_pointer_down` is false, cancel it to prevent
+   a stuck pressed state.
+4. Update hover and pressed state for every declared button; compute hover from
+   `pointer_position` and pressed from capture plus current hover.
+5. Remove states for identifiers not declared in this frame and cancel capture for
+   removed buttons.
+6. Resolve each button's selected `ButtonAppearance` into its node style after layout
+   (colors and corner radius do not affect layout) before emitting commands.
+7. Return owned `FrameOutput(commands, events)`.
+
+Commands and events own all copied strings and values; the context retains only the
+interaction-state map and pointer capture across frames.
 
 ## 6. Ownership and Memory Model
 
 - **Context owns the arena.** `layout_nodes`, `open_container_indices`,
-  `root_node_indices`, `viewport_dimensions`, and a copy of `text_measurer` live in
-  the `InterfaceContext` rune. There are no globals.
+  `root_node_indices`, `viewport_dimensions`, a copy of `text_measurer`, the
+  retained `interaction_states` map, the per-frame `used_node_ids` registry,
+  `frame_input`, and `active_pointer_target_id` live in the `InterfaceContext` rune.
+  There are no globals.
+- **Retained interaction lifetime.** Interaction states persist across frames keyed
+  by `NodeId.value`, but entries whose identifiers are absent from the current frame
+  are pruned during `finish_frame`; pointer capture is cleared on release, stale
+  removal, or when the snapshot reports no held button.
+- **Frame input and output ownership.** `begin_frame` copies `FrameInput` and its
+  event vector for that frame. `finish_frame` returns an owned `FrameOutput` whose
+  commands and events copy all strings and values; the context does not retain frame
+  output after returning.
 - **Node lifetime.** Nodes live from declaration until the next `begin_frame`
   clears the arena. Arena indices are stable within that frame because nodes are only
   appended and never removed during declaration. Children and the open-container
@@ -694,25 +775,31 @@ tesela/
   docs/
     PLAN.md                       this design and implementation plan
   src/
-    lib.pengu                     realm tesela: InterfaceContext public API
-    types.pengu                   realm tesela_types: value types, style, node, commands
+    lib.pengu                     realm tesela: InterfaceContext, retained state, events
+    types.pengu                   realm tesela_types: values, style, IDs, input, commands
     constants.pengu               realm tesela_constants: named defaults and units
     validation.pengu              realm tesela_validation: English validation messages
     layout.pengu                 realm tesela_layout: measure and arrange passes
+    hit_testing.pengu             realm tesela_hit_testing: geometry and hit testing
     commands.pengu                realm tesela_commands: command emission
   tests/
     fake_text_measurer.pengu      deterministic text measurer helper
     layout.test.pengu             behavioral layout tests
     usage_errors.test.pengu       validation and error-behavior tests
     interface_context.test.pengu  lifecycle, arena reuse, and command tests
+    node_id.test.pengu            stable identifier validation tests
+    input.test.pengu              frame input values and validation tests
+    hit_testing.test.pengu        geometric hit-testing tests
+    button.test.pengu             buttons, retained state, appearances, events tests
   examples/
     demo/
       .gitignore                  ignores demo caches and build outputs
       pengu.toml                  executable demo manifest with Raylib dependency
       pengu.lock                  resolved Raylib dependency lockfile
       src/
-        constants.pengu           named demo window, layout, and palette values
-        main.pengu                application loop and UI declaration
+        constants.pengu           named demo window, layout, identifiers, palette
+        input.pengu               Raylib-to-FrameInput adapter
+        main.pengu                application loop, UI declaration, event handling
         renderer.pengu            Raylib text measurer and command execution
 ```
 
@@ -832,6 +919,8 @@ Validation helpers are tested directly for every failure:
 - Beginning a frame while active returns an error.
 - Negative, non-finite, and inconsistent sizes, weights, padding, gap, font size,
   and corner radius return descriptive errors mentioning the operation.
+- Empty and duplicate node identifiers and invalid button styles return descriptive
+  errors naming the declaration operation.
 
 Context-level panic behavior is additionally smoke-tested with a tiny temporary
 program executed through the source CLI, checking non-zero exit and exact English
@@ -843,10 +932,26 @@ message text; this verifies that context operations invoke validators and assert
 - Repeated frames reuse the context without accumulating previous nodes or commands.
 - A context with many frames produces identical command counts and no stale text.
 - Commands own copied strings and remain correct after starting a new frame.
+- Optional identifiers on non-interactive nodes do not affect commands.
 - Empty frame and close-too-many operations fail through context calls (smoke
   program) while pure validation is covered in unit tests.
 
-### 10.5 Tooling checks
+### 10.5 Interaction tests
+
+- `tests/node_id.test.pengu`: nonempty accepted; empty, duplicate, and empty-duplicate
+  identifiers rejected with operation-specific English messages.
+- `tests/input.test.pengu`: neutral defaults, event position accessors, negative and
+  outside-viewport pointer positions accepted, non-finite snapshot and event
+  positions rejected.
+- `tests/hit_testing.test.pengu`: half-open rectangle bounds, empty/negative rects,
+  nested buttons, reverse paint-order overlap, non-interactive nodes, shared edges.
+- `tests/button.test.pengu`: layout plus padding measurement, normal/hover/pressed
+  appearances, stable geometry across states, press/release capture, same-frame
+  clicks, release outside cancellation, drag out and back, cross-button release,
+  ordered multiple clicks, owned events and non-accumulation, removed/reappeared
+  button state cleanup.
+
+### 10.6 Tooling checks
 
 Run `fmt`, `fmt --check`, `check`, `test .`, and `audit --unsafe` after each
 implementation milestone, plus `syntax`/`check` on demo sources and platform builds.
@@ -857,7 +962,10 @@ and all repository text in English.
 
 `examples/demo/src/main.pengu` creates a Raylib window titled `"Tesela"` with
 `penguray::Window`, default font, and a closure measuring text through
-`FontHandle.measure`. The renderer maps Tesela types to Raylib:
+`FontHandle.measure`. `examples/demo/src/input.pengu` translates Raylib mouse
+position, primary-button snapshot, and press/release transitions into a pure
+`FrameInput`; coordinates are logical pixels at 1:1 scale. The renderer maps Tesela
+types to Raylib:
 
 - `RenderCommand::BackgroundRectangle` becomes `FrameGuard.draw_rectangle` when radius
   is zero or `FrameGuard.draw_rectangle_rounded` with roundness equal to
@@ -874,31 +982,38 @@ UI declaration per frame:
 
 - Root column with `Grow` width and height (weight 1.0), background color, padding,
   and gap.
-- Header row containing a text title or controls row with two text labels `"Save"`
-  and `"Cancel"` styled with background color, corner radius, padding, and text
-  color so each label looks like a button.
+- Header row containing the text title `"Tesela"`, a growing spacer box, and real
+  buttons `"Save"` and `"Cancel"` created with `add_button` and stable identifiers
+  `"save_button"` and `"cancel_button"`. Each button has a shared `ButtonStyle`
+  layout plus distinct normal, hovered, and pressed appearances.
 - A box panel with `Grow` height/width weight and a distinct background so it absorbs
   window resize changes, plus surrounding content that keeps the footer at the bottom
   as layout dictates.
-- English footer text describing the current state.
+- English footer text showing Save and Cancel click counters, resize guidance, and
+  the current viewport size.
+- `finish_frame()` returns `FrameOutput`; the main loop increments click counters by
+  inspecting `ButtonClicked` events through `clicked_node_id()` and executes
+  `output.commands` through the renderer.
 - Resizing the window changes the viewport passed to `begin_frame`; the root and
-  growing panel absorb the changed dimensions, while button texts stay fit-content
-  with padding.
+  growing panel absorb the changed dimensions, while button labels stay fit-content
+  with padding and keep identical geometry across hover and pressed states.
 
 The demo renderer is exemplary, commented in English, and contains no layout
 computation. No text is translated to Spanish.
 
 ## 12. Post-Version-0 Roadmap
 
-Ordered by dependency and value:
+Version 0.2 completed the interactive foundation: stable `NodeId`, pure
+`FrameInput`/`InputEvent`, geometric hit testing, retained hover/pressed/capture
+state, real pointer buttons with state appearances, and `FrameOutput` events.
+Remaining work ordered by dependency and value:
 
 1. **Justify and percent sizing.** Extend `SizePolicy` with percentage-of-parent and
    free-space justification while preserving the existing measurement/arrangement
    split and open `Size` construction.
-2. **Real buttons with stable IDs and retained state.** Add explicit stable node IDs
-   for hover, press, and release tracking while keeping immediate-mode declaration
-   and layout deterministic. This introduces retained state owned by the context
-   with clear reuse and reset rules.
+2. **Focus and keyboard input.** Add keyboard event variants, focus state by stable
+   `NodeId`, Tab traversal in declaration order, Enter/Space activation, and
+   keyboard-driven pressed/click behavior on top of the existing event model.
 3. **Clipping and scrolling.** Add an overflow axis policy, clip rectangles in
    render commands, scroll offsets, and wheel/drag input injection. Layout must emit
    clip metadata without renderer layout calculations.
@@ -933,10 +1048,12 @@ and floating layers, animations, high-DPI scale policy, and accessibility.
   constants and function calls from constructors/methods fail; `echo Color =
   color::Color` in rune fields hangs C++ emission; matching imported omens is rejected
   outside the defining realm; relative imports without an explicit `as` alias can
-  emit an unqualified namespace; and `size_t` to `int` casts require `unsafe`.
-  Tesela works around each with separate modules, direct `std/color::Color`, omen
-  methods, explicit aliases, and `size_t` indices. Revisit when the compiler fixes
-  these issues.
+  emit an unqualified namespace; `size_t` to `int` casts require `unsafe`; and an
+  omen accessor method called on an inferred local sometimes emits as a free
+  function, so tests annotate the local with its `types::InputEvent` type. Tesela
+  works around each with separate modules, direct `std/color::Color`, omen methods,
+  explicit aliases, `size_t` indices, and typed local annotations where needed.
+  Revisit when the compiler fixes these issues.
 - **Documentation generator scope.** `pengu doc` captures module headers but not
   per-symbol comments. Tesela maintains full source documentation comments and can
   augment generated docs manually if needed later.

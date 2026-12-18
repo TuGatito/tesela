@@ -1,0 +1,44 @@
+-- Geometric hit testing over arranged layout nodes.
+--
+-- Responsibility: decide whether a logical pointer position lies inside a
+-- rectangle and find the topmost interactive node under a pointer. It does not
+-- measure layout, arrange nodes, process input events, mutate retained state, or
+-- know about windows and Raylib. It depends only on Tesela's types module. All
+-- inputs are borrowed values; no node, rectangle, or position is retained.
+realm tesela_hit_testing
+
+invoke "./types" as types
+
+-- Returns true when a pointer position lies inside a rectangle.
+--
+-- Rectangles with nonpositive width or height are never hittable. The left and
+-- top edges are inclusive while the right and bottom edges are exclusive, so
+-- adjacent rectangles do not both claim a shared edge. The rectangle and point
+-- are read by copy and not retained.
+point_is_inside_rectangle = (rectangle: types::Rectangle, point: types::Position) -> bool
+  if rectangle.width <= 0.0 or rectangle.height <= 0.0
+    return false
+  point.x >= rectangle.x and point.x < rectangle.x + rectangle.width and point.y >= rectangle.y and point.y < rectangle.y + rectangle.height
+
+-- Finds the topmost interactive node under a pointer position.
+--
+-- Traverses the arranged tree in reverse paint order: later children are tested
+-- before earlier children and children before their parent, matching the order
+-- in which render commands are drawn. Returns the arena index of the first
+-- interactive node whose arranged rectangle contains pointer_position, or none
+-- when no interactive node is under the pointer. The node arena is read without
+-- mutation and no result index is retained by this module.
+find_topmost_interactive_node = (nodes: vector<types::LayoutNode>, root_index: size_t, pointer_position: types::Position) -> size_t?
+  mut found_index: size_t? = none
+  node = nodes[root_index]
+  -- Reverse iteration is intentional: later children paint above earlier ones.
+  mut child_position = node.children.size()
+  while child_position > size_t::from(0)
+    child_position -= size_t::from(1)
+    child_index = node.children[child_position]
+    child_result = find_topmost_interactive_node(nodes, child_index, pointer_position)
+    if child_result.is_some()
+      return child_result
+  if node.interaction_behavior.is_button() and point_is_inside_rectangle(node.arranged_rectangle, pointer_position)
+    found_index = root_index
+  found_index

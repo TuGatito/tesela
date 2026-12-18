@@ -1,0 +1,30 @@
+-- Raylib input translation for the Tesela demo.
+--
+-- Responsibility: read the primary pointer snapshot and discrete press/release
+-- transitions from the safe Raylib window and return a pure Tesela FrameInput.
+-- It does not compute layout, perform hit testing, or retain interaction state.
+-- Dependencies: the safe Raylib bindings, raw Raylib mouse-button constants,
+-- and Tesela types. All returned values are owned copies; no window handle or
+-- input resource is retained.
+realm tesela_demo_input
+
+invoke "raylib_penguscript/native/raylib.d" as rl
+invoke "raylib_penguscript/src/penguray"
+invoke "../../../src/types" as types
+
+-- Reads the current primary pointer state and pointer transitions as a
+-- renderer-independent Tesela frame input.
+--
+-- Coordinates are logical pixels; the demo uses a 1:1 logical scale. The window
+-- value is copied as a shared handle and borrowed for this call only. Press and
+-- release events carry the current pointer position in chronological order.
+read_frame_input = (window: penguray::Window) -> types::FrameInput
+  pointer = window.mouse_position()
+  pointer_position = types::Position(pointer.x as double, pointer.y as double)
+  mut events: vector<types::InputEvent> = []
+  if window.mouse_button_pressed(rl::MouseButton::MOUSE_BUTTON_LEFT)
+    events.push(types::InputEvent::PrimaryPointerPressed(pointer_position))
+  if window.mouse_button_released(rl::MouseButton::MOUSE_BUTTON_LEFT)
+    events.push(types::InputEvent::PrimaryPointerReleased(pointer_position))
+  is_primary_pointer_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_LEFT)
+  types::FrameInput(pointer_position, is_primary_pointer_down, events)

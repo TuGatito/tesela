@@ -1,0 +1,300 @@
+-- End-to-end behavioral tests for stable-ID buttons, retained interaction
+-- state, state appearances, and frame click events.
+--
+-- These tests use the deterministic fake measurer and synthetic frame input.
+-- They open no window and do not depend on Raylib. All test names and messages
+-- are English.
+realm tesela_button_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+private test_viewport_width = 200.0
+private test_viewport_height = 60.0
+private button_horizontal_padding = 8.0
+private button_vertical_padding = 4.0
+private button_font_size = 16.0
+private button_expected_width = 48.0
+private button_expected_height = 24.0
+private fixed_button_width = 60.0
+private fixed_button_height = 30.0
+private normal_corner_radius = 2.0
+private hovered_corner_radius = 4.0
+private pressed_corner_radius = 6.0
+private opaque_alpha = 255
+private normal_background_red = 10
+private normal_background_green = 20
+private normal_background_blue = 30
+private hovered_background_red = 40
+private hovered_background_green = 50
+private hovered_background_blue = 60
+private pressed_background_red = 70
+private pressed_background_green = 80
+private pressed_background_blue = 90
+private normal_text_red = 220
+private normal_text_green = 221
+private normal_text_blue = 222
+private hovered_text_red = 200
+private hovered_text_green = 201
+private hovered_text_blue = 202
+private pressed_text_red = 180
+private pressed_text_green = 181
+private pressed_text_blue = 182
+private pointer_inside_x = 10.0
+private pointer_inside_y = 10.0
+private pointer_outside_x = 150.0
+private pointer_outside_y = 50.0
+private right_button_pointer_x = 70.0
+private right_button_pointer_y = 10.0
+private save_identifier = "save_button"
+private left_identifier = "left_button"
+private right_identifier = "right_button"
+
+make_normal_appearance = -> types::ButtonAppearance
+  types::ButtonAppearance(color::from_rgb8(normal_background_red, normal_background_green, normal_background_blue), color::from_rgb8(normal_text_red, normal_text_green, normal_text_blue), normal_corner_radius)
+
+make_hovered_appearance = -> types::ButtonAppearance
+  types::ButtonAppearance(color::from_rgb8(hovered_background_red, hovered_background_green, hovered_background_blue), color::from_rgb8(hovered_text_red, hovered_text_green, hovered_text_blue), hovered_corner_radius)
+
+make_pressed_appearance = -> types::ButtonAppearance
+  types::ButtonAppearance(color::from_rgb8(pressed_background_red, pressed_background_green, pressed_background_blue), color::from_rgb8(pressed_text_red, pressed_text_green, pressed_text_blue), pressed_corner_radius)
+
+make_button_style = -> types::ButtonStyle
+  mut layout = types::LayoutStyle()
+  layout.padding = types::PaddingEdges(button_vertical_padding, button_horizontal_padding, button_vertical_padding, button_horizontal_padding)
+  layout.font_size = button_font_size
+  types::ButtonStyle(layout, make_normal_appearance(), make_hovered_appearance(), make_pressed_appearance())
+
+make_fixed_button_style = -> types::ButtonStyle
+  mut style = make_button_style()
+  style.layout.width = types::Size(types::SizePolicy::Fixed(fixed_button_width))
+  style.layout.height = types::Size(types::SizePolicy::Fixed(fixed_button_height))
+  style
+
+empty_events = -> vector<types::InputEvent>
+  mut events: vector<types::InputEvent> = []
+  events
+
+neutral_input = (position_x: double, position_y: double) -> types::FrameInput
+  types::FrameInput(types::Position(position_x, position_y), false, empty_events())
+
+press_input = (position_x: double, position_y: double) -> types::FrameInput
+  mut events: vector<types::InputEvent> = [types::InputEvent::PrimaryPointerPressed(types::Position(position_x, position_y))]
+  types::FrameInput(types::Position(position_x, position_y), true, events)
+
+release_input = (position_x: double, position_y: double) -> types::FrameInput
+  mut events: vector<types::InputEvent> = [types::InputEvent::PrimaryPointerReleased(types::Position(position_x, position_y))]
+  types::FrameInput(types::Position(position_x, position_y), false, events)
+
+click_input = (position_x: double, position_y: double) -> types::FrameInput
+  mut events: vector<types::InputEvent> = [types::InputEvent::PrimaryPointerPressed(types::Position(position_x, position_y)), types::InputEvent::PrimaryPointerReleased(types::Position(position_x, position_y))]
+  types::FrameInput(types::Position(position_x, position_y), false, events)
+
+down_input_without_events = (position_x: double, position_y: double) -> types::FrameInput
+  types::FrameInput(types::Position(position_x, position_y), true, empty_events())
+
+assert_color = (actual: color::Color, expected_red: int, expected_green: int, expected_blue: int, behavior: string) -> void
+  test::equal<int>(actual.red8(), expected_red, behavior + ": red")
+  test::equal<int>(actual.green8(), expected_green, behavior + ": green")
+  test::equal<int>(actual.blue8(), expected_blue, behavior + ": blue")
+  test::equal<int>(actual.alpha8(), opaque_alpha, behavior + ": alpha")
+
+assert_button_geometry = (actual: types::Rectangle, expected_x: double, expected_y: double, expected_width: double, expected_height: double, behavior: string) -> void
+  test::equal<double>(actual.x, expected_x, behavior + ": x")
+  test::equal<double>(actual.y, expected_y, behavior + ": y")
+  test::equal<double>(actual.width, expected_width, behavior + ": width")
+  test::equal<double>(actual.height, expected_height, behavior + ": height")
+
+background_command = (commands: vector<types::RenderCommand>, command_index: int) -> types::BackgroundRectangleData
+  commands[command_index].as_background_rectangle().value()
+
+text_command = (commands: vector<types::RenderCommand>, command_index: int) -> types::TextLabelData
+  commands[command_index].as_text_label().value()
+
+clicked_identifier_at = (events: vector<types::FrameEvent>, event_index: int) -> string
+  events[event_index].clicked_node_id().value().value
+
+declare_single_button_frame = ( mut interface_context: tesela::InterfaceContext, input: types::FrameInput) -> types::FrameOutput
+  interface_context.begin_frame(types::Dimensions(test_viewport_width, test_viewport_height), input)
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::Size(types::SizePolicy::Grow(1.0))
+  root_style.height = types::Size(types::SizePolicy::Grow(1.0))
+  interface_context.open_column(root_style)
+  interface_context.add_button("Save", types::NodeId(save_identifier), make_button_style())
+  interface_context.close_container()
+  interface_context.finish_frame()
+
+declare_two_button_frame = ( mut interface_context: tesela::InterfaceContext, input: types::FrameInput) -> types::FrameOutput
+  interface_context.begin_frame(types::Dimensions(test_viewport_width, test_viewport_height), input)
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::Size(types::SizePolicy::Grow(1.0))
+  root_style.height = types::Size(types::SizePolicy::Grow(1.0))
+  interface_context.open_row(root_style)
+  interface_context.add_button("Left", types::NodeId(left_identifier), make_fixed_button_style())
+  interface_context.add_button("Right", types::NodeId(right_identifier), make_fixed_button_style())
+  interface_context.close_container()
+  interface_context.finish_frame()
+
+neutral_button_emits_normal_appearance_and_layout = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  output = declare_single_button_frame( mut interface_context, neutral_input(pointer_outside_x, pointer_outside_y))
+  test::equal<size_t>(#output.commands, size_t::from(2), "button emits background and text commands")
+  test::equal<size_t>(#output.events, size_t::from(0), "neutral frame emits no events")
+
+  background = background_command(output.commands, 0)
+  assert_button_geometry(background.rectangle, 0.0, 0.0, button_expected_width, button_expected_height, "button measures text plus padding")
+  test::equal<double>(background.corner_radius, normal_corner_radius, "normal appearance radius is used")
+  assert_color(background.color, normal_background_red, normal_background_green, normal_background_blue, "normal background color")
+  test::is_false(interface_context.interaction_state(types::NodeId(save_identifier)).is_hovered, "neutral state is not hovered")
+  test::is_false(interface_context.interaction_state(types::NodeId(save_identifier)).is_pressed, "neutral state is not pressed")
+
+  label = text_command(output.commands, 1)
+  test::equal<string>(label.text, "Save", "button emits English label text")
+  test::equal<double>(label.position.x, button_horizontal_padding, "button text starts after left padding")
+  test::equal<double>(label.position.y, button_vertical_padding, "button text starts after top padding")
+  test::equal<double>(label.font_size, button_font_size, "button text keeps layout font size")
+  assert_color(label.color, normal_text_red, normal_text_green, normal_text_blue, "normal text color")
+
+hovering_button_uses_hovered_appearance_without_changing_layout = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  neutral_output = declare_single_button_frame( mut interface_context, neutral_input(pointer_outside_x, pointer_outside_y))
+  hovered_output = declare_single_button_frame( mut interface_context, neutral_input(pointer_inside_x, pointer_inside_y))
+  neutral_background = background_command(neutral_output.commands, 0)
+  hovered_background = background_command(hovered_output.commands, 0)
+  assert_button_geometry(hovered_background.rectangle, neutral_background.rectangle.x, neutral_background.rectangle.y, neutral_background.rectangle.width, neutral_background.rectangle.height, "hover keeps button geometry")
+  test::equal<double>(hovered_background.corner_radius, hovered_corner_radius, "hover uses hovered radius")
+  assert_color(hovered_background.color, hovered_background_red, hovered_background_green, hovered_background_blue, "hover uses hovered background color")
+  assert_color(text_command(hovered_output.commands, 1).color, hovered_text_red, hovered_text_green, hovered_text_blue, "hover uses hovered text color")
+  state = interface_context.interaction_state(types::NodeId(save_identifier))
+  test::is_true(state.is_hovered, "retained state reports hover")
+  test::is_false(state.is_pressed, "hover alone is not pressed")
+
+pressing_and_releasing_button_emits_click_and_updates_appearance = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  neutral_output = declare_single_button_frame( mut interface_context, neutral_input(pointer_outside_x, pointer_outside_y))
+  neutral_geometry = background_command(neutral_output.commands, 0).rectangle
+
+  pressed_output = declare_single_button_frame( mut interface_context, press_input(pointer_inside_x, pointer_inside_y))
+  test::equal<size_t>(#pressed_output.events, size_t::from(0), "press alone emits no click event")
+  pressed_background = background_command(pressed_output.commands, 0)
+  assert_button_geometry(pressed_background.rectangle, neutral_geometry.x, neutral_geometry.y, neutral_geometry.width, neutral_geometry.height, "press keeps button geometry")
+  test::equal<double>(pressed_background.corner_radius, pressed_corner_radius, "press uses pressed radius")
+  assert_color(pressed_background.color, pressed_background_red, pressed_background_green, pressed_background_blue, "press uses pressed background color")
+  assert_color(text_command(pressed_output.commands, 1).color, pressed_text_red, pressed_text_green, pressed_text_blue, "press uses pressed text color")
+  pressed_state = interface_context.interaction_state(types::NodeId(save_identifier))
+  test::is_true(pressed_state.is_hovered, "pressed button remains hovered")
+  test::is_true(pressed_state.is_pressed, "retained state reports pressed")
+
+  released_output = declare_single_button_frame( mut interface_context, release_input(pointer_inside_x, pointer_inside_y))
+  test::equal<size_t>(#released_output.events, size_t::from(1), "release inside emits one click event")
+  test::equal<string>(clicked_identifier_at(released_output.events, 0), save_identifier, "click event carries button identifier")
+  released_background = background_command(released_output.commands, 0)
+  test::equal<double>(released_background.corner_radius, hovered_corner_radius, "release returns to hovered appearance")
+  assert_color(released_background.color, hovered_background_red, hovered_background_green, hovered_background_blue, "release uses hovered background")
+  released_state = interface_context.interaction_state(types::NodeId(save_identifier))
+  test::is_true(released_state.is_hovered, "released button remains hovered under pointer")
+  test::is_false(released_state.is_pressed, "released button is no longer pressed")
+
+  left_output = declare_single_button_frame( mut interface_context, neutral_input(pointer_outside_x, pointer_outside_y))
+  assert_color(background_command(left_output.commands, 0).color, normal_background_red, normal_background_green, normal_background_blue, "leaving returns to normal background")
+  test::is_false(interface_context.interaction_state(types::NodeId(save_identifier)).is_hovered, "leaving clears hover")
+
+press_and_release_in_same_frame_emits_one_click = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  output = declare_single_button_frame( mut interface_context, click_input(pointer_inside_x, pointer_inside_y))
+  test::equal<size_t>(#output.events, size_t::from(1), "same-frame press and release emits one click")
+  test::equal<string>(clicked_identifier_at(output.events, 0), save_identifier, "same-frame click carries identifier")
+  state = interface_context.interaction_state(types::NodeId(save_identifier))
+  test::is_true(state.is_hovered, "same-frame click leaves hovered state")
+  test::is_false(state.is_pressed, "same-frame click leaves pressed state cleared")
+
+releasing_outside_cancels_click = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  declare_single_button_frame( mut interface_context, press_input(pointer_inside_x, pointer_inside_y))
+  output = declare_single_button_frame( mut interface_context, release_input(pointer_outside_x, pointer_outside_y))
+  test::equal<size_t>(#output.events, size_t::from(0), "release outside does not emit click")
+  assert_color(background_command(output.commands, 0).color, normal_background_red, normal_background_green, normal_background_blue, "release outside returns normal appearance")
+  state = interface_context.interaction_state(types::NodeId(save_identifier))
+  test::is_false(state.is_hovered, "release outside clears hover")
+  test::is_false(state.is_pressed, "release outside clears pressed")
+
+dragging_out_and_back_before_release_still_clicks = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  declare_single_button_frame( mut interface_context, press_input(pointer_inside_x, pointer_inside_y))
+  outside_output = declare_single_button_frame( mut interface_context, down_input_without_events(pointer_outside_x, pointer_outside_y))
+  assert_color(background_command(outside_output.commands, 0).color, normal_background_red, normal_background_green, normal_background_blue, "dragging outside hides pressed appearance")
+  test::is_false(interface_context.interaction_state(types::NodeId(save_identifier)).is_pressed, "dragging outside clears visual pressed state")
+  back_output = declare_single_button_frame( mut interface_context, down_input_without_events(pointer_inside_x, pointer_inside_y))
+  test::equal<double>(background_command(back_output.commands, 0).corner_radius, pressed_corner_radius, "returning while held restores pressed appearance")
+  release_output = declare_single_button_frame( mut interface_context, release_input(pointer_inside_x, pointer_inside_y))
+  test::equal<size_t>(#release_output.events, size_t::from(1), "release after dragging back clicks")
+  test::equal<string>(clicked_identifier_at(release_output.events, 0), save_identifier, "dragged-back click carries identifier")
+
+press_inside_release_on_other_button_does_not_click = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut events: vector<types::InputEvent> = [types::InputEvent::PrimaryPointerPressed(types::Position(pointer_inside_x, pointer_inside_y)), types::InputEvent::PrimaryPointerReleased(types::Position(right_button_pointer_x, right_button_pointer_y))]
+  input = types::FrameInput(types::Position(right_button_pointer_x, right_button_pointer_y), false, events)
+  output = declare_two_button_frame( mut interface_context, input)
+  test::equal<size_t>(#output.events, size_t::from(0), "release on another button does not click")
+  test::is_false(interface_context.interaction_state(types::NodeId(left_identifier)).is_pressed, "first button is not pressed")
+  test::is_true(interface_context.interaction_state(types::NodeId(right_identifier)).is_hovered, "second button is hovered under pointer")
+  assert_color(background_command(output.commands, 0).color, normal_background_red, normal_background_green, normal_background_blue, "first button returns to normal appearance")
+  assert_color(background_command(output.commands, 2).color, hovered_background_red, hovered_background_green, hovered_background_blue, "second button shows hovered appearance")
+
+two_buttons_emit_clicks_in_event_order_same_frame = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut events: vector<types::InputEvent> = [types::InputEvent::PrimaryPointerPressed(types::Position(pointer_inside_x, pointer_inside_y)), types::InputEvent::PrimaryPointerReleased(types::Position(pointer_inside_x, pointer_inside_y)), types::InputEvent::PrimaryPointerPressed(types::Position(right_button_pointer_x, right_button_pointer_y)), types::InputEvent::PrimaryPointerReleased(types::Position(right_button_pointer_x, right_button_pointer_y))]
+  input = types::FrameInput(types::Position(right_button_pointer_x, right_button_pointer_y), false, events)
+  output = declare_two_button_frame( mut interface_context, input)
+  test::equal<size_t>(#output.events, size_t::from(2), "two same-frame clicks emit two events")
+  test::equal<string>(clicked_identifier_at(output.events, 0), left_identifier, "first click preserves event order")
+  test::equal<string>(clicked_identifier_at(output.events, 1), right_identifier, "second click preserves event order")
+
+owned_events_remain_valid_and_do_not_accumulate = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  previous_output = declare_single_button_frame( mut interface_context, click_input(pointer_inside_x, pointer_inside_y))
+  test::equal<size_t>(#previous_output.events, size_t::from(1), "click frame emits event")
+
+  interface_context.begin_frame(types::Dimensions(80.0, 40.0))
+  mut leaf_style = types::LayoutStyle()
+  leaf_style.background_color = color::white()
+  interface_context.add_box(leaf_style)
+  current_output = interface_context.finish_frame()
+  test::equal<size_t>(#current_output.events, size_t::from(0), "next frame does not accumulate previous events")
+  test::equal<size_t>(#previous_output.events, size_t::from(1), "previous events remain owned by caller")
+  test::equal<string>(clicked_identifier_at(previous_output.events, 0), save_identifier, "previous event keeps copied identifier")
+  test::equal<string>(text_command(previous_output.commands, 1).text, "Save", "previous commands remain valid after next frame")
+
+button_disappears_and_reappears_without_stale_state = -> void
+  mut interface_context = tesela::InterfaceContext(fake::fake_text_measurer())
+  declare_single_button_frame( mut interface_context, press_input(pointer_inside_x, pointer_inside_y))
+  test::is_true(interface_context.interaction_state(types::NodeId(save_identifier)).is_pressed, "button starts pressed")
+
+  interface_context.begin_frame(types::Dimensions(test_viewport_width, test_viewport_height), down_input_without_events(pointer_inside_x, pointer_inside_y))
+  mut leaf_style = types::LayoutStyle()
+  leaf_style.background_color = color::white()
+  interface_context.add_box(leaf_style)
+  replaced_output = interface_context.finish_frame()
+  test::equal<size_t>(#replaced_output.commands, size_t::from(1), "replacement frame draws only the box")
+  test::is_false(interface_context.interaction_state(types::NodeId(save_identifier)).is_pressed, "removed button state is pruned")
+
+  reappeared_output = declare_single_button_frame( mut interface_context, down_input_without_events(pointer_inside_x, pointer_inside_y))
+  state = interface_context.interaction_state(types::NodeId(save_identifier))
+  test::is_true(state.is_hovered, "reappeared button is hovered under pointer")
+  test::is_false(state.is_pressed, "reappeared button does not inherit stale press")
+  test::equal<double>(background_command(reappeared_output.commands, 0).corner_radius, hovered_corner_radius, "reappeared button uses hovered appearance")
+
+main = ->
+  neutral_button_emits_normal_appearance_and_layout()
+  hovering_button_uses_hovered_appearance_without_changing_layout()
+  pressing_and_releasing_button_emits_click_and_updates_appearance()
+  press_and_release_in_same_frame_emits_one_click()
+  releasing_outside_cancels_click()
+  dragging_out_and_back_before_release_still_clicks()
+  press_inside_release_on_other_button_does_not_click()
+  two_buttons_emit_clicks_in_event_order_same_frame()
+  owned_events_remain_valid_and_do_not_accumulate()
+  button_disappears_and_reappears_without_stale_state()

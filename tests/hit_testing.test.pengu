@@ -1,0 +1,109 @@
+-- Behavioral tests for geometric hit testing over arranged layout nodes.
+--
+-- These tests construct node arenas directly with final arranged rectangles and
+-- use no window, Raylib, or real input. All test names and messages are English.
+realm tesela_hit_testing_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/hit_testing" as hit_testing
+
+private normal_background_red = 10
+private normal_background_green = 20
+private normal_background_blue = 30
+private hovered_background_red = 40
+private hovered_background_green = 50
+private hovered_background_blue = 60
+private pressed_background_red = 70
+private pressed_background_green = 80
+private pressed_background_blue = 90
+private button_corner_radius = 4.0
+
+make_button_style = -> types::ButtonStyle
+  normal = types::ButtonAppearance(color::from_rgb8(normal_background_red, normal_background_green, normal_background_blue), color::white(), button_corner_radius)
+  hovered = types::ButtonAppearance(color::from_rgb8(hovered_background_red, hovered_background_green, hovered_background_blue), color::white(), button_corner_radius)
+  pressed = types::ButtonAppearance(color::from_rgb8(pressed_background_red, pressed_background_green, pressed_background_blue), color::white(), button_corner_radius)
+  types::ButtonStyle(types::LayoutStyle(), normal, hovered, pressed)
+
+make_button_node = (identifier: string, rectangle: types::Rectangle) -> types::LayoutNode
+  mut node = types::LayoutNode()
+  node.arranged_rectangle = rectangle
+  node.node_id = types::NodeId(identifier)
+  node.interaction_behavior = types::InteractionBehavior::Button(make_button_style())
+  node
+
+make_container_node = (children: vector<size_t>) -> types::LayoutNode
+  mut node = types::LayoutNode()
+  node.content = types::NodeContent::Container(types::LayoutDirection::Column)
+  node.children = children
+  node
+
+point_inside_rectangle_uses_half_open_bounds = -> void
+  rectangle = types::Rectangle(10.0, 20.0, 30.0, 40.0)
+  test::is_true(hit_testing::point_is_inside_rectangle(rectangle, types::Position(10.0, 20.0)), "left and top edges are inclusive")
+  test::is_true(hit_testing::point_is_inside_rectangle(rectangle, types::Position(39.9, 59.9)), "interior near right and bottom is inside")
+  test::is_false(hit_testing::point_is_inside_rectangle(rectangle, types::Position(40.0, 30.0)), "right edge is exclusive")
+  test::is_false(hit_testing::point_is_inside_rectangle(rectangle, types::Position(20.0, 60.0)), "bottom edge is exclusive")
+  test::is_false(hit_testing::point_is_inside_rectangle(rectangle, types::Position(9.9, 30.0)), "point left of rectangle is outside")
+  test::is_false(hit_testing::point_is_inside_rectangle(rectangle, types::Position(20.0, 19.9)), "point above rectangle is outside")
+
+empty_or_negative_rectangles_are_not_hittable = -> void
+  test::is_false(hit_testing::point_is_inside_rectangle(types::Rectangle(0.0, 0.0, 0.0, 10.0), types::Position(0.0, 5.0)), "zero-width rectangle is not hittable")
+  test::is_false(hit_testing::point_is_inside_rectangle(types::Rectangle(0.0, 0.0, 10.0, 0.0), types::Position(5.0, 0.0)), "zero-height rectangle is not hittable")
+  test::is_false(hit_testing::point_is_inside_rectangle(types::Rectangle(0.0, 0.0, -5.0, 10.0), types::Position(0.0, 5.0)), "negative-width rectangle is not hittable")
+
+button_inside_container_is_found = -> void
+  mut nodes = vector<types::LayoutNode>[]
+  children: vector<size_t> = [size_t::from(1)]
+  nodes.push(make_container_node(children))
+  nodes.push(make_button_node("save_button", types::Rectangle(10.0, 10.0, 40.0, 20.0)))
+  found = hit_testing::find_topmost_interactive_node(nodes, size_t::from(0), types::Position(20.0, 15.0))
+  test::is_some(found, "button inside container is found")
+  test::equal<size_t>(found.value(), size_t::from(1), "hit test returns the button arena index")
+  outside = hit_testing::find_topmost_interactive_node(nodes, size_t::from(0), types::Position(5.0, 5.0))
+  test::is_none(outside, "pointer outside the button finds nothing")
+
+topmost_later_sibling_wins_when_buttons_overlap = -> void
+  mut nodes = vector<types::LayoutNode>[]
+  children: vector<size_t> = [size_t::from(1), size_t::from(2)]
+  nodes.push(make_container_node(children))
+  nodes.push(make_button_node("earlier_button", types::Rectangle(0.0, 0.0, 50.0, 30.0)))
+  nodes.push(make_button_node("later_button", types::Rectangle(20.0, 0.0, 50.0, 30.0)))
+  overlap = hit_testing::find_topmost_interactive_node(nodes, size_t::from(0), types::Position(25.0, 10.0))
+  test::is_some(overlap, "overlapping pointer finds a button")
+  test::equal<size_t>(overlap.value(), size_t::from(2), "later painted button wins overlap")
+  earlier_only = hit_testing::find_topmost_interactive_node(nodes, size_t::from(0), types::Position(5.0, 10.0))
+  test::equal<size_t>(earlier_only.value(), size_t::from(1), "earlier button wins where later button does not cover")
+  later_only = hit_testing::find_topmost_interactive_node(nodes, size_t::from(0), types::Position(65.0, 10.0))
+  test::equal<size_t>(later_only.value(), size_t::from(2), "later button wins its exposed area")
+
+non_interactive_nodes_do_not_capture_pointer = -> void
+  mut nodes = vector<types::LayoutNode>[]
+  children: vector<size_t> = [size_t::from(1), size_t::from(2)]
+  nodes.push(make_container_node(children))
+  nodes.push(make_button_node("covered_button", types::Rectangle(0.0, 0.0, 60.0, 40.0)))
+  mut box = types::LayoutNode()
+  box.arranged_rectangle = types::Rectangle(0.0, 0.0, 60.0, 40.0)
+  nodes.push(box)
+  found = hit_testing::find_topmost_interactive_node(nodes, size_t::from(0), types::Position(25.0, 20.0))
+  test::is_some(found, "non-interactive box does not block the button below")
+  test::equal<size_t>(found.value(), size_t::from(1), "hit test skips non-interactive nodes")
+
+shared_edge_belongs_to_later_non_overlapping_button = -> void
+  mut nodes = vector<types::LayoutNode>[]
+  children: vector<size_t> = [size_t::from(1), size_t::from(2)]
+  nodes.push(make_container_node(children))
+  nodes.push(make_button_node("left_button", types::Rectangle(0.0, 0.0, 40.0, 30.0)))
+  nodes.push(make_button_node("right_button", types::Rectangle(40.0, 0.0, 40.0, 30.0)))
+  edge = hit_testing::find_topmost_interactive_node(nodes, size_t::from(0), types::Position(40.0, 10.0))
+  test::is_some(edge, "shared edge finds a button")
+  test::equal<size_t>(edge.value(), size_t::from(2), "shared edge belongs to the right button")
+
+main = ->
+  point_inside_rectangle_uses_half_open_bounds()
+  empty_or_negative_rectangles_are_not_hittable()
+  button_inside_container_is_found()
+  topmost_later_sibling_wins_when_buttons_overlap()
+  non_interactive_nodes_do_not_capture_pointer()
+  shared_edge_belongs_to_later_non_overlapping_button()

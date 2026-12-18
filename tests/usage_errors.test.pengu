@@ -4,6 +4,7 @@
 -- They do not run layout, emit commands, or depend on Raylib.
 realm tesela_usage_error_tests
 
+invoke "std/color"
 invoke "std/math"
 invoke "std/test"
 invoke "../src/types" as types
@@ -93,6 +94,25 @@ invalid_layout_styles_are_rejected = -> void
   invalid_width_style.width = types::Size(types::SizePolicy::Fixed(-3.0))
   assert_error_contains(validation::validate_layout_style(invalid_width_style, "open column"), "Failed to open column: expected fixed size to be nonnegative", "style width validation names the operation")
 
+invalid_button_styles_are_rejected = -> void
+  mut layout = make_style()
+  layout.gap = -1.0
+  normal = types::ButtonAppearance(color::white(), color::black(), 4.0)
+  invalid_layout_style = types::ButtonStyle(layout, normal, normal, normal)
+  assert_error_contains(validation::validate_button_style(invalid_layout_style, "add button"), "Failed to add button: expected gap to be nonnegative", "button layout validation names the operation")
+
+  valid_layout = make_style()
+  mut negative_radius = types::ButtonAppearance(color::white(), color::black(), 4.0)
+  negative_radius.corner_radius = -2.0
+  invalid_radius_style = types::ButtonStyle(valid_layout, normal, negative_radius, normal)
+  assert_error_contains(validation::validate_button_style(invalid_radius_style, "add button"), "expected button corner radius to be nonnegative", "negative hovered button radius is rejected")
+
+  mut non_finite_radius = types::ButtonAppearance(color::white(), color::black(), 4.0)
+  non_finite_radius.corner_radius = math::not_a_number()
+  invalid_non_finite_style = types::ButtonStyle(valid_layout, normal, normal, non_finite_radius)
+  assert_error_contains(validation::validate_button_style(invalid_non_finite_style, "add button"), "expected button corner radius to be finite", "non-finite pressed button radius is rejected")
+  test::is_none(validation::validate_button_style(types::ButtonStyle(valid_layout, normal, normal, normal), "add button"), "valid button style passes validation")
+
 main = ->
   closing_without_open_container_is_an_error()
   finishing_inactive_frame_is_an_error()
@@ -104,3 +124,4 @@ main = ->
   invalid_padding_is_rejected()
   invalid_sizes_are_rejected()
   invalid_layout_styles_are_rejected()
+  invalid_button_styles_are_rejected()

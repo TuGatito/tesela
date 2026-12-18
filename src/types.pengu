@@ -211,6 +211,104 @@ enchanting LayoutStyle
   has_background_color = -> bool
     @background_color.is_some()
 
+-- Stable identifier for a node across frames.
+--
+-- The value must be nonempty and unique among nodes that declare an identifier
+-- in the same frame. It is independent from arena indices, which are reused
+-- every frame. The string is owned by the value.
+rune NodeId
+  -- Descriptive identifier text such as "save_button".
+  value: string = ""
+
+  -- Creates a node identifier from its nonempty text value.
+  constructor(value: string)
+    @value = value
+
+-- Retained interaction state of one identified control.
+--
+-- The interface context owns and updates these values; callers receive copies
+-- through read-only queries and frame events.
+rune InteractionState
+  -- True while the pointer is over the control.
+  is_hovered: bool = false
+  -- True while the control is visually pressed and the pointer is over it.
+  is_pressed: bool = false
+
+  -- Creates a neutral or specified interaction state.
+  constructor(is_hovered: bool = false, is_pressed: bool = false)
+    @is_hovered = is_hovered
+    @is_pressed = is_pressed
+
+-- Visual appearance of a button in one interaction state.
+rune ButtonAppearance
+  -- Background fill color for this state.
+  background_color: color::Color = color::black()
+  -- Text color for this state.
+  text_color: color::Color = color::white()
+  -- Corner radius in logical pixels for this state.
+  corner_radius: double = constants::default_corner_radius_pixels
+
+  -- Creates an appearance from colors and a corner radius in logical pixels.
+  constructor(background_color: color::Color, text_color: color::Color, corner_radius: double = constants::default_corner_radius_pixels)
+    @background_color = background_color
+    @text_color = text_color
+    @corner_radius = corner_radius
+
+-- Layout and visual appearances for a button control.
+--
+-- The layout field owns geometry, padding, gap, alignment, and font size.
+-- Appearance fields own background color, text color, and corner radius for
+-- normal, hovered, and pressed states; hover and press never change layout.
+rune ButtonStyle
+  -- Layout style shared by every visual state of the button.
+  layout: LayoutStyle = LayoutStyle()
+  -- Appearance when the button is neither hovered nor pressed.
+  normal: ButtonAppearance = ButtonAppearance(color::black(), color::white())
+  -- Appearance while the pointer is over the button.
+  hovered: ButtonAppearance = ButtonAppearance(color::black(), color::white())
+  -- Appearance while the button is pressed and the pointer is over it.
+  pressed: ButtonAppearance = ButtonAppearance(color::black(), color::white())
+
+  -- Creates a button style from shared layout and three state appearances.
+  constructor(layout: LayoutStyle, normal: ButtonAppearance, hovered: ButtonAppearance, pressed: ButtonAppearance)
+    @layout = layout
+    @normal = normal
+    @hovered = hovered
+    @pressed = pressed
+
+enchanting ButtonStyle
+  -- Selects the appearance for the supplied retained interaction state.
+  appearance_for = (state: InteractionState) -> ButtonAppearance
+    if state.is_pressed
+      return @pressed
+    if state.is_hovered
+      return @hovered
+    @normal
+
+-- Interaction behavior attached to a layout node.
+omen InteractionBehavior
+  -- Node does not respond to pointer interaction.
+  None
+  -- Node is a button using the supplied style and retained interaction state.
+  Button(ButtonStyle)
+
+enchanting InteractionBehavior
+  -- Returns true when this behavior makes the node an interactive button.
+  is_button = -> bool
+    match @
+      when None then false
+      when Button(_) then true
+
+  -- Returns a copy of the button style, or none for a non-button node.
+  button_style = -> ButtonStyle?
+    mut style_value: ButtonStyle? = none
+    match @
+      when None then
+        style_value = none
+      when Button(button_style) then
+        style_value = button_style
+    style_value
+
 -- Content carried by a layout node.
 omen NodeContent
   -- A row or column container with its main-axis direction.
@@ -264,6 +362,10 @@ rune LayoutNode
   children: vector<size_t> = []
   desired_size: Dimensions = Dimensions()
   arranged_rectangle: Rectangle = Rectangle()
+  -- Optional stable identity used for retained interaction state.
+  node_id: NodeId? = none
+  -- Interaction behavior attached to this node, if any.
+  interaction_behavior: InteractionBehavior = InteractionBehavior::None
 
 -- Flat rendering instruction emitted for arranged nodes.
 --
@@ -329,6 +431,83 @@ enchanting RenderCommand
       when TextLabel(text, position, color, font_size) then
         label_data = TextLabelData(text, position, color, font_size)
     label_data
+
+-- Discrete input event translated by a renderer for one frame.
+omen InputEvent
+  -- Primary pointer button was pressed at the supplied logical position.
+  PrimaryPointerPressed(Position)
+  -- Primary pointer button was released at the supplied logical position.
+  PrimaryPointerReleased(Position)
+
+enchanting InputEvent
+  -- Returns the press position for a press event, or none for other events.
+  pointer_press_position = -> Position?
+    mut press_position: Position? = none
+    match @
+      when PrimaryPointerPressed(position) then
+        press_position = position
+      when PrimaryPointerReleased(_) then
+        press_position = none
+    press_position
+
+  -- Returns the release position for a release event, or none for other events.
+  pointer_release_position = -> Position?
+    mut release_position: Position? = none
+    match @
+      when PrimaryPointerPressed(_) then
+        release_position = none
+      when PrimaryPointerReleased(position) then
+        release_position = position
+    release_position
+
+-- Complete input snapshot and discrete events for one frame.
+--
+-- Positions are logical pixels supplied by the renderer. The snapshot position
+-- drives hover; discrete events carry their own positions so a press and release
+-- can occur at different places or in the same frame. The vector owns copied
+-- event values.
+rune FrameInput
+  -- Current pointer position in logical pixels.
+  pointer_position: Position = Position()
+  -- True while the primary pointer button is currently held down.
+  is_primary_pointer_down: bool = false
+  -- Discrete events observed during the frame in chronological order.
+  events: vector<InputEvent> = []
+
+  -- Creates a frame input value with optional pointer position and events.
+  constructor(pointer_position: Position = Position(), is_primary_pointer_down: bool = false, events: vector<InputEvent> = [])
+    @pointer_position = pointer_position
+    @is_primary_pointer_down = is_primary_pointer_down
+    @events = events
+
+-- Interaction event emitted by a completed frame.
+omen FrameEvent
+  -- A button with the supplied identifier was clicked by the primary pointer.
+  ButtonClicked(NodeId)
+
+enchanting FrameEvent
+  -- Returns the clicked node identifier, or none for other event kinds.
+  clicked_node_id = -> NodeId?
+    mut clicked_id: NodeId? = none
+    match @
+      when ButtonClicked(node_id) then
+        clicked_id = node_id
+    clicked_id
+
+-- Owned result of finish_frame: flat commands and interaction events.
+--
+-- Both vectors are owned by the caller and copied out of the context; they stay
+-- valid after the next frame begins or the context is destroyed.
+rune FrameOutput
+  -- Flat render commands in declaration order.
+  commands: vector<RenderCommand> = []
+  -- Interaction events emitted during this frame in event order.
+  events: vector<FrameEvent> = []
+
+  -- Creates a frame output from owned commands and events.
+  constructor(commands: vector<RenderCommand> = [], events: vector<FrameEvent> = [])
+    @commands = commands
+    @events = events
 
 -- Renderer-supplied text measurement function.
 --
