@@ -380,7 +380,7 @@ build_text_layout_request = (style: types::LayoutStyle, text: string, available_
       if inner_width < constants::minimum_size_extent_pixels
         inner_width = constants::minimum_size_extent_pixels
       maximum_width = inner_width
-  types::TextLayoutRequest(text, style.font_size * environment.text_scale, maximum_width, style.text_wrapping, style.text_overflow, style.maximum_line_count)
+  types::TextLayoutRequest(text, style.font_size * environment.text_scale, maximum_width, style.text_wrapping, style.text_overflow, style.maximum_line_count, style.font_family, style.font_weight, style.italic, style.line_height, style.letter_spacing, environment.writing_direction, environment.locale)
 
 -- Measures a text leaf's fit and minimum sizes.
 measure_text_desired_size = (style: types::LayoutStyle, text: string, measurer: types::TextMeasurer, available_width_pixels: double?, environment: types::LayoutEnvironment) -> types::Dimensions
@@ -398,6 +398,7 @@ store_text_measurement = ( mut node: types::LayoutNode, available_width_pixels: 
   if text_value.is_none()
     return node.desired_size
   node.effective_font_size_pixels = node.style.font_size * environment.text_scale
+  node.writing_direction = environment.writing_direction
   request = build_text_layout_request(node.style, text_value.value(), available_width_pixels, environment)
   layout_value = measurer.measure(request)
   node.text_layout = layout_value
@@ -802,7 +803,7 @@ arrange_child_at = ( mut nodes: vector<types::LayoutNode>, node_index: size_t, r
   arrange_layout_node( mut nodes, node_index, rectangle, environment)
 
 -- Arranges one flow line and returns its cross extent.
-arrange_flow_line = ( mut nodes: vector<types::LayoutNode>, children: vector<size_t>, style: types::LayoutStyle, inner_bounds: types::Rectangle, line_cross_start: double, line_cross_extent: double, main_axis_is_horizontal: bool, children_clip: types::ClipShape?, environment: types::LayoutEnvironment) -> double
+arrange_flow_line = ( mut nodes: vector<types::LayoutNode>, children: vector<size_t>, style: types::LayoutStyle, inner_bounds: types::Rectangle, scrollport_bounds: types::Rectangle, line_cross_start: double, line_cross_extent: double, main_axis_is_horizontal: bool, children_clip: types::ClipShape?, environment: types::LayoutEnvironment) -> double
   mut inner_main = inner_bounds.width
   mut inner_cross = inner_bounds.height
   if not main_axis_is_horizontal
@@ -847,6 +848,18 @@ arrange_flow_line = ( mut nodes: vector<types::LayoutNode>, children: vector<siz
       assigned.y += cursor
       assigned.x = line_cross_start + cross_offset
     assigned = apply_relative_offset(nodes[active_child_index].style, assigned)
+    if nodes[active_child_index].style.position_type.is_sticky()
+      sticky_inset = nodes[active_child_index].style.sticky_inset_pixels
+      if style.overflow_vertical.is_scroll()
+        top_limit = scrollport_bounds.y + sticky_inset
+        bottom_limit = scrollport_bounds.y + scrollport_bounds.height - sticky_inset - assigned.height
+        if assigned.y < top_limit and top_limit <= bottom_limit
+          assigned.y = top_limit
+      if style.overflow_horizontal.is_scroll()
+        left_limit = scrollport_bounds.x + sticky_inset
+        right_limit = scrollport_bounds.x + scrollport_bounds.width - sticky_inset - assigned.width
+        if assigned.x < left_limit and left_limit <= right_limit
+          assigned.x = left_limit
     nodes[active_child_index].clip_rectangle = children_clip
     arrange_child_at( mut nodes, active_child_index, assigned, environment)
     cursor += main_extent_value + gap + spacing.extra_space_between_pixels
@@ -1197,7 +1210,7 @@ arrange_layout_node_children = ( mut nodes: vector<types::LayoutNode>, node_inde
     mut final_line_cross = base_line_cross
     if style.align_content.is_stretch()
       final_line_cross += line_stretch_extra
-    arrange_flow_line( mut nodes, line_children, style, content_bounds, cross_cursor, final_line_cross, main_axis_is_horizontal, clip_for_children, environment)
+    arrange_flow_line( mut nodes, line_children, style, content_bounds, inner_bounds, cross_cursor, final_line_cross, main_axis_is_horizontal, clip_for_children, environment)
     cross_cursor += final_line_cross + cross_gap + between_lines_extra
   for child_index in absolute_children
     arrange_absolute_child( mut nodes, child_index, nodes[child_index].style, content_bounds, main_axis_is_horizontal, clip_for_children, environment, false)

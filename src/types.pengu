@@ -7,6 +7,7 @@
 realm tesela_types
 
 invoke "std/color"
+invoke "std/math"
 invoke "./constants" as constants
 
 -- Width and height extent in logical pixels.
@@ -125,6 +126,16 @@ enchanting TextOverflow
       when Clip then false
       when Ellipsis then true
 
+-- Logical writing direction supplied by the platform.
+omen WritingDirection
+  LeftToRight
+  RightToLeft
+enchanting WritingDirection
+  is_right_to_left = -> bool
+    match @
+      when LeftToRight then false
+      when RightToLeft then true
+
 -- Horizontal alignment of text lines inside a node.
 omen TextAlignment
   Start
@@ -136,6 +147,19 @@ enchanting TextAlignment
       when Start then 0.0
       when Center then(container_width - content_width) * constants::center_alignment_factor
       when End then container_width - content_width
+  resolved_for_direction = (direction: WritingDirection) -> TextAlignment
+    match @
+      when Start then
+        if direction.is_right_to_left()
+          TextAlignment::End
+        else
+          TextAlignment::Start
+      when Center then TextAlignment::Center
+      when End then
+        if direction.is_right_to_left()
+          TextAlignment::Start
+        else
+          TextAlignment::End
 
 -- Renderer text measurement request with optional width and line constraints.
 rune TextLayoutRequest
@@ -145,13 +169,27 @@ rune TextLayoutRequest
   wrapping: TextWrapping = TextWrapping::NoWrap
   overflow: TextOverflow = TextOverflow::Clip
   maximum_line_count: int? = none
-  constructor(text: string, font_size_pixels: double, max_width_pixels: double? = none, wrapping: TextWrapping = TextWrapping::NoWrap, overflow: TextOverflow = TextOverflow::Clip, maximum_line_count: int? = none)
+  font_family: string = ""
+  font_weight: int = 400
+  is_italic: bool = false
+  line_height_pixels: double? = none
+  letter_spacing_pixels: double = 0.0
+  writing_direction: WritingDirection = WritingDirection::LeftToRight
+  locale: string = "en"
+  constructor(text: string, font_size_pixels: double, max_width_pixels: double? = none, wrapping: TextWrapping = TextWrapping::NoWrap, overflow: TextOverflow = TextOverflow::Clip, maximum_line_count: int? = none, font_family: string = "", font_weight: int = 400, is_italic: bool = false, line_height_pixels: double? = none, letter_spacing_pixels: double = 0.0, writing_direction: WritingDirection = WritingDirection::LeftToRight, locale: string = "en")
     @text = text
     @font_size_pixels = font_size_pixels
     @max_width_pixels = max_width_pixels
     @wrapping = wrapping
     @overflow = overflow
     @maximum_line_count = maximum_line_count
+    @font_family = font_family
+    @font_weight = font_weight
+    @is_italic = is_italic
+    @line_height_pixels = line_height_pixels
+    @letter_spacing_pixels = letter_spacing_pixels
+    @writing_direction = writing_direction
+    @locale = locale
 
 -- One measured line of text in logical pixels.
 rune TextLine
@@ -476,10 +514,11 @@ enchanting OverflowAxis
       when Visible then false
       when Hidden then false
 
--- Flow versus absolute positioning.
+-- Flow versus absolute, fixed, and sticky positioning.
 omen PositionType
   Flow
   Relative
+  Sticky
   Absolute
   Fixed
 enchanting PositionType
@@ -487,24 +526,35 @@ enchanting PositionType
     match @
       when Flow then false
       when Relative then false
+      when Sticky then false
       when Absolute then true
       when Fixed then false
   is_relative = -> bool
     match @
       when Flow then false
       when Relative then true
+      when Sticky then false
+      when Absolute then false
+      when Fixed then false
+  is_sticky = -> bool
+    match @
+      when Flow then false
+      when Relative then false
+      when Sticky then true
       when Absolute then false
       when Fixed then false
   is_fixed = -> bool
     match @
       when Flow then false
       when Relative then false
+      when Sticky then false
       when Absolute then false
       when Fixed then true
   is_out_of_flow = -> bool
     match @
       when Flow then false
       when Relative then false
+      when Sticky then false
       when Absolute then true
       when Fixed then true
 
@@ -565,20 +615,42 @@ rune ImageContentData
     @fit = fit
     @source_region = source_region
 
--- Logical viewport, safe areas, keyboard insets, and display scales.
+-- Logical viewport, safe areas, keyboard insets, display scales, and platform capabilities.
 rune LayoutEnvironment
   viewport_dimensions: Dimensions = Dimensions()
   safe_area_insets: PaddingEdges = PaddingEdges()
   keyboard_insets: PaddingEdges = PaddingEdges()
   device_pixel_ratio: double = constants::default_device_pixel_ratio
   text_scale: double = constants::default_text_scale
-  constructor(viewport_dimensions: Dimensions = Dimensions(), safe_area_insets: PaddingEdges = PaddingEdges(), keyboard_insets: PaddingEdges = PaddingEdges(), device_pixel_ratio: double = constants::default_device_pixel_ratio, text_scale: double = constants::default_text_scale)
+  -- Platform interaction and accessibility preferences.
+  has_pointer_input: bool = true
+  has_touch_input: bool = false
+  reduced_motion: bool = false
+  prefers_dark_color_scheme: bool = false
+  locale: string = "en"
+  writing_direction: WritingDirection = WritingDirection::LeftToRight
+  -- Optional container query extent supplied by an embedding panel; zero means unavailable.
+  container_query_width: double = 0.0
+  container_query_height: double = 0.0
+  constructor(viewport_dimensions: Dimensions = Dimensions(), safe_area_insets: PaddingEdges = PaddingEdges(), keyboard_insets: PaddingEdges = PaddingEdges(), device_pixel_ratio: double = constants::default_device_pixel_ratio, text_scale: double = constants::default_text_scale, has_pointer_input: bool = true, has_touch_input: bool = false, reduced_motion: bool = false, prefers_dark_color_scheme: bool = false, locale: string = "en", writing_direction: WritingDirection = WritingDirection::LeftToRight)
     @viewport_dimensions = viewport_dimensions
     @safe_area_insets = safe_area_insets
     @keyboard_insets = keyboard_insets
     @device_pixel_ratio = device_pixel_ratio
     @text_scale = text_scale
+    @has_pointer_input = has_pointer_input
+    @has_touch_input = has_touch_input
+    @reduced_motion = reduced_motion
+    @prefers_dark_color_scheme = prefers_dark_color_scheme
+    @locale = locale
+    @writing_direction = writing_direction
 enchanting LayoutEnvironment
+  -- Returns true when the viewport is taller than it is wide.
+  is_portrait = -> bool
+    @viewport_dimensions.height > @viewport_dimensions.width
+  -- Evaluates a min-width and min-height container query against the supplied container query extents.
+  matches_container_query = (minimum_width_pixels: double, minimum_height_pixels: double = 0.0) -> bool
+    @container_query_width + constants::minimum_size_extent_pixels >= minimum_width_pixels and @container_query_height + constants::minimum_size_extent_pixels >= minimum_height_pixels
   -- Returns the zero-clamped usable viewport rectangle after safe-area and keyboard insets.
   usable_viewport_rectangle = -> Rectangle
     mut width = @viewport_dimensions.width - @safe_area_insets.horizontal() - @keyboard_insets.horizontal()
@@ -632,6 +704,10 @@ rune OverlayPlacement
   -- Additional position offset applied after side placement.
   offset_x_pixels: double = 0.0
   offset_y_pixels: double = 0.0
+  -- When true, the overlay root is measured against the full physical viewport, including safe areas.
+  uses_full_viewport: bool = false
+  -- Optional translucent backdrop painted beneath this overlay root.
+  scrim_color: color::Color? = none
 
   -- Creates overlay placement with optional alignment, anchor, side, and offsets.
   constructor(horizontal_alignment: AlignSelf = AlignSelf::Auto, vertical_alignment: AlignSelf = AlignSelf::Auto, anchor_node_id: NodeId? = none, side: OverlaySide = OverlaySide::Below, offset_x_pixels: double = 0.0, offset_y_pixels: double = 0.0)
@@ -676,7 +752,37 @@ rune LayoutStyle
   text_overflow: TextOverflow = TextOverflow::Clip
   maximum_line_count: int? = none
   aspect_ratio: double? = none
+  -- Text typography forwarded to the TextMeasurer contract.
+  font_family: string = ""
+  font_weight: int = 400
+  italic: bool = false
+  line_height: double? = none
+  letter_spacing: double = 0.0
+  -- Scrollbar presentation. A missing thumb color disables scrollbar commands.
+  scrollbar_width_pixels: double = constants::default_scrollbar_width_pixels
+  scrollbar_minimum_thumb_pixels: double = constants::default_scrollbar_minimum_thumb_pixels
+  scrollbar_track_color: color::Color? = none
+  scrollbar_thumb_color: color::Color? = none
+  -- Optional step in pixels used to snap programmatic and input scrolling.
+  scroll_snap_step_x_pixels: double? = none
+  scroll_snap_step_y_pixels: double? = none
+  -- Sticky children offset within the scrollport by this inset on their sticky edge.
+  sticky_inset_pixels: double = 0.0
 enchanting LayoutStyle
+  -- Resolves a grid span-friendly column gap default.
+  has_scrollbar_vertical = -> bool
+    @overflow_vertical.is_scroll() and @scrollbar_thumb_color.is_some()
+  has_scrollbar_horizontal = -> bool
+    @overflow_horizontal.is_scroll() and @scrollbar_thumb_color.is_some()
+
+  -- Snaps a scroll value to the nearest configured step, omitting snap when no step is set.
+  snap_scroll_value = (value: double, step_pixels: double?) -> double
+    if step_pixels.is_none()
+      return value
+    step = step_pixels.value()
+    if step <= constants::minimum_size_extent_pixels
+      return value
+    math::round(value / step) * step
   has_background_color = -> bool
     @background_color.is_some()
   has_border = -> bool
@@ -961,6 +1067,7 @@ rune LayoutNode
   available_text_width_pixels: double? = none
   line_baseline_pixels: double = 0.0
   effective_font_size_pixels: double = constants::default_font_size_pixels
+  writing_direction: WritingDirection = WritingDirection::LeftToRight
 
 -- Flat rendering command with optional logical clip shape and inherited opacity.
 omen RenderCommand

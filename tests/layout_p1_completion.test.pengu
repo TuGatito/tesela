@@ -1,0 +1,139 @@
+-- P1 completion contracts: scroll snapping and scrollbars, sticky positioning,
+-- full-viewport overlay scrims, RTL text alignment, and platform environment queries.
+realm tesela_layout_p1_completion_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
+
+optional_double = (value: double) -> double?
+  mut result: double? = none
+  result = value
+  result
+
+test_scroll_snap_and_scrollbar_commands = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(60.0)
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_style.scroll_snap_step_y_pixels = optional_double(20.0)
+  scroll_style.scrollbar_thumb_color = color::from_rgb8(200, 200, 200)
+  scroll_style.scrollbar_track_color = color::from_rgb8(40, 40, 40)
+  scroll_id = types::NodeId("snapping_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut content_style = types::LayoutStyle()
+  content_style.width = types::fixed_size(100.0)
+  content_style.height = types::fixed_size(200.0)
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.scroll_to(scroll_id, 0.0, -15.0)
+  output = context.finish_frame()
+  offset = context.scroll_offset(scroll_id)
+  test::equal<double>(offset.y, -20.0, "programmatic scroll snaps to the nearest configured step")
+  mut thumb_found = false
+  for command in output.commands
+    background = command.as_background_rectangle()
+    if background.is_some()
+      if background.value().rectangle.width == 8.0
+        thumb_found = true
+  test::is_true(thumb_found, "scrollbar geometry emits a background command")
+
+test_sticky_header_stays_at_scrollport_edge = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(80.0)
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_id = types::NodeId("sticky_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut header_style = types::LayoutStyle()
+  header_style.width = types::fixed_size(100.0)
+  header_style.height = types::fixed_size(20.0)
+  header_style.position_type = types::PositionType::Sticky
+  header_style.sticky_inset_pixels = 0.0
+  header_id = types::NodeId("sticky_header")
+  mut header_options = types::NodeOptions()
+  header_options.node_id = header_id
+  mut body_style = types::LayoutStyle()
+  body_style.width = types::fixed_size(100.0)
+  body_style.height = types::fixed_size(200.0)
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(header_style, header_options)
+  context.add_box(body_style)
+  context.close_container()
+  context.scroll_to(scroll_id, 0.0, -50.0)
+  context.finish_frame()
+  header_rectangle = context.arranged_rectangle(header_id).value()
+  test::equal<double>(header_rectangle.y, 0.0, "sticky header clamps to the top of the scrollport")
+
+test_overlay_full_viewport_and_scrim = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut environment = types::LayoutEnvironment(types::Dimensions(200.0, 100.0), types::PaddingEdges(20.0, 0.0, 0.0, 0.0))
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(80.0)
+  overlay_id = types::NodeId("modal_panel")
+  mut overlay_style = types::LayoutStyle()
+  overlay_style.width = types::fixed_size(200.0)
+  overlay_style.height = types::fixed_size(100.0)
+  mut overlay_options = types::NodeOptions()
+  overlay_options.node_id = overlay_id
+  mut placement = types::OverlayPlacement()
+  placement.uses_full_viewport = true
+  placement.scrim_color = color::from_rgb8(0, 0, 0)
+  context.begin_frame(environment)
+  context.open_column(root_style)
+  context.close_container()
+  context.open_overlay(overlay_style, overlay_options, placement)
+  context.close_overlay()
+  output = context.finish_frame()
+  panel = context.arranged_rectangle(overlay_id).value()
+  test::equal<double>(panel.y, 0.0, "full-viewport overlay ignores safe-area top inset")
+  test::equal<double>(panel.height, 100.0, "full-viewport overlay uses the physical viewport height")
+  mut scrim_found = false
+  for command in output.commands
+    background = command.as_background_rectangle()
+    if background.is_some()
+      if background.value().rectangle.width == 200.0 and background.value().rectangle.height == 100.0
+        scrim_found = true
+  test::is_true(scrim_found, "overlay scrim command covers the full physical viewport")
+
+test_rtl_start_alignment_and_environment_queries = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut environment = make_environment(100.0, 200.0)
+  environment.writing_direction = types::WritingDirection::RightToLeft
+  environment.prefers_dark_color_scheme = true
+  environment.has_touch_input = true
+  environment.container_query_width = 120.0
+  test::is_true(environment.matches_container_query(100.0), "container query matches available width")
+  test::is_true(environment.is_portrait(), "portrait orientation is derived from viewport dimensions")
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(100.0)
+  root_style.height = types::fixed_size(40.0)
+  mut text_style = types::LayoutStyle()
+  text_style.width = types::fixed_size(100.0)
+  text_style.font_size = 10.0
+  context.begin_frame(environment)
+  context.open_column(root_style)
+  context.add_text("ab", text_style)
+  context.close_container()
+  output = context.finish_frame()
+  label = output.commands[0].as_text_label().value()
+  test::equal<double>(label.position.x, 90.0, "RTL start alignment moves a 10px line to the right edge of 100px")
+
+main = -> void
+  test_scroll_snap_and_scrollbar_commands()
+  test_sticky_header_stays_at_scrollport_edge()
+  test_overlay_full_viewport_and_scrim()
+  test_rtl_start_alignment_and_environment_queries()

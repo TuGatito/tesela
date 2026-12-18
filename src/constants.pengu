@@ -48,3 +48,6 @@ maximum_measurement_refinement_passes = 8
 text_width_convergence_epsilon_pixels = 0.0001
 -- Maximum scroll-clamp relayout passes in one frame.
 maximum_scroll_layout_passes = 3
+-- Default scrollbar geometry in logical pixels.
+default_scrollbar_width_pixels = 8.0
+default_scrollbar_minimum_thumb_pixels = 24.0

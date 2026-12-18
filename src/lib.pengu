@@ -166,7 +166,11 @@ enchanting InterfaceContext
       leading_x = node.scroll_leading_overflow.width
     if node.style.overflow_vertical.is_scroll()
       leading_y = node.scroll_leading_overflow.height
-    new_offset = types::Position(@.clamp_scroll_value(old_offset.x, maximum_x, leading_x), @.clamp_scroll_value(old_offset.y, maximum_y, leading_y))
+    mut new_x = @.clamp_scroll_value(old_offset.x, maximum_x, leading_x)
+    mut new_y = @.clamp_scroll_value(old_offset.y, maximum_y, leading_y)
+    new_x = @.clamp_scroll_value(node.style.snap_scroll_value(new_x, node.style.scroll_snap_step_x_pixels), maximum_x, leading_x)
+    new_y = @.clamp_scroll_value(node.style.snap_scroll_value(new_y, node.style.scroll_snap_step_y_pixels), maximum_y, leading_y)
+    new_offset = types::Position(new_x, new_y)
     changed = new_offset.x != old_offset.x or new_offset.y != old_offset.y
     if not(identifier.value() in @scroll_offsets)
       @scroll_offsets.insert(identifier.value(), new_offset)
@@ -213,7 +217,11 @@ enchanting InterfaceContext
       leading_x = node.scroll_leading_overflow.width
     if node.style.overflow_vertical.is_scroll()
       leading_y = node.scroll_leading_overflow.height
-    new_offset = types::Position(@.clamp_scroll_value(requested_offset.x, maximum_x, leading_x), @.clamp_scroll_value(requested_offset.y, maximum_y, leading_y))
+    mut new_x = @.clamp_scroll_value(requested_offset.x, maximum_x, leading_x)
+    mut new_y = @.clamp_scroll_value(requested_offset.y, maximum_y, leading_y)
+    new_x = @.clamp_scroll_value(node.style.snap_scroll_value(new_x, node.style.scroll_snap_step_x_pixels), maximum_x, leading_x)
+    new_y = @.clamp_scroll_value(node.style.snap_scroll_value(new_y, node.style.scroll_snap_step_y_pixels), maximum_y, leading_y)
+    new_offset = types::Position(new_x, new_y)
     actual_delta = types::Position(new_offset.x - old_offset.x, new_offset.y - old_offset.y)
     if not(identifier.value() in @scroll_offsets)
       @scroll_offsets.insert(identifier.value(), new_offset)
@@ -692,7 +700,11 @@ enchanting InterfaceContext
         anchor_index = @.find_node_index(placement.anchor_node_id.value())
         if anchor_index.is_some()
           anchor_rectangle = @layout_nodes[anchor_index.value()].arranged_rectangle
-      layout::measure_and_arrange_root( mut @layout_nodes, @overlay_root_indices[overlay_position], @layout_environment, @text_measurer, placement, anchor_rectangle)
+      mut overlay_environment = @layout_environment
+      if placement.uses_full_viewport
+        full_viewport = @layout_environment.viewport_dimensions
+        overlay_environment = types::LayoutEnvironment(full_viewport, types::PaddingEdges(), types::PaddingEdges(), @layout_environment.device_pixel_ratio, @layout_environment.text_scale, @layout_environment.has_pointer_input, @layout_environment.has_touch_input, @layout_environment.reduced_motion, @layout_environment.prefers_dark_color_scheme, @layout_environment.locale, @layout_environment.writing_direction)
+      layout::measure_and_arrange_root( mut @layout_nodes, @overlay_root_indices[overlay_position], overlay_environment, @text_measurer, placement, anchor_rectangle)
       overlay_position += 1
 
   -- Starts a new frame, clears arena declaration state, and stores environment/input.
@@ -949,6 +961,14 @@ enchanting InterfaceContext
     roots = @.combined_root_indices()
     mut commands_list: vector<types::RenderCommand> = []
     for root_index in roots
+      mut overlay_position = 0
+      while overlay_position < #@overlay_root_indices
+        if @overlay_root_indices[overlay_position] == root_index
+          placement = @overlay_placements[overlay_position]
+          if placement.scrim_color.is_some() and overlay_position < #@overlay_placements
+            viewport = @layout_environment.viewport_dimensions
+            commands_list.push(types::RenderCommand::BackgroundRectangle(types::Rectangle(0.0, 0.0, viewport.width, viewport.height), placement.scrim_color.value(), 0.0, none, 1.0))
+        overlay_position += 1
       mut root_commands = commands::emit_render_commands(@layout_nodes, root_index)
       for command in root_commands
         commands_list.push(command)
