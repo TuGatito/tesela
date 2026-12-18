@@ -67,6 +67,12 @@ rune InterfaceContext
   private pending_scroll_node_ids: vector<string> = []
   private pending_scroll_modes: vector<int> = []
   private pending_scroll_values: vector<types::Position> = []
+  -- Queued scroll-into-view requests: target node identifiers and reveal padding.
+  private pending_scroll_into_view_node_ids: vector<string> = []
+  private pending_scroll_into_view_padding: vector<double> = []
+  -- Retained touch-drag scroll targets and last pointer positions keyed by pointer storage key.
+  private touch_scroll_node_ids: map<string, string> = map<string, string>{}
+  private touch_scroll_last_positions: map<string, types::Position> = map<string, types::Position>{}
 
   -- Creates a reusable context with a renderer-supplied text measurer.
   constructor(text_measurer: types::TextMeasurer)
@@ -508,6 +514,132 @@ enchanting InterfaceContext
     if best_found
       @.set_focus(best_identifier, mut events)
 
+  -- Finds the arena-index path from one subtree root to a target node.
+  private find_index_path_in_subtree = (current_index: size_t, target_index: size_t, mut path: vector<size_t>) -> bool
+    path.push(current_index)
+    if current_index == target_index
+      return true
+    for child_index in @layout_nodes[current_index].children
+      if @.find_index_path_in_subtree(child_index, target_index, mut path)
+        return true
+    path.pop()
+    false
+
+  -- Collects ancestor path from a top-level root to a target node.
+  private find_node_index_path = (target_index: size_t) -> vector<size_t>
+    mut path: vector<size_t> = []
+    for root_index in @.combined_root_indices()
+      if #path == 0
+        if @.find_index_path_in_subtree(root_index, target_index, mut path)
+          break
+      if #path > 0
+        return path
+    path
+
+  -- Scrolls ancestor scroll containers so a target node becomes visible.
+  private mut apply_scroll_into_view_requests = ( mut events: vector<types::FrameEvent>) -> bool
+    mut changed = false
+    mut request_index = 0
+    while request_index < #@pending_scroll_into_view_node_ids
+      identifier = @pending_scroll_into_view_node_ids[request_index]
+      padding = @pending_scroll_into_view_padding[request_index]
+      target_index = @.find_node_index_by_identifier(identifier)
+      if target_index.is_some()
+        path = @.find_node_index_path(target_index.value())
+        mut position = #path
+        if position > 1
+          position -= size_t::from(1)
+          while position > 0
+            position -= size_t::from(1)
+            ancestor_index = path[position]
+            ancestor = @layout_nodes[ancestor_index]
+            if ancestor.style.overflow_horizontal.is_scroll() or ancestor.style.overflow_vertical.is_scroll()
+              mut border = 0.0
+              if ancestor.style.has_border()
+                border = ancestor.style.border_width_pixels
+              inner_x = ancestor.arranged_rectangle.x + ancestor.style.padding.left + border
+              inner_y = ancestor.arranged_rectangle.y + ancestor.style.padding.top + border
+              inner_width = ancestor.arranged_rectangle.width - ancestor.style.padding.horizontal() - border * 2.0
+              inner_height = ancestor.arranged_rectangle.height - ancestor.style.padding.vertical() - border * 2.0
+              target_rectangle = @layout_nodes[target_index.value()].arranged_rectangle
+              mut old_offset = types::Position()
+              ancestor_identifier = @.node_identifier_value(ancestor_index)
+              if ancestor_identifier.is_some() and ancestor_identifier.value() in @scroll_offsets
+                old_offset = @scroll_offsets[ancestor_identifier.value()]
+              mut delta_x = 0.0
+              mut delta_y = 0.0
+              if ancestor.style.overflow_horizontal.is_scroll()
+                left_limit = inner_x + padding
+                right_limit = inner_x + inner_width - padding
+                if target_rectangle.x < left_limit
+                  delta_x = left_limit - target_rectangle.x
+                else
+                  if target_rectangle.x + target_rectangle.width > right_limit
+                    delta_x = right_limit - (target_rectangle.x + target_rectangle.width)
+              if ancestor.style.overflow_vertical.is_scroll()
+                top_limit = inner_y + padding
+                bottom_limit = inner_y + inner_height - padding
+                if target_rectangle.y < top_limit
+                  delta_y = top_limit - target_rectangle.y
+                else
+                  if target_rectangle.y + target_rectangle.height > bottom_limit
+                    delta_y = bottom_limit - (target_rectangle.y + target_rectangle.height)
+              if delta_x != 0.0 or delta_y != 0.0
+                requested = types::Position(old_offset.x + delta_x, old_offset.y + delta_y)
+                @.apply_scroll_offset(ancestor_index, requested, mut events)
+                @.layout_all_roots()
+                changed = true
+      request_index += 1
+    changed
+
+  -- Applies touch drag scrolling to the deepest scrollable container under each touch pointer.
+  private mut process_touch_scroll_events = ( mut events: vector<types::FrameEvent>) -> bool
+    mut changed = false
+    roots = @.combined_root_indices()
+    for input_event in @frame_input.events
+      pointer_data = input_event.pointer_event()
+      if pointer_data.is_none()
+        continue
+      pointer_value = pointer_data.value()
+      if pointer_value.kind != types::PointerKind::Touch
+        continue
+      pointer_key = @.pointer_storage_key(pointer_value.pointer_id)
+      event_kind = input_event.pointer_event_kind()
+      if event_kind == 1
+        chain = hit_testing::find_scroll_chain(@layout_nodes, roots, pointer_value.position)
+        if #chain > 0
+          identifier = @.node_identifier_value(chain[0])
+          if identifier.is_some()
+            if not(pointer_key in @touch_scroll_node_ids)
+              @touch_scroll_node_ids.insert(pointer_key, identifier.value())
+            @touch_scroll_node_ids[pointer_key] = identifier.value()
+            if not(pointer_key in @touch_scroll_last_positions)
+              @touch_scroll_last_positions.insert(pointer_key, pointer_value.position)
+            @touch_scroll_last_positions[pointer_key] = pointer_value.position
+      if event_kind == 2
+        if pointer_key in @touch_scroll_node_ids
+          if not @touch_scroll_node_ids[pointer_key].is_empty()
+            identifier = @touch_scroll_node_ids[pointer_key]
+            node_index = @.find_node_index_by_identifier(identifier)
+            if node_index.is_some()
+              mut old_pointer_position = pointer_value.position
+              if pointer_key in @touch_scroll_last_positions
+                old_pointer_position = @touch_scroll_last_positions[pointer_key]
+              pointer_delta_x = pointer_value.position.x - old_pointer_position.x
+              pointer_delta_y = pointer_value.position.y - old_pointer_position.y
+              mut old_offset = types::Position()
+              if identifier in @scroll_offsets
+                old_offset = @scroll_offsets[identifier]
+              requested = types::Position(old_offset.x + pointer_delta_x, old_offset.y + pointer_delta_y)
+              actual = @.apply_scroll_offset(node_index.value(), requested, mut events)
+              if actual.x != 0.0 or actual.y != 0.0
+                changed = true
+              @touch_scroll_last_positions[pointer_key] = pointer_value.position
+      if event_kind == 3 or event_kind == 4
+        if pointer_key in @touch_scroll_node_ids
+          @touch_scroll_node_ids[pointer_key] = ""
+    changed
+
   -- Processes chronological input events for pointers, keys, and focus.
   private mut process_input_events = ( mut events: vector<types::FrameEvent>) -> void
     for input_event in @frame_input.events
@@ -722,6 +854,8 @@ enchanting InterfaceContext
     @pending_scroll_node_ids.clear()
     @pending_scroll_modes.clear()
     @pending_scroll_values.clear()
+    @pending_scroll_into_view_node_ids.clear()
+    @pending_scroll_into_view_padding.clear()
     @layout_environment = environment
     @frame_input = input
     @is_frame_active = true
@@ -932,6 +1066,16 @@ enchanting InterfaceContext
     @pending_scroll_modes.push(1)
     @pending_scroll_values.push(types::Position(offset_x_pixels, offset_y_pixels))
 
+  -- Queues a request to scroll ancestor containers until a node is visible.
+  mut scroll_into_view = (node_id: types::NodeId, padding_pixels: double = 0.0) -> void
+    @.check_validation_message(validation::validate_node_id(node_id, "scroll into view"))
+    @.check_validation_message(validation::validate_finite_value(padding_pixels, "scroll into view padding in pixels", "scroll into view"))
+    mut padding = padding_pixels
+    if padding < 0.0
+      padding = 0.0
+    @pending_scroll_into_view_node_ids.push(node_id.value)
+    @pending_scroll_into_view_padding.push(padding)
+
   -- Finalizes the frame, updates layout/interaction/scroll, and returns owned output.
   mut finish_frame = -> types::FrameOutput
     @.check_validation_message(validation::validate_finish_frame(@is_frame_active, #@open_container_indices, #@root_node_indices))
@@ -939,6 +1083,10 @@ enchanting InterfaceContext
     mut events: vector<types::FrameEvent> = []
     mut scroll_changed = @.sync_and_clamp_scroll_offsets()
     if @.apply_pending_scroll_requests( mut events)
+      scroll_changed = true
+    if @.apply_scroll_into_view_requests( mut events)
+      scroll_changed = true
+    if @.process_touch_scroll_events( mut events)
       scroll_changed = true
     if @.process_scroll_events( mut events)
       scroll_changed = true

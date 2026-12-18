@@ -132,8 +132,72 @@ test_rtl_start_alignment_and_environment_queries = -> void
   label = output.commands[0].as_text_label().value()
   test::equal<double>(label.position.x, 90.0, "RTL start alignment moves a 10px line to the right edge of 100px")
 
+test_scroll_into_view_reveals_offscreen_target = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(80.0)
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_id = types::NodeId("reveal_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut spacer_style = types::LayoutStyle()
+  spacer_style.width = types::fixed_size(100.0)
+  spacer_style.height = types::fixed_size(150.0)
+  mut target_style = types::LayoutStyle()
+  target_style.width = types::fixed_size(100.0)
+  target_style.height = types::fixed_size(20.0)
+  target_id = types::NodeId("reveal_target")
+  mut target_options = types::NodeOptions()
+  target_options.node_id = target_id
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(spacer_style)
+  context.add_box(target_style, target_options)
+  mut footer_style = types::LayoutStyle()
+  footer_style.width = types::fixed_size(100.0)
+  footer_style.height = types::fixed_size(50.0)
+  context.add_box(footer_style)
+  context.close_container()
+  context.scroll_into_view(target_id, 5.0)
+  context.finish_frame()
+  target_rectangle = context.arranged_rectangle(target_id).value()
+  test::equal<double>(target_rectangle.y, 55.0, "scroll_into_view aligns the target inside the padded scrollport")
+  test::equal<double>(context.scroll_offset(scroll_id).y, -95.0, "scroll_into_view adjusts the ancestor scroll offset")
+
+test_touch_drag_scrolls_deepest_container = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(80.0)
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_id = types::NodeId("touch_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut content_style = types::LayoutStyle()
+  content_style.width = types::fixed_size(100.0)
+  content_style.height = types::fixed_size(200.0)
+  mut no_pointers: vector<types::PointerSnapshot> = []
+  mut first_events: vector<types::InputEvent> = [types::InputEvent::PointerPressed(types::PointerEventData(types::PointerId(7), types::PointerKind::Touch, types::Position(50.0, 40.0), true))]
+  mut first_input = types::FrameInput(no_pointers, first_events)
+  context.begin_frame(make_environment(200.0, 200.0), first_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  mut second_events: vector<types::InputEvent> = [types::InputEvent::PointerMoved(types::PointerEventData(types::PointerId(7), types::PointerKind::Touch, types::Position(50.0, 10.0), true))]
+  mut second_input = types::FrameInput(no_pointers, second_events)
+  context.begin_frame(make_environment(200.0, 200.0), second_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  test::equal<double>(context.scroll_offset(scroll_id).y, -30.0, "touch drag moves the deepest scroll container with the finger")
+
 main = -> void
   test_scroll_snap_and_scrollbar_commands()
   test_sticky_header_stays_at_scrollport_edge()
   test_overlay_full_viewport_and_scrim()
   test_rtl_start_alignment_and_environment_queries()
+  test_scroll_into_view_reveals_offscreen_target()
+  test_touch_drag_scrolls_deepest_container()
