@@ -1,25 +1,50 @@
--- Named defaults and unit constants for Tesela layout and styling.
+-- Named numeric defaults and scale constants for Tesela core.
 --
--- All spatial values in Tesela are logical pixels, with the origin at the
--- top-left corner of the viewport and positive axes increasing rightward and
--- downward. This module does not perform layout, validation, or rendering.
--- It depends on no other module and owns no resources.
+-- This module owns only documented logical-pixel defaults, alignment factors,
+-- and bounded-iteration limits. It does not validate values, perform layout,
+-- or retain state. Every value is a compile-time constant copied by value, so
+-- no resource is owned.
 realm tesela_constants
 
--- Default font size in logical pixels for text nodes.
+-- Default font size for text styles in logical pixels.
 default_font_size_pixels = 16.0
-
--- Default gap between adjacent children in logical pixels.
+-- Default gap between children along both axes in logical pixels.
 default_gap_pixels = 0.0
-
--- Default corner radius for rounded background rectangles in logical pixels.
+-- Default rounded-rectangle corner radius in logical pixels.
 default_corner_radius_pixels = 0.0
-
--- Smallest valid extent for sizes, padding, gaps, and font sizes.
+-- Smallest valid extent and padding value in logical pixels.
 minimum_size_extent_pixels = 0.0
-
--- Smallest valid grow weight; weights must be strictly greater than this value.
+-- Smallest grow weight greater than zero required by validation.
 minimum_grow_weight = 0.0
-
--- Fraction of free cross-axis space placed before a centered child.
+-- Fraction used to center content, zero means no shift and one means full shift.
 center_alignment_factor = 0.5
+-- Divisor converting a percentage value into a fraction.
+percent_scale = 100.0
+-- Divisor applied to count for SpaceAround edge spacing.
+space_around_edge_divisor = 2.0
+-- Maximum refinement passes used to constrain wrapped text measurement.
+maximum_text_refinement_passes = 4
+-- Lowest and highest valid opacity multipliers.
+minimum_opacity = 0.0
+maximum_opacity = 1.0
+-- Default layer ordering value.
+default_z_index = 0
+-- Default border thickness in logical pixels.
+default_border_width_pixels = 0.0
+-- Default shrink weight means shrinking is disabled unless requested.
+default_shrink_weight = 0.0
+-- Default number of blank lines excluded when text is not constrained.
+default_maximum_line_count = 0
+-- Default logical-to-physical pixel ratio when no environment is supplied.
+default_device_pixel_ratio = 1.0
+-- Default text scale multiplier.
+default_text_scale = 1.0
+-- Smallest valid grid column count and row/column count values.
+minimum_grid_column_count = 1
+-- Maximum refinement passes for constrained text measurement.
+maximum_measurement_refinement_passes = 8
+
+-- Maximum logical-pixel text width change treated as converged.
+text_width_convergence_epsilon_pixels = 0.0001
+-- Maximum scroll-clamp relayout passes in one frame.
+maximum_scroll_layout_passes = 3

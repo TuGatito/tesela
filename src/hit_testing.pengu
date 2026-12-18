@@ -1,44 +1,149 @@
--- Geometric hit testing over arranged layout nodes.
+-- Geometric hit testing over arranged nodes, clips, and paint order.
 --
--- Responsibility: decide whether a logical pointer position lies inside a
--- rectangle and find the topmost interactive node under a pointer. It does not
--- measure layout, arrange nodes, process input events, mutate retained state, or
--- know about windows and Raylib. It depends only on Tesela's types module. All
--- inputs are borrowed values; no node, rectangle, or position is retained.
+-- This module does not process input events or mutate interaction state. It
+-- depends on Tesela types and std/math. Queries borrow the node arena for the
+-- duration of the call and retain nothing; returned indices refer to the same
+-- frame's arena and are invalid after the next begin_frame.
 realm tesela_hit_testing
 
+invoke "std/math"
 invoke "./types" as types
 
--- Returns true when a pointer position lies inside a rectangle.
---
--- Rectangles with nonpositive width or height are never hittable. The left and
--- top edges are inclusive while the right and bottom edges are exclusive, so
--- adjacent rectangles do not both claim a shared edge. The rectangle and point
--- are read by copy and not retained.
-point_is_inside_rectangle = (rectangle: types::Rectangle, point: types::Position) -> bool
+-- Returns true when a point lies inside a half-open rectangle with positive area.
+point_is_inside_rectangle = (point: types::Position, rectangle: types::Rectangle) -> bool
   if rectangle.width <= 0.0 or rectangle.height <= 0.0
     return false
   point.x >= rectangle.x and point.x < rectangle.x + rectangle.width and point.y >= rectangle.y and point.y < rectangle.y + rectangle.height
 
--- Finds the topmost interactive node under a pointer position.
---
--- Traverses the arranged tree in reverse paint order: later children are tested
--- before earlier children and children before their parent, matching the order
--- in which render commands are drawn. Returns the arena index of the first
--- interactive node whose arranged rectangle contains pointer_position, or none
--- when no interactive node is under the pointer. The node arena is read without
--- mutation and no result index is retained by this module.
-find_topmost_interactive_node = (nodes: vector<types::LayoutNode>, root_index: size_t, pointer_position: types::Position) -> size_t?
-  mut found_index: size_t? = none
-  node = nodes[root_index]
-  -- Reverse iteration is intentional: later children paint above earlier ones.
-  mut child_position = node.children.size()
-  while child_position > size_t::from(0)
-    child_position -= size_t::from(1)
-    child_index = node.children[child_position]
-    child_result = find_topmost_interactive_node(nodes, child_index, pointer_position)
-    if child_result.is_some()
-      return child_result
-  if node.interaction_behavior.is_button() and point_is_inside_rectangle(node.arranged_rectangle, pointer_position)
-    found_index = root_index
-  found_index
+-- Returns true when a point is inside a clip shape, including rounded corners.
+point_is_inside_clip_shape = (point: types::Position, clip_shape: types::ClipShape) -> bool
+  rectangle = clip_shape.rectangle
+  if not point_is_inside_rectangle(point, rectangle)
+    return false
+  if clip_shape.corner_radius_pixels <= 0.0
+    return true
+  mut radius = math::min(rectangle.width, rectangle.height) * 0.5
+  if clip_shape.corner_radius_pixels < radius
+    radius = clip_shape.corner_radius_pixels
+  if radius <= 0.0
+    return true
+  mut center_x = rectangle.x + rectangle.width * 0.5
+  mut center_y = rectangle.y + rectangle.height * 0.5
+  if point.x < rectangle.x + radius
+    center_x = rectangle.x + radius
+  else
+    if point.x > rectangle.x + rectangle.width - radius
+      center_x = rectangle.x + rectangle.width - radius
+  if point.y < rectangle.y + radius
+    center_y = rectangle.y + radius
+  else
+    if point.y > rectangle.y + rectangle.height - radius
+      center_y = rectangle.y + rectangle.height - radius
+  delta_x = point.x - center_x
+  delta_y = point.y - center_y
+  delta_x * delta_x + delta_y * delta_y <= radius * radius
+
+-- Returns true when the point is inside the node's drawn bounds and ancestor clip.
+node_contains_point = (node: types::LayoutNode, point: types::Position) -> bool
+  if not point_is_inside_rectangle(point, node.arranged_rectangle)
+    return false
+  clip_shape = node.clip_rectangle
+  if clip_shape.is_none()
+    return true
+  point_is_inside_clip_shape(point, clip_shape.value())
+
+-- Returns child indices in stable ascending z-index paint order.
+ordered_paint_children = (nodes: vector<types::LayoutNode>, node_index: size_t) -> vector<size_t>
+  mut ordered: vector<size_t> = []
+  for child_index in nodes[node_index].children
+    child_z = nodes[child_index].style.z_index
+    mut insert_at = #ordered
+    mut scan = #ordered
+    while scan > size_t::from(0)
+      scan -= size_t::from(1)
+      if nodes[ordered[scan]].style.z_index > child_z
+        insert_at = scan
+    ordered.insert(insert_at, child_index)
+  ordered
+
+-- Traverses one subtree in reverse paint order and returns the topmost hit candidate.
+find_interactive_in_subtree = (nodes: vector<types::LayoutNode>, node_index: size_t, point: types::Position) -> size_t?
+  node = nodes[node_index]
+  if not node_contains_point(node, point)
+    return none
+  children = ordered_paint_children(nodes, node_index)
+  mut scan = #children
+  while scan > size_t::from(0)
+    scan -= size_t::from(1)
+    child_hit = find_interactive_in_subtree(nodes, children[scan], point)
+    if child_hit.is_some()
+      return child_hit
+  interaction = node.options.interaction
+  if interaction.accepts_pointer or interaction.blocks_pointer_below
+    return node_index
+  none
+
+-- Returns the topmost interactive or blocking node over a paint-ordered root list.
+find_topmost_interactive_node = (nodes: vector<types::LayoutNode>, root_indices: vector<size_t>, pointer_position: types::Position) -> size_t?
+  mut scan = #root_indices
+  while scan > size_t::from(0)
+    scan -= size_t::from(1)
+    root_hit = find_interactive_in_subtree(nodes, root_indices[scan], pointer_position)
+    if root_hit.is_some()
+      return root_hit
+  none
+
+-- Collects a chain of scrollable ancestors from deepest to outermost for one node.
+collect_scroll_chain_in_subtree = (nodes: vector<types::LayoutNode>, node_index: size_t, point: types::Position, mut chain: vector<size_t>) -> int
+  node = nodes[node_index]
+  if not node_contains_point(node, point)
+    return 0
+  children = ordered_paint_children(nodes, node_index)
+  mut scan = #children
+  while scan > size_t::from(0)
+    scan -= size_t::from(1)
+    child_result = collect_scroll_chain_in_subtree(nodes, children[scan], point, mut chain)
+    if child_result == 2
+      return 2
+    if child_result == 1
+      if node.options.interaction.blocks_wheel_below
+        return 2
+      if node.style.overflow_vertical.is_scroll() or node.style.overflow_horizontal.is_scroll()
+        if node.node_id.is_some()
+          chain.push(node_index)
+      return 1
+  if node.options.interaction.blocks_wheel_below
+    return 2
+  if node.style.overflow_vertical.is_scroll() or node.style.overflow_horizontal.is_scroll()
+    if node.node_id.is_some()
+      chain.push(node_index)
+      return 1
+  0
+
+-- Returns scrollable nodes from deepest to outermost for the pointer position.
+find_scroll_chain = (nodes: vector<types::LayoutNode>, root_indices: vector<size_t>, pointer_position: types::Position) -> vector<size_t>
+  mut chain: vector<size_t> = []
+  mut scan = #root_indices
+  while scan > size_t::from(0)
+    scan -= size_t::from(1)
+    result = collect_scroll_chain_in_subtree(nodes, root_indices[scan], pointer_position, mut chain)
+    if result == 2
+      break
+    if result == 1
+      break
+  chain
+
+-- Returns the deepest scrollable or wheel-blocking node for legacy callers.
+find_topmost_scroll_node = (nodes: vector<types::LayoutNode>, root_indices: vector<size_t>, pointer_position: types::Position) -> size_t?
+  chain = find_scroll_chain(nodes, root_indices, pointer_position)
+  if #chain > 0
+    return chain[0]
+  -- If a blocker consumed the wheel without a scrollable node, return that blocker.
+  mut scan = #root_indices
+  while scan > size_t::from(0)
+    scan -= size_t::from(1)
+    root_index = root_indices[scan]
+    if node_contains_point(nodes[root_index], pointer_position)
+      if nodes[root_index].options.interaction.blocks_wheel_below
+        return root_index
+  none

@@ -1,0 +1,113 @@
+-- Grid cell sizing, alignment, aspect ratio, row distribution, and autofit tests.
+realm tesela_layout_grid_tests
+
+invoke "std/color"
+invoke "std/math"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
+
+optional_double = (value: double) -> double?
+  mut result: double? = none
+  result = value
+  result
+
+optional_int = (value: int) -> int?
+  mut result: int? = none
+  result = value
+  result
+
+test_grid_cell_alignment_and_percent_sizing = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  context.begin_frame(make_environment(300.0, 240.0))
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(200.0)
+  definition = types::GridDefinition(types::GridColumns::FixedCount(2), optional_double(10.0), optional_double(10.0))
+  mut grid_style = types::LayoutStyle()
+  grid_style.width = types::fixed_size(200.0)
+  grid_style.height = types::fixed_size(120.0)
+  context.open_column(root_style)
+  context.open_grid(definition, grid_style)
+  mut centered_style = types::LayoutStyle()
+  centered_style.width = types::fixed_size(40.0)
+  centered_style.height = types::fixed_size(20.0)
+  centered_style.justify_self = types::AlignSelf::Center
+  centered_style.background_color = color::from_rgb8(100, 10, 10)
+  context.add_box(centered_style)
+  mut end_style = types::LayoutStyle()
+  end_style.width = types::percent_size(50.0)
+  end_style.height = types::fixed_size(10.0)
+  end_style.align_self = types::AlignSelf::End
+  end_style.background_color = color::from_rgb8(10, 100, 10)
+  context.add_box(end_style)
+  context.close_container()
+  context.close_container()
+  output = context.finish_frame()
+  first = output.commands[0].as_background_rectangle().value()
+  second = output.commands[1].as_background_rectangle().value()
+  test::equal<double>(first.rectangle.width, 40.0, "grid child keeps fit-content width without stretch")
+  test::equal<double>(first.rectangle.x, 27.5, "justify_self center offsets child inside track")
+  test::equal<double>(second.rectangle.width, 47.5, "percent width resolves against grid track width")
+  test::equal<double>(second.rectangle.x, 105.0, "first row second cell starts after column gap")
+  test::equal<double>(second.rectangle.y, 10.0, "align_self end offsets child inside row height")
+
+test_grid_stretch_aspect_ratio_and_row_alignment = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  definition = types::GridDefinition(types::GridColumns::FixedCount(1))
+  mut cell_style = types::LayoutStyle()
+  cell_style.width = types::grow_size(1.0)
+  cell_style.height = types::fixed_size(20.0)
+  cell_style.background_color = color::from_rgb8(30, 30, 30)
+
+  context.begin_frame(make_environment(300.0, 200.0))
+  mut centered_rows = types::LayoutStyle()
+  centered_rows.width = types::fixed_size(100.0)
+  centered_rows.height = types::fixed_size(100.0)
+  centered_rows.align_content = types::AlignContent::Center
+  context.open_grid(definition, centered_rows)
+  context.add_box(cell_style)
+  context.add_box(cell_style)
+  context.close_container()
+  centered_output = context.finish_frame()
+  test::equal<double>(centered_output.commands[0].as_background_rectangle().value().rectangle.y, 30.0, "align_content center offsets first grid row")
+  test::equal<double>(centered_output.commands[1].as_background_rectangle().value().rectangle.y, 50.0, "align_content center spaces second grid row")
+
+  context.begin_frame(make_environment(300.0, 200.0))
+  mut stretched_rows = types::LayoutStyle()
+  stretched_rows.width = types::fixed_size(100.0)
+  stretched_rows.height = types::fixed_size(100.0)
+  stretched_rows.align_content = types::AlignContent::Stretch
+  context.open_grid(definition, stretched_rows)
+  context.add_box(cell_style)
+  context.add_box(cell_style)
+  context.close_container()
+  stretched_output = context.finish_frame()
+  test::equal<double>(stretched_output.commands[0].as_background_rectangle().value().rectangle.y, 0.0, "stretched first row starts at grid top")
+  test::equal<double>(stretched_output.commands[1].as_background_rectangle().value().rectangle.y, 50.0, "stretched second row starts after half row height")
+
+  context.begin_frame(make_environment(300.0, 200.0))
+  mut ratio_grid = types::LayoutStyle()
+  ratio_grid.width = types::fixed_size(100.0)
+  ratio_grid.height = types::fixed_size(60.0)
+  ratio_grid.align_content = types::AlignContent::Start
+  context.open_grid(definition, ratio_grid)
+  mut ratio_style = types::LayoutStyle()
+  ratio_style.width = types::grow_size(1.0)
+  ratio_style.height = types::fit_content_size()
+  ratio_style.aspect_ratio = optional_double(2.0)
+  ratio_style.background_color = color::from_rgb8(80, 40, 20)
+  context.add_box(ratio_style)
+  context.close_container()
+  ratio_output = context.finish_frame()
+  ratio_rectangle = ratio_output.commands[0].as_background_rectangle().value().rectangle
+  test::equal<double>(ratio_rectangle.width, 100.0, "grid stretch width fills track")
+  test::equal<double>(ratio_rectangle.height, 50.0, "aspect ratio derives grid cell height from track width")
+
+main = -> void
+  test_grid_cell_alignment_and_percent_sizing()
+  test_grid_stretch_aspect_ratio_and_row_alignment()

@@ -1,5 +1,5 @@
 lock_version = 1
-manifest = "sha256:5b150817748980dcf5ea678bc0df26a1c417fa8fa4bf6a1c81414f1beb2a8a62"
+manifest = "sha256:58f78c5e0956fb096a1548befc527548cc63136505261f8ff5eec217cc994c50"
 
 [root.requires]
 raylib_penguscript = "file:///home/tugatito/Documentos/GitHub/raylib-penguscript#6064be0c85b612b95fdff03a5d3dfe43e94d7ba6:."

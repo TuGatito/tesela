@@ -1,56 +1,34 @@
 # tesela
 
-Tesela is a declarative immediate-mode user-interface library for PenguScript. Each
-frame, application code opens and closes row or column containers, adds box or text
-nodes, and can declare buttons with stable identifiers. Tesela measures the declared
-tree, arranges it inside a viewport, updates pointer interaction state, and returns a
-flat list of rendering commands plus frame events. The renderer executes commands
-and never computes layout.
+Tesela is a declarative immediate-mode user-interface library for PenguScript. Each frame, application code opens containers and adds leaf nodes; Tesela measures and arranges the tree, updates generic interaction and scroll state, and returns owned render commands and events. Renderers execute commands and never compute layout.
 
-Tesela is inspired by Clay's declarative layout model and Dear ImGui's
-immediate-mode workflow, but it is an independent library with no CSS selectors or
-style cascade. The core library is pure PenguScript and does not depend on Raylib,
-windows, input devices, FFI, or unsafe code.
+The core is pure PenguScript with no Raylib, window, FFI, or `unsafe` dependency.
 
-## Current state
+## Current state: version 0.6.0
 
-Version 0.2 provides:
+Implemented core and layout capabilities:
 
-- Value types `Dimensions`, `Position`, `Rectangle`, `PaddingEdges`, and
-  `LayoutStyle`. Colors use `std/color::Color` directly.
-- Row and column containers plus leaf box and text nodes.
-- Fit-content, fixed-size, and weighted-grow sizing with minimum and maximum limits.
-- Padding, gaps, and cross-axis Start, Center, End, and Stretch alignment.
-- Explicit `InterfaceContext` declaration API with a reusable per-frame node arena.
-- Two-pass layout: bottom-up measurement followed by top-down arrangement.
-- Renderer-injected `TextMeasurer` for deterministic, windowless layout tests.
-- Stable `NodeId` identifiers and per-frame uniqueness validation.
-- Renderer-independent `FrameInput` and `InputEvent` values.
-- Geometric hit testing over final arranged rectangles in reverse paint order.
-- Retained button state by ID inside `InterfaceContext`: hovered, pressed, pointer
-  capture across frames, click events, and cleanup when a node disappears.
-- Real pointer-driven buttons through `add_button` and `ButtonStyle`, with separate
-  normal, hovered, and pressed appearances.
-- `FrameOutput` containing owned render commands and interaction events such as
-  `FrameEvent::ButtonClicked(NodeId)`.
-- A Raylib demo under `examples/demo/` with real Save and Cancel buttons, a growing
-  panel, click counters, and an English footer.
-
-Version 0.2 does not provide keyboard focus or Tab/Enter/Space navigation, scrolling,
-text input, wrapped or ellipsized text, animation, dropdowns or modals, images,
-borders, shadows, clipping, or overflow shrinking. Hover and pressed states do not
-change layout geometry.
+- **Flexible sizing**: `Size` separates `SizeBasis` (`FitContent`, `Fixed`, `Percent`, `MinContent`, `ViewportPercent`), `grow_weight`, `shrink_weight`, `minimum`, and `maximum`. Positive main-axis surplus uses bounded iterative grow freezing; deficits shrink proportionally to minimum-content floors.
+- **Intrinsic measurement**: containers, grids, text, and leaves maintain distinct preferred and minimum content sizes. Wrapped flow minimum main extent uses the largest child minimum; fixed bases contribute their explicit minimum; absolute children do not contribute to flow intrinsics.
+- **Aspect ratio**: `LayoutStyle.aspect_ratio` derives the missing definite dimension; explicit width and height take precedence.
+- **Responsive environment**: `LayoutEnvironment` carries viewport, safe-area insets, keyboard insets, device pixel ratio, and text scale. Layout works in logical pixels in the usable viewport; effective text size is `font_size * text_scale`.
+- **Containers**: rows, columns, and grid. Grid supports fixed equal column counts and auto-fit tracks with minimum track width and optional maximum column count, row-major one child per cell. Grid cells honor `justify_self`, `AlignSelf`, percent/viewport/min-content bases, grow fill, aspect ratio, and align-content row distribution.
+- **Wrap and alignment**: `FlexWrap::Wrap`, `AlignContent` (including Stretch), `CrossAxisAlignment::Baseline`, `AlignSelf`, `justify_self`, main/cross gaps, `justify_content`, padding, and absolute positioning with `InsetEdges`, `z_index`, and containing blocks. Each wrapped line measures its own cross extent before alignment.
+- **Text**: constrained `TextMeasurer` contract returning lines with widths, heights, baselines, block size, and minimum width. Supports wrap, ellipsis, maximum line count, and text alignment inside nodes. Layout refines constrained width per root subtree with named convergence epsilon bounds.
+- **Overflow and clipping**: `Visible`, `Hidden`, and `Scroll` per axis. Clips are `ClipShape` values with rectangle and corner radius, intersected down the tree and attached to every command. Scroll content bounds derive from final local child geometry without double-counting padding; scroll offsets are retained by `NodeId`.
+- **Overlays**: `open_overlay(style, options, placement)`/`close_overlay()` declare independent root trees measured against the usable viewport. `OverlayPlacement` supports Start/Center/End/Stretch alignment; absolute overlays apply insets inside the usable viewport. All roots paint in stable ascending `z_index` order with main before overlays at ties; overlays escape parent clips and are hit-tested first.
+- **Generic interaction**: pointer IDs, pointer kinds (Mouse/Touch/Pen), typed pointer capture, cancellable pointers, hover only for mouse/pen, typed key codes, directional focus navigation, Tab/Shift+Tab wrapping, focus traps for overlays, focus restoration, activation events for pointer and keyboard, and visual style resolvers. Core has no button types; the reusable button lives in `src/widgets/button.pengu`.
+- **Scroll**: horizontal and vertical scroll containers with wheel delta X/Y, upward chaining of unused delta, retained offsets, `scroll_node`, `scroll_to`, `scroll_metrics`, and bounded clamp/re-layout convergence after every layout.
+- **Render commands**: background rectangles, rounded borders, positioned text lines, lines, circles, images with fit/source-region metadata, and opaque custom commands. All commands carry `ClipShape`, opacity, and stable declaration/z ordering.
+- **Diagnostics/validation**: pure validation helpers produce English error messages; `InterfaceContext` fails fast with assertions.
 
 ## Adding Tesela as a dependency
 
-Once this repository has a committed tag or commit to reference, add it as a normal
-PenguScript package dependency:
+Once this repository has a committed commit or tag, add it as a package dependency:
 
 ```sh
 pengu add https://github.com/TuGatito/tesela --name tesela
 ```
-
-Or declare it directly in `pengu.toml`:
 
 ```toml
 [dependencies.tesela]
@@ -58,152 +36,90 @@ git = "https://github.com/TuGatito/tesela"
 ref = "<commit-or-tag>"
 ```
 
-PenguScript currently has no local filesystem path dependency syntax. The demo in
-this repository therefore imports the uncommitted working tree through a relative
-`invoke` path while declaring its Raylib bindings as a normal dependency in
-`examples/demo/pengu.toml`. See `docs/PLAN.md` for the package-system findings.
+PenguScript has no filesystem path dependency. The demo imports the working tree with a relative `invoke`, while declaring its Raylib bindings as a normal `file://` git dependency.
 
-## Usage
-
-A renderer supplies a text measurer, converts native pointer input into `FrameInput`,
-draws commands, and reads frame events. The following core example declares a frame
-with an interactive button:
+## Usage sketch
 
 ```pengu
 invoke "std/color"
 invoke "tesela/src/lib" as tesela
 invoke "tesela/src/types" as types
 
--- Replace this placeholder with renderer font measurement.
-measure_text = (text: string, font_size_pixels: double) -> types::Dimensions
-  types::Dimensions(0.0, font_size_pixels)
+measure_text = (request: types::TextLayoutRequest) -> types::TextLayout
+  -- Replace with renderer font measurement.
+  line = types::TextLine(request.text, 0.0, request.font_size_pixels * 1.25, request.font_size_pixels * 0.8)
+  mut lines: vector<types::TextLine> = []
+  lines.push(line)
+  types::TextLayout(lines, types::Dimensions(0.0, line.height_pixels), line.baseline_pixels, 0.0)
 
 main = -> void
-  measurer = types::TextMeasurer(measure_text)
-  mut interface_context = tesela::InterfaceContext(measurer)
+  mut interface_context = tesela::InterfaceContext(types::TextMeasurer(measure_text))
+  environment = types::LayoutEnvironment(types::Dimensions(960.0, 640.0))
 
-  mut events: vector<types::InputEvent> = []
-  input = types::FrameInput(types::Position(20.0, 20.0), false, events)
-  interface_context.begin_frame(types::Dimensions(320.0, 180.0), input)
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::grow_size(1.0)
+  root_style.height = types::grow_size(1.0)
+  root_style.padding = types::uniform_padding(16.0)
 
-  mut button_layout = types::LayoutStyle()
-  button_layout.padding = types::PaddingEdges(8.0, 16.0, 8.0, 16.0)
-  button_layout.font_size = 16.0
-  normal = types::ButtonAppearance(color::from_rgb8(64, 132, 214), color::white(), 6.0)
-  hovered = types::ButtonAppearance(color::from_rgb8(86, 150, 232), color::white(), 6.0)
-  pressed = types::ButtonAppearance(color::from_rgb8(44, 104, 180), color::white(), 6.0)
-  button_style = types::ButtonStyle(button_layout, normal, hovered, pressed)
-  interface_context.add_button("Save", types::NodeId("save_button"), button_style)
+  mut options = types::NodeOptions()
+  options.node_id = types::NodeId("root_panel")
 
+  interface_context.begin_frame(environment)
+  interface_context.open_column(root_style, options)
+  interface_context.add_text("Hello Tesela", types::LayoutStyle())
+  interface_context.close_container()
   output = interface_context.finish_frame()
-  -- output.commands contains owned render commands; output.events contains clicks.
-  for event in output.events
-    clicked_id = event.clicked_node_id()
-    if clicked_id.is_some()
-      -- React to clicked_id.value().value in application state.
+  -- output.commands contains owned render commands; output.events contains input events.
 ```
 
-The context validates calls and panics with an English message on usage errors such
-as closing without an open container, finishing with open containers, declaring more
-than one root node, beginning a frame while another is active, supplying invalid
-dimensions or styles, using an empty identifier, or reusing an identifier in the
-same frame.
+## Layout semantics
 
-## Input and interaction model
+- Coordinates and lengths are logical pixels.
+- Percent basis resolves against the parent inner extent; viewport percent resolves against the usable viewport width or height; root percent resolves against the usable viewport.
+- Grow uses main-axis surplus only; cross-axis stretching is controlled by `CrossAxisAlignment` and `AlignSelf`.
+- Shrink reduces main-axis deficit by `shrink_weight` down to `max(minimum, minimum_content_size)`.
+- Grid columns are equal-width tracks inside the inner width, with optional column/row gaps. Grid children resolve width against their track and height against their row; fit-content cells keep their content width unless `justify_self` stretches or grows, and rows distribute free cross space through `align_content`.
+- Wrapped flow lines measure base cross extents without stretching; Stretch alignment then fills the line's final cross extent, and align-content distributes leftover cross space between lines.
+- Overflowing, clipped content remains deterministic and is never shrunk unless shrink weights request it; hit testing respects effective clips including rounded clip bounds.
 
-`FrameInput` is pure data independent of any windowing library:
+## Input, focus, and scroll
 
-- `pointer_position: Position` is the current pointer position in logical pixels and
-  drives hover.
-- `is_primary_pointer_down: bool` is the current primary button snapshot.
-- `events: vector<InputEvent>` contains `PrimaryPointerPressed(Position)` and
-  `PrimaryPointerReleased(Position)` in chronological order. Events carry their own
-  positions, so press and release can happen at different places or in the same
-  frame.
+`FrameInput` carries `pointer_id`-tagged snapshots and chronological events. Pointer events carry kind, position, and primary status. Points captured on press receive release and click only if released inside the captured node; cancelled pointers never click. Focusable nodes are traversed in declaration order; overlays with `traps_focus` confine Tab traversal and restore previous focus when closed. Arrow keys move focus to nearest candidates in the chosen direction.
 
-`finish_frame()` runs layout, hit-tests arranged interactive nodes in reverse paint
-order, processes press/release events, retains pointer capture until release, and
-returns `FrameOutput`:
-
-- `commands: vector<RenderCommand>` for background rectangles and text labels.
-- `events: vector<FrameEvent>` containing `ButtonClicked(NodeId)` values.
-
-Press captures a button. Release clicks only when it resolves to the same captured
-button; releasing elsewhere cancels the click. A button disappears cleanly when its
-identifier is omitted from a frame: stale state and pointer capture are removed.
-Events and commands own copies of all strings and values, remain valid after the
-next frame starts, and are never accumulated across frames.
+Scroll containers clip their children and retain offsets by `NodeId`. Wheel events start at the deepest scrollable node under the pointer and propagate leftover delta upward unless a node blocks wheel handling. Offsets are clamped on every layout after resize or content changes.
 
 ## Renderer contract
 
-`finish_frame()` returns `types::FrameOutput`. Commands copy strings and contain only
-values, so they remain valid after the next frame starts or after the context is
-destroyed. The context retains no frame output vector.
+`finish_frame()` returns `FrameOutput` with owned commands and events. Commands are inspected through `as_background_rectangle()`, `as_border()`, `as_text_label()`, `as_line()`, `as_circle()`, `as_image()`, and `as_custom()`. Every command carries its resolved `ClipShape`, opacity, and ordering. Renderer-specific concerns such as asset lookup, text rasterization, scissor/mask implementation, DPI application, and custom command handling stay outside the core.
 
-- `RenderCommand::BackgroundRectangle` carries a rectangle, fill color, and corner
-  radius in logical pixels.
-- `RenderCommand::TextLabel` carries owned text, a top-left position in logical
-  pixels, text color, and font size in pixels.
-
-Inspect commands with `command.as_background_rectangle()` and
-`command.as_text_label()`, which return optional `BackgroundRectangleData` and
-`TextLabelData` values. Inspect events with `event.clicked_node_id()`. These accessor
-methods keep matches inside the types module.
-
-The demo renderer maps background rectangles to `FrameGuard.draw_rectangle` or
-`FrameGuard.draw_rectangle_rounded`, maps text labels to `FontHandle.draw`, and
-measures text through `FontHandle.measure`. The demo input adapter maps Raylib mouse
-state to `FrameInput`. Neither computes layout.
-
-## Layout behavior and overflow
-
-All coordinates and lengths are logical pixels. Fit-content nodes measure their
-content plus padding; fixed sizes override content; grow children measure their
-fit-content basis and share positive remaining main-axis space in proportion to their
-weights during arrangement. Minimum and maximum limits clamp results.
-
-Grow is resolved in one distribution pass: if a child's maximum limit clamps its
-share below the weighted amount, leftover space is not redistributed. On the cross
-axis, a grow child stretches to the parent's inner cross extent, and a fit-content
-child stretches only with `CrossAxisAlignment::Stretch`.
-
-Version 0.2 does not shrink or clip overflowing content. When children exceed a
-container's inner extent, remaining space is negative, no grow space is distributed,
-and children keep their base sizes. Later siblings are positioned sequentially after
-earlier ones with the configured gap and overflow the container deterministically.
+Custom command identifiers follow `namespace.name@version`; payload strings are opaque. Unknown identifiers and unresolved image assets are skipped deterministically by the demo renderer.
 
 ## Testing
 
-The core test suite is windowless and deterministic. It uses a fake measurer where
-text width equals byte length multiplied by half the font size and text height equals
-the font size. Test files live under `tests/`:
+Windowless deterministic tests live in `tests/`:
 
-- `layout.test.pengu`
-- `usage_errors.test.pengu`
-- `interface_context.test.pengu`
-- `node_id.test.pengu`
-- `input.test.pengu`
-- `hit_testing.test.pengu`
-- `button.test.pengu`
+- `layout.test.pengu`: environment/safe areas/keyboard/text scale, viewport/percent sizing, grow/shrink redistribution, aspect ratio, grid auto-fit, wrap alignment, scroll metrics.
+- `layout_intrinsic.test.pengu`: minimum-content basis, longest-word text minimum, nested shrink floors, and single-track grid minimums.
+- `layout_wrap.test.pengu`: wrapped line cross extents, line-local stretch, align-content stretch, and align-self within a line.
+- `layout_scroll.test.pengu`: padded scroll content bounds, grid and absolute overflow bounds, and resize reclamping.
+- `layout_grid.test.pengu`: grid cell percent/fit/stretch sizing, justify/align self, row alignment, and aspect ratio.
+- `layout_overlay.test.pengu`: overlay placement, absolute insets, global z paint order, focus traps/stack restoration, and layout queries.
+- `text_layout.test.pengu`: wrapped padding, ellipsis line limits, and root-subtree refinement isolation.
+- `interaction.test.pengu`: pointer click, capture, cancellation, multi-pointer capture, Tab/arrow focus, focus traps and restore, vertical/horizontal scroll, chaining, programmatic scroll, resize clamping.
+- `commands_validation.test.pengu`: wrapped/ellipsized text, alignment, rounded border/clip, opacity multiplication, primitives, images, custom payloads, validation errors.
 
-Run the standard commands from the repository root:
+Run from the repository root:
 
 ```sh
-pengu fmt --check
+pengu fmt --check .
 pengu check src/lib.pengu
 pengu test .
 pengu audit --unsafe
 ```
 
-If the installed `pengu` binary is older than the compiler checkout used to develop
-this version, invoke the source CLI instead:
-`bun run /home/tugatito/Documentos/GitHub/PenguScript/src/main.ts <command>`.
-
 ## Raylib demo
 
-The demo project in `examples/demo/` declares its Raylib dependency in
-`examples/demo/pengu.toml` and records the resolved commit in
-`examples/demo/pengu.lock`. From `examples/demo/`:
+`examples/demo/` has its own `pengu.toml` and lockfile. From that directory:
 
 ```sh
 mkdir -p build build/web build/android
@@ -214,29 +130,16 @@ pengu build src/main.pengu --platform emscripten --out build/web/app.html
 pengu build src/main.pengu --platform android --android-abi arm64-v8a --out build/android/tesela-demo.apk
 ```
 
-The desktop window is titled `Tesela`. Its header row contains the title, a growing
-spacer, and Save and Cancel buttons with distinct normal, hovered, and pressed colors.
-Clicking a button increments a counter displayed in the English footer. A growing
-panel absorbs window resize changes, and the footer also reports the current viewport
-size. The demo coordinates are logical pixels at a 1:1 scale.
+The demo window is titled `Tesela` and contains a space-between header with real Save and Cancel buttons, a percent-width sidebar, a growing panel, and an English footer reporting clicks and viewport size. The demo renderer maps every command primitive, applies scissor clips and opacity, skips unresolved images, and treats custom commands as explicit no-ops.
 
-## Documentation and limitations
+## Limitations and roadmap
 
-`docs/PLAN.md` contains the design rationale, upstream PenguScript style evidence,
-layout algorithm, ownership model, test strategy, roadmap, and documented compiler
-workarounds.
+Not yet implemented: rich text runs, RTL/bidi shaping, font style/line-height customization beyond the measurer, gradients/shadows/transforms, animations, themes, scroll physics/inertia, text input widgets, accessibility semantics, and component widgets beyond the reusable button.
 
-Notable current limitations:
+Next work: theme/style tokens, widget layer (text input, checkbox, scrollbar, lists, menus, dialogs), renderer extraction as a package, DPI-rounded rendering refinements, and platform CI for desktop, web, and Android.
 
-- `std/color::Color` is used directly instead of a `types::Color` alias because the
-  current compiler hangs during C++ emission when an `echo` color alias is used in
-  rune fields.
-- `pengu doc` currently emits module summaries and declarations but not per-symbol
-  inline documentation comments; full documentation lives beside each public
-  declaration in the source files.
-- Keyboard focus, keyboard activation, scrolling, and text editing are deferred to
-  later milestones. Buttons are pointer-driven only.
-- `NodeId.value` values are explicit and must be nonempty and unique within a frame;
-  automatic structural identifier generation is not implemented.
+## Compiler notes
 
-The repository is licensed under the MIT license; see `LICENSE`.
+The checked-out compiler source is used through `bun run /home/tugatito/Documentos/GitHub/PenguScript/src/main.ts`. Documented workarounds in the source include cross-realm helpers instead of same-realm top-level references from rune methods, direct `std/color::Color` use, omen accessor methods for cross-realm matching, explicit import aliases, `size_t` arena indices, and typed local annotations. `pengu doc` currently emits module summaries and declarations rather than per-symbol doc comments; full documentation is written beside every public declaration.
+
+See `docs/PLAN.md` for architecture, algorithms, ownership, and phase details. Licensed under MIT; see `LICENSE`.

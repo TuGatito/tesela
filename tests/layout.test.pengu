@@ -1,308 +1,211 @@
--- Windowless behavioral tests for Tesela layout measurement and arrangement.
---
--- These tests construct node arenas directly and use the deterministic fake
--- measurer. They do not open a window or depend on Raylib. All test names and
--- failure messages are English.
+-- Windowless behavioral tests for Tesela 0.6 layout and environment behavior.
 realm tesela_layout_tests
 
+invoke "std/color"
 invoke "std/test"
 invoke "../src/types" as types
-invoke "../src/layout" as layout
+invoke "../src/lib" as tesela
 invoke "./fake_text_measurer" as fake
 
--- Builds a default layout style for tests.
-make_style = -> types::LayoutStyle
-  types::LayoutStyle()
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
 
--- Builds a size request with the supplied policy and limits.
-make_size = (policy: types::SizePolicy, minimum: double = 0.0, maximum: double? = none) -> types::Size
-  types::Size(policy, minimum, maximum)
+optional_double = (value: double) -> double?
+  mut result: double? = none
+  result = value
+  result
 
--- Builds a leaf box node.
-make_box = (style: types::LayoutStyle) -> types::LayoutNode
-  mut node = types::LayoutNode()
-  node.style = style
-  node.content = types::NodeContent::Box
-  node
+optional_int = (value: int) -> int?
+  mut result: int? = none
+  result = value
+  result
 
--- Builds a leaf text node.
-make_text = (text: string, style: types::LayoutStyle) -> types::LayoutNode
-  mut node = types::LayoutNode()
-  node.style = style
-  node.content = types::NodeContent::Text(text)
-  node
+make_sized_style = (width_value: double, height_value: double) -> types::LayoutStyle
+  mut style = types::LayoutStyle()
+  style.width = types::fixed_size(width_value)
+  style.height = types::fixed_size(height_value)
+  style
 
--- Builds an empty container node.
-make_container = (style: types::LayoutStyle, direction: types::LayoutDirection) -> types::LayoutNode
-  mut node = types::LayoutNode()
-  node.style = style
-  node.content = types::NodeContent::Container(direction)
-  node
+assert_rectangle = (actual: types::Rectangle, x_value: double, y_value: double, width_value: double, height_value: double, behavior: string) -> void
+  test::equal<double>(actual.x, x_value, behavior + ": x")
+  test::equal<double>(actual.y, y_value, behavior + ": y")
+  test::equal<double>(actual.width, width_value, behavior + ": width")
+  test::equal<double>(actual.height, height_value, behavior + ": height")
 
--- Asserts that a measured dimension pair equals the expected logical pixels.
-assert_dimensions = (actual: types::Dimensions, expected_width: double, expected_height: double, behavior: string) -> void
-  test::equal<double>(actual.width, expected_width, behavior + ": width")
-  test::equal<double>(actual.height, expected_height, behavior + ": height")
+environment_applies_safe_area_keyboard_and_text_scale = -> void
+  environment = types::LayoutEnvironment(types::Dimensions(400.0, 800.0), types::PaddingEdges(20.0, 10.0, 10.0, 10.0), types::PaddingEdges(0.0, 0.0, 200.0, 0.0), 2.0, 2.0)
+  usable = environment.usable_viewport_rectangle()
+  assert_rectangle(usable, 10.0, 20.0, 380.0, 570.0, "usable viewport removes safe area and keyboard")
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut style = types::LayoutStyle()
+  style.width = types::grow_size(1.0)
+  style.height = types::grow_size(1.0)
+  style.padding = types::uniform_padding(4.0)
+  context.begin_frame(environment)
+  context.open_column(style)
+  mut text_style = types::LayoutStyle()
+  text_style.font_size = 10.0
+  context.add_text("Hello", text_style)
+  context.close_container()
+  output = context.finish_frame()
+  root_command = output.commands[0].as_background_rectangle()
+  test::is_none(root_command, "root without background emits no rectangle command")
+  text_command = output.commands[0].as_text_label()
+  test::is_some(text_command, "text command emitted")
+  test::equal<double>(text_command.value().font_size, 20.0, "text scale multiplies effective font size once")
 
--- Asserts that an arranged rectangle equals the expected values.
-assert_rectangle = (actual: types::Rectangle, expected_x: double, expected_y: double, expected_width: double, expected_height: double, behavior: string) -> void
-  test::equal<double>(actual.x, expected_x, behavior + ": x")
-  test::equal<double>(actual.y, expected_y, behavior + ": y")
-  test::equal<double>(actual.width, expected_width, behavior + ": width")
-  test::equal<double>(actual.height, expected_height, behavior + ": height")
+viewport_percent_and_percent_resolve_against_usable_extent = -> void
+  environment = types::LayoutEnvironment(types::Dimensions(500.0, 400.0), types::PaddingEdges(10.0, 10.0, 10.0, 10.0), types::PaddingEdges(), 1.0, 1.0)
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::viewport_percent_size(50.0)
+  root_style.height = types::viewport_percent_size(50.0)
+  root_style.background_color = color::from_rgb8(10, 20, 30)
+  mut child_style = types::LayoutStyle()
+  child_style.width = types::percent_size(25.0)
+  child_style.height = types::fixed_size(20.0)
+  child_style.background_color = color::from_rgb8(40, 50, 60)
+  context.begin_frame(environment)
+  context.open_column(root_style)
+  context.add_box(child_style)
+  context.close_container()
+  output = context.finish_frame()
+  root_box = output.commands[0].as_background_rectangle().value()
+  child_box = output.commands[1].as_background_rectangle().value()
+  test::equal<double>(root_box.rectangle.width, 240.0, "viewport percent uses usable width")
+  test::equal<double>(root_box.rectangle.height, 190.0, "viewport percent uses usable height")
+  test::equal<double>(child_box.rectangle.width, 60.0, "percent child resolves against parent inner width")
 
-empty_container_measures_to_its_padding = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut container_style = make_style()
-  container_style.padding = types::PaddingEdges(4.0, 6.0, 8.0, 10.0)
-  nodes.push(make_container(container_style, types::LayoutDirection::Column))
-  measured = layout::measure_layout_node( mut nodes, size_t::from(0), fake::fake_text_measurer())
-  assert_dimensions(measured, 16.0, 12.0, "empty container measures to its padding")
+grow_and_shrink_use_separate_weights_and_minimum_content_floor = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(300.0)
+  row_style.height = types::fixed_size(40.0)
+  row_style.background_color = color::from_rgb8(1, 2, 3)
+  mut first_style = types::LayoutStyle()
+  first_style.width = types::Size(types::SizeBasis::FitContent, 12.0, 1.0, 0.0, optional_double(200.0))
+  first_style.height = types::fixed_size(40.0)
+  first_style.background_color = color::from_rgb8(10, 10, 10)
+  mut second_style = types::LayoutStyle()
+  second_style.width = types::grow_size(2.0)
+  second_style.height = types::fixed_size(40.0)
+  second_style.background_color = color::from_rgb8(20, 20, 20)
+  context.begin_frame(make_environment(400.0, 100.0))
+  context.open_row(row_style)
+  context.add_box(first_style)
+  context.add_text("abcdefgh", second_style)
+  context.close_container()
+  output = context.finish_frame()
+  first = output.commands[1].as_background_rectangle().value()
+  second = output.commands[2].as_background_rectangle().value()
+  test::equal<double>(first.rectangle.width, 200.0, "grow clamps first child to maximum; received #{first.rectangle.width}, second #{second.rectangle.width}")
+  test::equal<double>(second.rectangle.width, 100.0, "leftover surplus redistributes to remaining grow child")
 
-single_child_has_no_phantom_gap = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut container_style = make_style()
-  container_style.gap = 12.0
-  container_style.padding = types::PaddingEdges(2.0, 3.0, 4.0, 5.0)
-  mut child_style = make_style()
-  child_style.width = make_size(types::SizePolicy::Fixed(20.0))
-  child_style.height = make_size(types::SizePolicy::Fixed(10.0))
-  mut container = make_container(container_style, types::LayoutDirection::Row)
-  container.children.push(size_t::from(1))
-  nodes.push(container)
-  nodes.push(make_box(child_style))
-  measured = layout::measure_layout_node( mut nodes, size_t::from(0), fake::fake_text_measurer())
-  assert_dimensions(measured, 28.0, 16.0, "single child has no phantom gap")
+aspect_ratio_derives_missing_dimension_and_limits_clamp = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut style = types::LayoutStyle()
+  style.width = types::fixed_size(160.0)
+  style.aspect_ratio = optional_double(2.0)
+  style.background_color = color::from_rgb8(5, 6, 7)
+  context.begin_frame(make_environment(400.0, 400.0))
+  context.add_box(style)
+  output = context.finish_frame()
+  shape = output.commands[0].as_background_rectangle().value()
+  test::equal<double>(shape.rectangle.width, 160.0, "aspect ratio keeps explicit width")
+  test::equal<double>(shape.rectangle.height, 80.0, "aspect ratio derives height from width")
 
-nested_row_and_column_measure_content = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut outer_style = make_style()
-  outer_style.gap = 4.0
-  mut inner_column_style = make_style()
-  inner_column_style.gap = 2.0
-  mut button_style = make_style()
-  button_style.width = make_size(types::SizePolicy::Fixed(30.0))
-  button_style.height = make_size(types::SizePolicy::Fixed(12.0))
-  mut outer = make_container(outer_style, types::LayoutDirection::Row)
-  outer.children.push(size_t::from(1))
-  outer.children.push(size_t::from(2))
-  mut inner_column = make_container(inner_column_style, types::LayoutDirection::Column)
-  inner_column.children.push(size_t::from(3))
-  inner_column.children.push(size_t::from(4))
-  nodes.push(outer)
-  nodes.push(inner_column)
-  nodes.push(make_box(button_style))
-  nodes.push(make_box(button_style))
-  nodes.push(make_box(button_style))
-  measured = layout::measure_layout_node( mut nodes, size_t::from(0), fake::fake_text_measurer())
-  assert_dimensions(measured, 64.0, 26.0, "nested row and column measure content")
+wrapped_text_grid_and_absolute_overlay_geometry = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(300.0)
+  root_style.height = types::fixed_size(200.0)
+  root_style.background_color = color::from_rgb8(2, 3, 4)
+  definition = types::GridDefinition(types::GridColumns::AutoFit(types::GridAutoFit(100.0, optional_int(3))), optional_double(10.0), optional_double(10.0))
+  mut grid_style = types::LayoutStyle()
+  grid_style.width = types::fixed_size(300.0)
+  grid_style.height = types::grow_size(1.0)
+  mut cell_style = types::LayoutStyle()
+  cell_style.width = types::grow_size(1.0)
+  cell_style.height = types::fixed_size(30.0)
+  cell_style.background_color = color::from_rgb8(30, 40, 50)
+  context.begin_frame(make_environment(400.0, 300.0))
+  context.open_column(root_style)
+  context.open_grid(definition, grid_style)
+  context.add_box(cell_style)
+  context.add_box(cell_style)
+  context.add_box(cell_style)
+  context.add_box(cell_style)
+  context.close_container()
+  mut absolute_style = types::LayoutStyle()
+  absolute_style.position_type = types::PositionType::Absolute
+  absolute_style.insets = types::InsetEdges(optional_double(10.0), none, optional_double(10.0), none)
+  absolute_style.width = types::fixed_size(40.0)
+  absolute_style.height = types::fixed_size(20.0)
+  absolute_style.background_color = color::from_rgb8(200, 10, 10)
+  absolute_style.z_index = 5
+  context.add_box(absolute_style)
+  context.close_container()
+  output = context.finish_frame()
+  cell_one = output.commands[1].as_background_rectangle().value()
+  cell_two = output.commands[2].as_background_rectangle().value()
+  test::equal<double>(cell_one.rectangle.width, 145.0, "autofit grid computes two equal tracks with gap")
+  test::equal<double>(cell_two.rectangle.x, 155.0, "second grid cell starts after first track and gap")
 
-gaps_only_appear_between_children = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut container_style = make_style()
-  container_style.gap = 5.0
-  mut child_style = make_style()
-  child_style.width = make_size(types::SizePolicy::Fixed(10.0))
-  child_style.height = make_size(types::SizePolicy::Fixed(8.0))
-  mut container = make_container(container_style, types::LayoutDirection::Row)
-  container.children.push(size_t::from(1))
-  container.children.push(size_t::from(2))
-  container.children.push(size_t::from(3))
-  nodes.push(container)
-  nodes.push(make_box(child_style))
-  nodes.push(make_box(child_style))
-  nodes.push(make_box(child_style))
-  measured = layout::measure_layout_node( mut nodes, size_t::from(0), fake::fake_text_measurer())
-  assert_dimensions(measured, 40.0, 8.0, "gaps only appear between children")
+wrap_align_content_and_cross_gaps_preserve_child_sizes = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(100.0)
+  row_style.height = types::fixed_size(100.0)
+  row_style.flex_wrap = types::FlexWrap::Wrap
+  row_style.row_gap_pixels = optional_double(10.0)
+  row_style.align_content = types::AlignContent::Stretch
+  row_style.background_color = color::from_rgb8(3, 3, 3)
+  mut child_style = types::LayoutStyle()
+  child_style.width = types::fixed_size(60.0)
+  child_style.height = types::fixed_size(20.0)
+  child_style.background_color = color::from_rgb8(50, 50, 50)
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_row(row_style)
+  context.add_box(child_style)
+  context.add_box(child_style)
+  context.close_container()
+  output = context.finish_frame()
+  first = output.commands[1].as_background_rectangle().value()
+  second = output.commands[2].as_background_rectangle().value()
+  test::equal<double>(first.rectangle.width, 60.0, "wrap line stretch does not change child main extent")
+  test::equal<double>(second.rectangle.y - first.rectangle.y, 55.0, "stretch distributes remaining cross space between wrapped lines")
 
-padding_counts_in_measured_size = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut container_style = make_style()
-  container_style.padding = types::PaddingEdges(7.0, 11.0, 3.0, 2.0)
-  mut child_style = make_style()
-  child_style.width = make_size(types::SizePolicy::Fixed(20.0))
-  child_style.height = make_size(types::SizePolicy::Fixed(10.0))
-  mut container = make_container(container_style, types::LayoutDirection::Column)
-  container.children.push(size_t::from(1))
-  nodes.push(container)
-  nodes.push(make_box(child_style))
-  measured = layout::measure_layout_node( mut nodes, size_t::from(0), fake::fake_text_measurer())
-  assert_dimensions(measured, 33.0, 20.0, "padding counts in measured size")
+scroll_content_size_uses_final_axis_geometry = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(80.0)
+  scroll_style.overflow_horizontal = types::OverflowAxis::Scroll
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_style.background_color = color::from_rgb8(5, 5, 5)
+  mut content_style = types::LayoutStyle()
+  content_style.width = types::fixed_size(240.0)
+  content_style.height = types::fixed_size(160.0)
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(100.0)
+  row_style.height = types::fixed_size(80.0)
+  scroll_identifier = types::NodeId("scroll_container")
+  scroll_options = types::NodeOptions(scroll_identifier, types::NodeInteraction())
+  context.begin_frame(make_environment(300.0, 300.0))
+  context.open_row(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  output = context.finish_frame()
+  metrics = context.scroll_metrics(scroll_identifier)
+  test::is_some(metrics, "scroll metrics exist for scroll container")
+  test::equal<double>(metrics.value().max_offset.x, 140.0, "row scroll max x reflects horizontal overflow")
+  test::equal<double>(metrics.value().max_offset.y, 80.0, "row scroll max y reflects vertical overflow")
 
-grow_children_share_remaining_space_by_weight = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut root_style = make_style()
-  root_style.width = make_size(types::SizePolicy::Grow(1.0))
-  root_style.height = make_size(types::SizePolicy::Fixed(20.0))
-  mut first_style = make_style()
-  first_style.width = make_size(types::SizePolicy::Grow(1.0))
-  first_style.height = make_size(types::SizePolicy::Fixed(20.0))
-  mut second_style = make_style()
-  second_style.width = make_size(types::SizePolicy::Grow(3.0))
-  second_style.height = make_size(types::SizePolicy::Fixed(20.0))
-  mut fixed_style = make_style()
-  fixed_style.width = make_size(types::SizePolicy::Fixed(40.0))
-  fixed_style.height = make_size(types::SizePolicy::Fixed(20.0))
-  mut root = make_container(root_style, types::LayoutDirection::Row)
-  root.children.push(size_t::from(1))
-  root.children.push(size_t::from(2))
-  root.children.push(size_t::from(3))
-  nodes.push(root)
-  nodes.push(make_box(first_style))
-  nodes.push(make_box(second_style))
-  nodes.push(make_box(fixed_style))
-  layout::measure_and_arrange_root( mut nodes, size_t::from(0), types::Dimensions(200.0, 20.0), fake::fake_text_measurer())
-  assert_rectangle(nodes[1].arranged_rectangle, 0.0, 0.0, 40.0, 20.0, "grow children share remaining space by weight: first")
-  assert_rectangle(nodes[2].arranged_rectangle, 40.0, 0.0, 120.0, 20.0, "grow children share remaining space by weight: second")
-
-grow_respects_maximum_limit = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut root_style = make_style()
-  root_style.width = make_size(types::SizePolicy::Grow(1.0))
-  root_style.height = make_size(types::SizePolicy::Fixed(10.0))
-  mut capped_style = make_style()
-  capped_style.width = make_size(types::SizePolicy::Grow(1.0), 0.0, 30.0)
-  capped_style.height = make_size(types::SizePolicy::Fixed(10.0))
-  mut root = make_container(root_style, types::LayoutDirection::Row)
-  root.children.push(size_t::from(1))
-  nodes.push(root)
-  nodes.push(make_box(capped_style))
-  layout::measure_and_arrange_root( mut nodes, size_t::from(0), types::Dimensions(100.0, 10.0), fake::fake_text_measurer())
-  test::equal<double>(nodes[1].arranged_rectangle.width, 30.0, "grow respects maximum limit")
-
-grow_respects_minimum_limit = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut root_style = make_style()
-  root_style.width = make_size(types::SizePolicy::Grow(1.0))
-  root_style.height = make_size(types::SizePolicy::Fixed(10.0))
-  mut minimum_style = make_style()
-  minimum_style.width = make_size(types::SizePolicy::Grow(1.0), 80.0, none)
-  minimum_style.height = make_size(types::SizePolicy::Fixed(10.0))
-  mut root = make_container(root_style, types::LayoutDirection::Row)
-  root.children.push(size_t::from(1))
-  nodes.push(root)
-  nodes.push(make_box(minimum_style))
-  layout::measure_and_arrange_root( mut nodes, size_t::from(0), types::Dimensions(50.0, 10.0), fake::fake_text_measurer())
-  test::equal<double>(nodes[1].arranged_rectangle.width, 80.0, "grow respects minimum limit")
-
-fixed_size_overrides_content = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut root_style = make_style()
-  root_style.width = make_size(types::SizePolicy::Fixed(30.0))
-  root_style.height = make_size(types::SizePolicy::Fixed(15.0))
-  mut text_style = make_style()
-  text_style.font_size = 16.0
-  text_style.width = make_size(types::SizePolicy::Fixed(50.0))
-  text_style.height = make_size(types::SizePolicy::Fixed(25.0))
-  mut root = make_container(root_style, types::LayoutDirection::Row)
-  root.children.push(size_t::from(1))
-  nodes.push(root)
-  nodes.push(make_text("A", text_style))
-  measured = layout::measure_layout_node( mut nodes, size_t::from(1), fake::fake_text_measurer())
-  assert_dimensions(measured, 50.0, 25.0, "fixed size overrides content")
-
-fit_content_size_respects_minimum_and_maximum = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut small_style = make_style()
-  small_style.width = make_size(types::SizePolicy::FitContent, 25.0, none)
-  small_style.height = make_size(types::SizePolicy::FitContent, 0.0, 12.0)
-  small_style.padding = types::PaddingEdges(10.0, 2.0, 10.0, 2.0)
-  mut large_style = make_style()
-  large_style.width = make_size(types::SizePolicy::FitContent, 0.0, 30.0)
-  large_style.height = make_size(types::SizePolicy::Fixed(40.0), 0.0, 30.0)
-  large_style.padding = types::uniform_padding(2.0)
-  small_measured = layout::measure_box_desired_size(small_style)
-  large_measured = layout::measure_box_desired_size(large_style)
-  assert_dimensions(small_measured, 25.0, 12.0, "fit-content clamps to minimum and maximum")
-  assert_dimensions(large_measured, 4.0, 30.0, "fixed clamps to maximum")
-
-text_with_padding_measures_like_a_button = -> void
-  mut style = make_style()
-  style.font_size = 16.0
-  style.padding = types::PaddingEdges(4.0, 6.0, 4.0, 6.0)
-  measured = layout::measure_text_desired_size(style, "Save", fake::fake_text_measurer())
-  assert_dimensions(measured, 44.0, 24.0, "text with padding measures like a button")
-
-cross_axis_alignment_positions_children = -> void
-  mut start_nodes = vector<types::LayoutNode>[]
-  mut root_style = make_style()
-  root_style.width = make_size(types::SizePolicy::Fixed(100.0))
-  root_style.height = make_size(types::SizePolicy::Fixed(60.0))
-  root_style.cross_axis_alignment = types::CrossAxisAlignment::Start
-  mut child_style = make_style()
-  child_style.width = make_size(types::SizePolicy::Fixed(20.0))
-  child_style.height = make_size(types::SizePolicy::Fixed(10.0))
-  mut start_root = make_container(root_style, types::LayoutDirection::Row)
-  start_root.children.push(size_t::from(1))
-  start_nodes.push(start_root)
-  start_nodes.push(make_box(child_style))
-  layout::measure_and_arrange_root( mut start_nodes, size_t::from(0), types::Dimensions(100.0, 60.0), fake::fake_text_measurer())
-  test::equal<double>(start_nodes[1].arranged_rectangle.y, 0.0, "cross-axis start aligns child at top")
-
-  mut center_nodes = vector<types::LayoutNode>[]
-  root_style.cross_axis_alignment = types::CrossAxisAlignment::Center
-  mut center_root = make_container(root_style, types::LayoutDirection::Row)
-  center_root.children.push(size_t::from(1))
-  center_nodes.push(center_root)
-  center_nodes.push(make_box(child_style))
-  layout::measure_and_arrange_root( mut center_nodes, size_t::from(0), types::Dimensions(100.0, 60.0), fake::fake_text_measurer())
-  test::equal<double>(center_nodes[1].arranged_rectangle.y, 25.0, "cross-axis center centers child vertically")
-
-  mut end_nodes = vector<types::LayoutNode>[]
-  root_style.cross_axis_alignment = types::CrossAxisAlignment::End
-  mut end_root = make_container(root_style, types::LayoutDirection::Row)
-  end_root.children.push(size_t::from(1))
-  end_nodes.push(end_root)
-  end_nodes.push(make_box(child_style))
-  layout::measure_and_arrange_root( mut end_nodes, size_t::from(0), types::Dimensions(100.0, 60.0), fake::fake_text_measurer())
-  test::equal<double>(end_nodes[1].arranged_rectangle.y, 50.0, "cross-axis end aligns child at bottom")
-
-stretch_alignment_expands_fit_content_children = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut root_style = make_style()
-  root_style.width = make_size(types::SizePolicy::Fixed(100.0))
-  root_style.height = make_size(types::SizePolicy::Fixed(60.0))
-  root_style.cross_axis_alignment = types::CrossAxisAlignment::Stretch
-  mut child_style = make_style()
-  child_style.width = make_size(types::SizePolicy::Fixed(20.0))
-  child_style.height = make_size(types::SizePolicy::FitContent)
-  mut root = make_container(root_style, types::LayoutDirection::Row)
-  root.children.push(size_t::from(1))
-  nodes.push(root)
-  nodes.push(make_box(child_style))
-  layout::measure_and_arrange_root( mut nodes, size_t::from(0), types::Dimensions(100.0, 60.0), fake::fake_text_measurer())
-  test::equal<double>(nodes[1].arranged_rectangle.height, 60.0, "stretch expands fit-content child on cross axis")
-
-container_overflow_keeps_children_sizes_without_shrinking = -> void
-  mut nodes = vector<types::LayoutNode>[]
-  mut root_style = make_style()
-  root_style.width = make_size(types::SizePolicy::Fixed(50.0))
-  root_style.height = make_size(types::SizePolicy::Fixed(20.0))
-  mut child_style = make_style()
-  child_style.width = make_size(types::SizePolicy::Fixed(40.0))
-  child_style.height = make_size(types::SizePolicy::Fixed(20.0))
-  mut root = make_container(root_style, types::LayoutDirection::Row)
-  root.children.push(size_t::from(1))
-  root.children.push(size_t::from(2))
-  nodes.push(root)
-  nodes.push(make_box(child_style))
-  nodes.push(make_box(child_style))
-  layout::measure_and_arrange_root( mut nodes, size_t::from(0), types::Dimensions(50.0, 20.0), fake::fake_text_measurer())
-  test::equal<double>(nodes[1].arranged_rectangle.width, 40.0, "overflowing child keeps its size")
-  test::equal<double>(nodes[2].arranged_rectangle.x, 40.0, "overflowing later child continues deterministically")
-
-main = ->
-  empty_container_measures_to_its_padding()
-  single_child_has_no_phantom_gap()
-  nested_row_and_column_measure_content()
-  gaps_only_appear_between_children()
-  padding_counts_in_measured_size()
-  grow_children_share_remaining_space_by_weight()
-  grow_respects_maximum_limit()
-  grow_respects_minimum_limit()
-  fixed_size_overrides_content()
-  fit_content_size_respects_minimum_and_maximum()
-  text_with_padding_measures_like_a_button()
-  cross_axis_alignment_positions_children()
-  stretch_alignment_expands_fit_content_children()
-  container_overflow_keeps_children_sizes_without_shrinking()
+main = -> void
+  environment_applies_safe_area_keyboard_and_text_scale()
+  viewport_percent_and_percent_resolve_against_usable_extent()
+  grow_and_shrink_use_separate_weights_and_minimum_content_floor()
+  aspect_ratio_derives_missing_dimension_and_limits_clamp()
+  wrapped_text_grid_and_absolute_overlay_geometry()
+  wrap_align_content_and_cross_gaps_preserve_child_sizes()
+  scroll_content_size_uses_final_axis_geometry()

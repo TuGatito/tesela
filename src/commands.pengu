@@ -1,37 +1,115 @@
--- Flat render-command emission from an arranged node arena.
+-- Flat render-command emission for arranged Tesela trees.
 --
--- This module walks arranged nodes in declaration order and produces owned
--- rectangle and text commands. It does not compute layout, validate styles, draw
--- anything, or access a window or graphics API. It depends only on Tesela's types
--- module. Returned commands own copies of strings and values and do not borrow the
--- node arena.
+-- This module walks arranged nodes in stable layer order and emits background,
+-- border, positioned text lines, primitive shapes, custom payloads, and child
+-- commands with effective clips and multiplicative opacity. It does not compute
+-- layout, wrap text, hit-test input, or draw on any backend. It depends on core
+-- types and constants. Returned command values own strings and are independent
+-- of the borrowed node arena.
 realm tesela_commands
 
+invoke "std/color"
+invoke "./constants" as constants
 invoke "./types" as types
 
--- Appends commands for one node and its descendants to a command vector.
---
--- Background commands are emitted before text commands for the same node, and
--- container children follow their parent in declaration order. The command vector
--- is mutated in place and retains ownership of all appended values.
-emit_node_commands = (nodes: vector<types::LayoutNode>, node_index: size_t, mut commands: vector<types::RenderCommand>) -> void
-  node = nodes[node_index]
-  style = node.style
-  rectangle = node.arranged_rectangle
-  if style.has_background_color()
-    commands.push(types::RenderCommand::BackgroundRectangle(rectangle, style.background_color.value(), style.corner_radius))
-  text_content = node.content.text_content()
-  if text_content.is_some()
-    position = types::Position(rectangle.x + style.padding.left, rectangle.y + style.padding.top)
-    commands.push(types::RenderCommand::TextLabel(text_content.value(), position, style.text_color, style.font_size))
-  for child_index in node.children
-    emit_node_commands(nodes, child_index, mut commands)
+-- Returns true when a clip rectangle has positive area.
+clip_has_area = (clip: types::ClipShape?) -> bool
+  if clip.is_none()
+    return true
+  value = clip.value().rectangle
+  value.width > constants::minimum_size_extent_pixels and value.height > constants::minimum_size_extent_pixels
 
--- Emits the owned render-command list for one root node.
---
--- Returns a new vector containing commands for the root and all descendants in
--- declaration order. The returned list does not share storage with the arena.
+-- Returns children ordered by ascending z_index with stable declaration order.
+ordered_children = (nodes: vector<types::LayoutNode>, children: vector<size_t>) -> vector<size_t>
+  mut ordered: vector<size_t> = []
+  for child_index in children
+    ordered.push(child_index)
+  mut index = size_t::from(1)
+  while index < #ordered
+    current_index = ordered[index]
+    current_z = nodes[current_index].style.z_index
+    mut insert_at = index
+    while insert_at > size_t::from(0) and nodes[ordered[insert_at - size_t::from(1)]].style.z_index > current_z
+      ordered[insert_at] = ordered[insert_at - size_t::from(1)]
+      insert_at -= size_t::from(1)
+    ordered[insert_at] = current_index
+    index += size_t::from(1)
+  ordered
+
+-- Combines inherited and local opacity into a clamped multiplier.
+combine_opacity = (inherited_opacity: double, local_opacity: double) -> double
+  combined = inherited_opacity * local_opacity
+  if combined < constants::minimum_opacity
+    return constants::minimum_opacity
+  if combined > constants::maximum_opacity
+    return constants::maximum_opacity
+  combined
+
+-- Emits commands for one node and its descendants in layer order.
+emit_node_commands = (nodes: vector<types::LayoutNode>, node_index: size_t, inherited_opacity: double, mut commands: vector<types::RenderCommand>) -> void
+  node = nodes[node_index]
+  if not clip_has_area(node.clip_rectangle)
+    return
+  opacity = combine_opacity(inherited_opacity, node.style.opacity)
+  rectangle = node.arranged_rectangle
+  clip = node.clip_rectangle
+  style = node.style
+
+  if style.background_color.is_some()
+    if opacity > constants::minimum_opacity
+      commands.push(types::RenderCommand::BackgroundRectangle(rectangle, style.background_color.value(), style.corner_radius, clip, opacity))
+
+  if style.has_border()
+    if opacity > constants::minimum_opacity
+      commands.push(types::RenderCommand::Border(rectangle, style.border_width_pixels, style.border_color.value(), style.corner_radius, clip, opacity))
+
+  text_value = node.content.text_content()
+  if text_value.is_some()
+    mut inner_width = rectangle.width - style.padding.horizontal()
+    if inner_width < constants::minimum_size_extent_pixels
+      inner_width = constants::minimum_size_extent_pixels
+    mut line_top = rectangle.y + style.padding.top
+    for line in node.text_layout.lines
+      horizontal_offset = style.text_alignment.calculate_offset(inner_width, line.width_pixels)
+      position = types::Position(rectangle.x + style.padding.left + horizontal_offset, line_top)
+      if opacity > constants::minimum_opacity
+        commands.push(types::RenderCommand::PositionedTextLabel(line.text, position, style.text_color, node.effective_font_size_pixels, clip, opacity))
+      line_top += line.height_pixels
+  else
+    line_content = node.content.as_line()
+    if line_content.is_some()
+      line_value = line_content.value()
+      start = types::Position(rectangle.x + line_value.start_offset.x, rectangle.y + line_value.start_offset.y)
+      end = types::Position(rectangle.x + line_value.end_offset.x, rectangle.y + line_value.end_offset.y)
+      if opacity > constants::minimum_opacity
+        commands.push(types::RenderCommand::Line(start, end, line_value.thickness_pixels, line_value.color, clip, opacity))
+    circle_color = node.content.as_circle_color()
+    if circle_color.is_some()
+      mut radius = rectangle.width
+      if rectangle.height < radius
+        radius = rectangle.height
+      radius = radius * constants::center_alignment_factor
+      center = types::Position(rectangle.x + rectangle.width * constants::center_alignment_factor, rectangle.y + rectangle.height * constants::center_alignment_factor)
+      if opacity > constants::minimum_opacity
+        commands.push(types::RenderCommand::Circle(center, radius, circle_color.value(), clip, opacity))
+    custom_content = node.content.as_custom()
+    if custom_content.is_some()
+      custom_value = custom_content.value()
+      if opacity > constants::minimum_opacity
+        commands.push(types::RenderCommand::Custom(custom_value.identifier, rectangle, custom_value.payload, clip, opacity))
+    image_content = node.content.as_image()
+    if image_content.is_some()
+      image_value = image_content.value()
+      if opacity > constants::minimum_opacity
+        commands.push(types::RenderCommand::Image(rectangle, image_value.asset_identifier, image_value.fit, image_value.source_region, clip, opacity))
+
+  if node.content.is_container()
+    ordered = ordered_children(nodes, node.children)
+    for child_index in ordered
+      emit_node_commands(nodes, child_index, opacity, mut commands)
+
+-- Creates and returns the owned command list for a root node.
 emit_render_commands = (nodes: vector<types::LayoutNode>, root_index: size_t) -> vector<types::RenderCommand>
   mut commands: vector<types::RenderCommand> = []
-  emit_node_commands(nodes, root_index, mut commands)
+  emit_node_commands(nodes, root_index, constants::maximum_opacity, mut commands)
   commands

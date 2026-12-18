@@ -1,0 +1,128 @@
+-- Text layout, wrapping padding convention, line limits, and subtree refinement tests.
+realm tesela_text_layout_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
+
+make_environment_scaled = (width: double, height: double, text_scale: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, text_scale)
+
+optional_int = (value: int) -> int?
+  mut result: int? = none
+  result = value
+  result
+
+test_wrapped_text_counts_padding_once = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  context.begin_frame(make_environment(200.0, 120.0))
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(120.0)
+  root_style.background_color = color::from_rgb8(10, 10, 10)
+  mut text_style = types::LayoutStyle()
+  text_style.width = types::fixed_size(60.0)
+  text_style.padding = types::PaddingEdges(0.0, 5.0, 0.0, 5.0)
+  text_style.font_size = 10.0
+  text_style.text_wrapping = types::TextWrapping::Wrap
+  context.open_column(root_style)
+  context.add_text("alpha beta gamma", text_style)
+  context.close_container()
+  output = context.finish_frame()
+  first_line = output.commands[1].as_text_label().value()
+  second_line = output.commands[2].as_text_label().value()
+  test::equal<size_t>(#output.commands, size_t::from(3), "padding is not subtracted twice from text width")
+  test::equal<string>(first_line.text, "alpha beta", "first wrapped line fits inner content width")
+  test::equal<string>(second_line.text, "gamma", "remaining word wraps to second line")
+  test::equal<double>(first_line.position.x, 5.0, "first wrapped line starts after left padding")
+  test::equal<double>(second_line.position.y, 12.5, "second line advances by line height")
+
+test_maximum_line_count_and_ellipsis_last_line = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  context.begin_frame(make_environment(200.0, 100.0))
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(100.0)
+  root_style.background_color = color::from_rgb8(20, 20, 20)
+  mut text_style = types::LayoutStyle()
+  text_style.width = types::fixed_size(60.0)
+  text_style.font_size = 10.0
+  text_style.text_wrapping = types::TextWrapping::Wrap
+  text_style.text_overflow = types::TextOverflow::Ellipsis
+  text_style.maximum_line_count = optional_int(1)
+  context.open_column(root_style)
+  context.add_text("alpha beta gamma", text_style)
+  context.close_container()
+  output = context.finish_frame()
+  test::equal<size_t>(#output.commands, size_t::from(2), "maximum line count emits one text line")
+  label = output.commands[1].as_text_label().value()
+  test::is_true(label.text.ends_with("..."), "ellipsis is applied to truncated last line")
+  test::is_true(#label.text <= 12, "ellipsis respects maximum line width")
+
+test_text_scale_applied_once_with_padding = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  environment = make_environment_scaled(200.0, 120.0, 2.0)
+  context.begin_frame(environment)
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(120.0)
+  root_style.background_color = color::from_rgb8(30, 30, 30)
+  mut text_style = types::LayoutStyle()
+  text_style.width = types::fixed_size(60.0)
+  text_style.padding = types::PaddingEdges(4.0, 3.0, 4.0, 3.0)
+  text_style.font_size = 10.0
+  context.open_column(root_style)
+  context.add_text("hello", text_style)
+  context.close_container()
+  output = context.finish_frame()
+  label = output.commands[1].as_text_label().value()
+  test::equal<double>(label.font_size, 20.0, "effective font size includes text scale once")
+  test::equal<double>(label.position.x, 3.0, "scaled text starts after left padding once")
+  test::equal<double>(label.position.y, 4.0, "scaled text starts after top padding once")
+
+test_refinement_is_independent_between_main_and_overlay_roots = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  context.begin_frame(make_environment(300.0, 200.0))
+  mut main_style = types::LayoutStyle()
+  main_style.width = types::fixed_size(100.0)
+  main_style.height = types::fixed_size(120.0)
+  main_style.background_color = color::from_rgb8(12, 12, 12)
+  mut main_text = types::LayoutStyle()
+  main_text.width = types::fixed_size(100.0)
+  main_text.font_size = 10.0
+  main_text.text_wrapping = types::TextWrapping::Wrap
+  context.open_column(main_style)
+  context.add_text("alpha beta gamma", main_text)
+  context.close_container()
+  mut overlay_style = types::LayoutStyle()
+  overlay_style.width = types::fixed_size(60.0)
+  overlay_style.height = types::fixed_size(100.0)
+  overlay_style.background_color = color::from_rgb8(60, 12, 12)
+  context.open_overlay(overlay_style)
+  mut overlay_text = types::LayoutStyle()
+  overlay_text.width = types::fixed_size(60.0)
+  overlay_text.font_size = 10.0
+  overlay_text.text_wrapping = types::TextWrapping::Wrap
+  context.add_text("alpha beta gamma", overlay_text)
+  context.close_overlay()
+  output = context.finish_frame()
+  mut labels: vector<string> = []
+  for command in output.commands
+    label = command.as_text_label()
+    if label.is_some()
+      labels.push(label.value().text)
+  test::equal<size_t>(#labels, size_t::from(3), "main root wraps once and overlay wraps independently")
+  test::equal<string>(labels[0], "alpha beta gamma", "main root text uses main subtree width")
+  test::equal<string>(labels[1], "alpha beta", "overlay first line uses overlay subtree width")
+  test::equal<string>(labels[2], "gamma", "overlay remaining word wraps separately")
+
+main = -> void
+  test_wrapped_text_counts_padding_once()
+  test_maximum_line_count_and_ellipsis_last_line()
+  test_text_scale_applied_once_with_padding()
+  test_refinement_is_independent_between_main_and_overlay_roots()

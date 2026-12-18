@@ -1,0 +1,214 @@
+-- Overlay placement, absolute inset anchoring, z-order, clipping, and focus trap tests.
+realm tesela_layout_overlay_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
+
+optional_double = (value: double) -> double?
+  mut result: double? = none
+  result = value
+  result
+
+empty_pointers = -> vector<types::PointerSnapshot>
+  mut result: vector<types::PointerSnapshot> = []
+  result
+
+empty_events = -> vector<types::InputEvent>
+  mut result: vector<types::InputEvent> = []
+  result
+
+make_overlay_style = -> types::LayoutStyle
+  mut style = types::LayoutStyle()
+  style.width = types::fixed_size(120.0)
+  style.height = types::fixed_size(80.0)
+  style.background_color = color::from_rgb8(200, 20, 20)
+  style
+
+make_overlay_options = (identifier: string) -> types::NodeOptions
+  mut options = types::NodeOptions()
+  options.node_id = types::NodeId(identifier)
+  options
+
+test_overlay_placement_center_end_and_stretch = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::grow_size(1.0)
+  root_style.height = types::grow_size(1.0)
+  root_style.background_color = color::from_rgb8(10, 10, 10)
+  centered_style = make_overlay_style()
+  centered = types::OverlayPlacement(types::AlignSelf::Center, types::AlignSelf::Center)
+  end_aligned = types::OverlayPlacement(types::AlignSelf::End, types::AlignSelf::End)
+  stretched = types::OverlayPlacement(types::AlignSelf::Stretch, types::AlignSelf::Stretch)
+  mut end_style = make_overlay_style()
+  end_style.width = types::fixed_size(80.0)
+  end_style.height = types::fixed_size(40.0)
+  mut stretch_style = make_overlay_style()
+  stretch_style.width = types::fit_content_size()
+  stretch_style.height = types::fit_content_size()
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_column(root_style)
+  context.close_container()
+  context.open_overlay(centered_style, make_overlay_options("centered_overlay"), centered)
+  context.close_overlay()
+  context.open_overlay(end_style, make_overlay_options("end_overlay"), end_aligned)
+  context.close_overlay()
+  context.open_overlay(stretch_style, make_overlay_options("stretched_overlay"), stretched)
+  context.close_overlay()
+  context.finish_frame()
+  centered_rectangle = context.arranged_rectangle(types::NodeId("centered_overlay")).value()
+  test::equal<double>(centered_rectangle.x, 90.0, "centered overlay horizontal offset")
+  test::equal<double>(centered_rectangle.y, 60.0, "centered overlay vertical offset")
+  test::equal<double>(centered_rectangle.width, 120.0, "centered overlay keeps fixed width")
+  end_rectangle = context.arranged_rectangle(types::NodeId("end_overlay")).value()
+  test::equal<double>(end_rectangle.x, 220.0, "end-aligned overlay right edge")
+  test::equal<double>(end_rectangle.y, 160.0, "end-aligned overlay bottom edge")
+  stretched_rectangle = context.arranged_rectangle(types::NodeId("stretched_overlay")).value()
+  test::equal<double>(stretched_rectangle.width, 300.0, "stretched overlay fills usable viewport width")
+  test::equal<double>(stretched_rectangle.height, 200.0, "stretched overlay fills usable viewport height")
+
+test_absolute_insets_and_overlay_z_order = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut main_style = types::LayoutStyle()
+  main_style.width = types::grow_size(1.0)
+  main_style.height = types::grow_size(1.0)
+  main_style.background_color = color::from_rgb8(10, 10, 10)
+  mut panel_style = types::LayoutStyle()
+  panel_style.position_type = types::PositionType::Absolute
+  panel_style.insets = types::InsetEdges(optional_double(10.0), optional_double(10.0), optional_double(20.0), optional_double(20.0))
+  panel_style.background_color = color::from_rgb8(70, 70, 20)
+  mut panel_options = types::NodeOptions()
+  panel_options.node_id = types::NodeId("absolute_panel")
+  mut lower_style = types::LayoutStyle()
+  lower_style.width = types::fixed_size(80.0)
+  lower_style.height = types::fixed_size(50.0)
+  lower_style.background_color = color::from_rgb8(20, 80, 20)
+  lower_style.z_index = 1
+  lower_options = make_overlay_options("lower_overlay")
+  mut higher_style = types::LayoutStyle()
+  higher_style.width = types::fixed_size(80.0)
+  higher_style.height = types::fixed_size(50.0)
+  higher_style.background_color = color::from_rgb8(20, 20, 180)
+  higher_style.z_index = 5
+  higher_options = make_overlay_options("higher_overlay")
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_column(main_style)
+  context.add_box(panel_style, panel_options)
+  context.close_container()
+  context.open_overlay(lower_style, lower_options)
+  context.close_overlay()
+  context.open_overlay(higher_style, higher_options)
+  context.close_overlay()
+  output = context.finish_frame()
+  absolute_rectangle = context.arranged_rectangle(types::NodeId("absolute_panel")).value()
+  test::equal<double>(absolute_rectangle.x, 20.0, "absolute left inset anchors panel")
+  test::equal<double>(absolute_rectangle.y, 10.0, "absolute top inset anchors panel")
+  test::equal<double>(absolute_rectangle.width, 270.0, "left and right insets stretch absolute panel")
+  test::equal<double>(absolute_rectangle.height, 170.0, "top and bottom insets stretch absolute panel")
+  last_background = output.commands[#output.commands - 1].as_background_rectangle().value()
+  test::equal<double>(last_background.rectangle.x, 0.0, "higher z overlay paints last")
+  test::equal<double>(last_background.color.blue8(), 180, "higher z overlay color is last command")
+  test::is_none(context.arranged_clip_rectangle(types::NodeId("higher_overlay")), "overlay root escapes parent clip")
+
+test_overlay_focus_trap_by_paint_order_and_stack_restore = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut main_style = types::LayoutStyle()
+  main_style.width = types::grow_size(1.0)
+  main_style.height = types::grow_size(1.0)
+  mut main_button_options = types::NodeOptions()
+  main_button_options.node_id = types::NodeId("main_button")
+  mut main_interaction = types::NodeInteraction()
+  main_interaction.accepts_pointer = true
+  main_interaction.accepts_focus = true
+  main_interaction.accepts_activation = true
+  main_button_options.interaction = main_interaction
+  mut main_text_style = types::LayoutStyle()
+  main_text_style.width = types::fixed_size(80.0)
+  main_text_style.height = types::fixed_size(20.0)
+
+  mut overlay_one_style = types::LayoutStyle()
+  overlay_one_style.width = types::fixed_size(120.0)
+  overlay_one_style.height = types::fixed_size(80.0)
+  overlay_one_style.z_index = 2
+  mut overlay_one_options = types::NodeOptions()
+  overlay_one_options.node_id = types::NodeId("overlay_one")
+  mut trap_one = types::NodeInteraction()
+  trap_one.accepts_pointer = true
+  trap_one.blocks_pointer_below = true
+  trap_one.traps_focus = true
+  overlay_one_options.interaction = trap_one
+  mut overlay_two_style = types::LayoutStyle()
+  overlay_two_style.width = types::fixed_size(120.0)
+  overlay_two_style.height = types::fixed_size(80.0)
+  overlay_two_style.z_index = 8
+  mut overlay_two_options = types::NodeOptions()
+  overlay_two_options.node_id = types::NodeId("overlay_two")
+  mut trap_two = types::NodeInteraction()
+  trap_two.accepts_pointer = true
+  trap_two.blocks_pointer_below = true
+  trap_two.traps_focus = true
+  overlay_two_options.interaction = trap_two
+  mut button_one_options = types::NodeOptions()
+  button_one_options.node_id = types::NodeId("button_one")
+  button_one_options.interaction = main_interaction
+  mut button_two_options = types::NodeOptions()
+  button_two_options.node_id = types::NodeId("button_two")
+  button_two_options.interaction = main_interaction
+
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_column(main_style)
+  context.add_box(main_text_style, main_button_options)
+  context.close_container()
+  context.finish_frame()
+  context.request_focus(types::NodeId("main_button"))
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_column(main_style)
+  context.add_box(main_text_style, main_button_options)
+  context.close_container()
+  context.finish_frame()
+  test::equal<string>(context.focused_node().value().value, "main_button", "main node can receive requested focus")
+
+  mut tab_events: vector<types::InputEvent> = []
+  tab_events.push(types::InputEvent::KeyPressed(types::KeyEventData(types::KeyCode::Tab)))
+  context.begin_frame(make_environment(300.0, 200.0), types::FrameInput(empty_pointers(), tab_events))
+  context.open_column(main_style)
+  context.add_box(main_text_style, main_button_options)
+  context.close_container()
+  context.open_overlay(overlay_one_style, overlay_one_options)
+  context.add_box(main_text_style, button_one_options)
+  context.close_overlay()
+  context.finish_frame()
+  test::equal<string>(context.focused_node().value().value, "button_one", "first overlay trap focuses overlay one button")
+
+  context.begin_frame(make_environment(300.0, 200.0), types::FrameInput(empty_pointers(), tab_events))
+  context.open_column(main_style)
+  context.add_box(main_text_style, main_button_options)
+  context.close_container()
+  context.open_overlay(overlay_one_style, overlay_one_options)
+  context.add_box(main_text_style, button_one_options)
+  context.close_overlay()
+  context.open_overlay(overlay_two_style, overlay_two_options)
+  context.add_box(main_text_style, button_two_options)
+  context.close_overlay()
+  context.finish_frame()
+  test::equal<string>(context.focused_node().value().value, "button_two", "focus trap uses topmost overlay by paint order")
+
+  context.begin_frame(make_environment(300.0, 200.0))
+  context.open_column(main_style)
+  context.add_box(main_text_style, main_button_options)
+  context.close_container()
+  context.open_overlay(overlay_one_style, overlay_one_options)
+  context.add_box(main_text_style, button_one_options)
+  context.close_overlay()
+  context.finish_frame()
+  test::equal<string>(context.focused_node().value().value, "button_one", "closing top overlay restores previous overlay focus")
+
+main = -> void
+  test_overlay_placement_center_end_and_stretch()
+  test_absolute_insets_and_overlay_z_order()
+  test_overlay_focus_trap_by_paint_order_and_stack_restore()

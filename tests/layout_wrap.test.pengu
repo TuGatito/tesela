@@ -1,0 +1,104 @@
+-- Wrapped flex line cross-axis measurement and alignment tests.
+realm tesela_layout_wrap_tests
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/types" as types
+invoke "../src/lib" as tesela
+invoke "./fake_text_measurer" as fake
+
+make_environment = (width: double, height: double) -> types::LayoutEnvironment
+  types::LayoutEnvironment(types::Dimensions(width, height), types::PaddingEdges(), types::PaddingEdges(), 1.0, 1.0)
+
+test_wrap_cross_size_and_stretch_distribution = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  context.begin_frame(make_environment(200.0, 200.0))
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(100.0)
+  row_style.height = types::fixed_size(100.0)
+  row_style.flex_wrap = types::FlexWrap::Wrap
+  row_style.cross_axis_alignment = types::CrossAxisAlignment::Stretch
+  row_style.justify_content = types::JustifyContent::Start
+  row_style.background_color = color::from_rgb8(1, 1, 1)
+  context.open_row(row_style)
+  mut child_style = types::LayoutStyle()
+  child_style.width = types::fixed_size(60.0)
+  child_style.height = types::fit_content_size()
+  child_style.background_color = color::from_rgb8(30, 30, 30)
+  first_id = types::NodeId("first_wrap_child")
+  second_id = types::NodeId("second_wrap_child")
+  mut first_options = types::NodeOptions()
+  first_options.node_id = first_id
+  mut second_options = types::NodeOptions()
+  second_options.node_id = second_id
+  context.add_box(child_style, first_options)
+  context.add_box(child_style, second_options)
+  context.close_container()
+  context.finish_frame()
+  first = context.arranged_rectangle(first_id).value()
+  second = context.arranged_rectangle(second_id).value()
+  test::equal<double>(first.height, 0.0, "fit content child stretches only to its line cross extent")
+  test::equal<double>(second.y, 0.0, "second wrapped line starts after first zero-height line")
+
+test_wrap_align_content_stretch_grows_lines = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  context.begin_frame(make_environment(200.0, 200.0))
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(100.0)
+  row_style.height = types::fixed_size(100.0)
+  row_style.flex_wrap = types::FlexWrap::Wrap
+  row_style.row_gap_pixels = optional_double(10.0)
+  row_style.align_content = types::AlignContent::Stretch
+  row_style.cross_axis_alignment = types::CrossAxisAlignment::Stretch
+  context.open_row(row_style)
+  mut child_style = types::LayoutStyle()
+  child_style.width = types::fixed_size(60.0)
+  child_style.height = types::fit_content_size()
+  first_id = types::NodeId("stretch_first")
+  second_id = types::NodeId("stretch_second")
+  mut first_options = types::NodeOptions()
+  first_options.node_id = first_id
+  mut second_options = types::NodeOptions()
+  second_options.node_id = second_id
+  context.add_box(child_style, first_options)
+  context.add_box(child_style, second_options)
+  context.close_container()
+  context.finish_frame()
+  first = context.arranged_rectangle(first_id).value()
+  second = context.arranged_rectangle(second_id).value()
+  test::equal<double>(first.height, 45.0, "stretch adds equal remaining cross space to each line")
+  test::equal<double>(second.y - first.y, 55.0, "stretched line height and row gap offset second line")
+
+test_wrap_align_self_end_within_line = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  context.begin_frame(make_environment(200.0, 100.0))
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(200.0)
+  row_style.height = types::fixed_size(80.0)
+  context.open_row(row_style)
+  mut tall_style = types::LayoutStyle()
+  tall_style.width = types::fixed_size(60.0)
+  tall_style.height = types::fixed_size(60.0)
+  context.add_box(tall_style)
+  mut child_style = types::LayoutStyle()
+  child_style.width = types::fixed_size(60.0)
+  child_style.height = types::fixed_size(20.0)
+  child_style.align_self = types::AlignSelf::End
+  identifier = types::NodeId("end_child")
+  mut options = types::NodeOptions()
+  options.node_id = identifier
+  context.add_box(child_style, options)
+  context.close_container()
+  context.finish_frame()
+  rectangle = context.arranged_rectangle(identifier).value()
+  test::equal<double>(rectangle.y, 40.0, "end alignment positions child at line cross end")
+
+optional_double = (value: double) -> double?
+  mut result: double? = none
+  result = value
+  result
+
+main = -> void
+  test_wrap_cross_size_and_stretch_distribution()
+  test_wrap_align_content_stretch_grows_lines()
+  test_wrap_align_self_end_within_line()

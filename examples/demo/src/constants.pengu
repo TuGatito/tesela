@@ -27,13 +27,18 @@ target_frames_per_second = 60
 -- Weight used by every growing layout request in the demo.
 fill_grow_weight = 1.0
 
+-- Percentage of the content row inner width assigned to the sidebar.
+sidebar_width_percent = 30.0
+
 -- Layout spacing and padding values in logical pixels.
 root_padding_pixels = 16.0
 root_gap_pixels = 12.0
-header_gap_pixels = 12.0
+button_row_gap_pixels = 12.0
+content_gap_pixels = 12.0
 button_horizontal_padding_pixels = 18.0
 button_vertical_padding_pixels = 10.0
 button_corner_radius_pixels = 8.0
+sidebar_corner_radius_pixels = 10.0
 panel_corner_radius_pixels = 12.0
 footer_padding_pixels = 4.0
 
@@ -55,6 +60,9 @@ window_background_blue = 30
 root_background_red = 24
 root_background_green = 28
 root_background_blue = 40
+sidebar_background_red = 52
+sidebar_background_green = 62
+sidebar_background_blue = 90
 panel_background_red = 38
 panel_background_green = 46
 panel_background_blue = 66
@@ -82,3 +90,6 @@ primary_text_blue = 248
 secondary_text_red = 176
 secondary_text_green = 186
 secondary_text_blue = 208
+
+-- Fraction of measured text line height used as the baseline offset.
+text_baseline_fraction = 0.8
