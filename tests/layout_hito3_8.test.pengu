@@ -1,0 +1,68 @@
+-- Unit tests for fourth-audit polish: render command culling outside clip_rect,
+-- Fit overlay clamping to usable viewport, and LayoutEnvironment (text_scale + safe_area).
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_clipped_command_culling = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  list_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)).with_overflow(types::Overflow::Visible, types::Overflow::Hidden)
+  vis_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fixed_size(100.0)).with_bg(color::Color(0.2, 0.8, 0.2, 1.0))
+  offscreen_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fixed_size(50.0)).with_bg(color::Color(0.8, 0.2, 0.2, 1.0))
+
+  ctx.open_column(list_style, "list")
+  ctx.add_box(vis_style, "visible_item")
+  ctx.add_box(offscreen_style, "culled_item")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  cmds = ctx.render_commands()
+  -- Only visible_item's rectangle is emitted; culled_item is outside clip_rect.
+  test::equal(#cmds, size_t::from(1), "culled offscreen child omitted from render commands")
+
+test_overlay_fit_clamping_and_environment = -> void
+  mut ctx = tesela::InterfaceContext()
+  env = types::LayoutEnvironment(types::Dimensions(200.0, 200.0), 1.5, types::Padding(10.0, 10.0, 20.0, 10.0))
+  ctx.begin_frame_env(env)
+
+  -- Usable viewport is (10, 20, 180, 170).
+  root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0))
+  ctx.open_column(root_style, "root")
+  ctx.add_text("Scaled", types::LayoutStyle(), types::TextStyle("", 16.0), "lbl")
+  ctx.close_container()
+
+  -- Fit overlay with very long unwrapped text clamps its width to usable_w (180).
+  tip_style = types::LayoutStyle().with_bg(color::Color(0.1, 0.1, 0.1, 1.0))
+  ctx.open_overlay(tip_style, "tooltip")
+  ctx.add_text("This is a very long tooltip string that exceeds 180px", types::LayoutStyle(), types::TextStyle("", 16.0, false))
+  ctx.close_overlay()
+
+  ctx.finish_frame()
+
+  root_r = ctx.node_rect("root").value()
+  assert_near(root_r.x, 10.0, "safe_area.x")
+  assert_near(root_r.y, 20.0, "safe_area.y")
+  assert_near(root_r.width, 180.0, "safe_area.w")
+  assert_near(root_r.height, 170.0, "safe_area.h")
+
+  tip_r = ctx.node_rect("tooltip").value()
+  assert_near(tip_r.width, 180.0, "overlay Fit width clamped to usable_w")
+
+  cmds = ctx.render_commands()
+  txt_cmd = cmds[0].as_text().value()
+  assert_near(txt_cmd.font_size, 24.0, "text_scale 1.5 * 16.0 = 24.0")
+
+main = -> void
+  test_clipped_command_culling()
+  test_overlay_fit_clamping_and_environment()

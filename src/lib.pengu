@@ -25,7 +25,7 @@ rune InterfaceContext
   private id_index: map<string, size_t>
   private scroll_offsets: map<string, types::Dimensions>
   private text_measurer: types::TextMeasurer
-  private viewport: types::Dimensions
+  private environment: types::LayoutEnvironment
   private frame_active: bool
 
   constructor(text_measurer: types::TextMeasurer = types::TextMeasurer())
@@ -34,18 +34,22 @@ rune InterfaceContext
     @id_index = map<string, size_t>{}
     @scroll_offsets = map<string, types::Dimensions>{}
     @text_measurer = text_measurer
-    @viewport = types::Dimensions()
+    @environment = types::LayoutEnvironment()
     @frame_active = false
 
 enchanting InterfaceContext
   -- Starts a new layout frame for the given logical viewport dimensions.
   mut begin_frame = (viewport: types::Dimensions) -> void
+    @begin_frame_env(types::LayoutEnvironment(viewport))
+
+  -- Starts a new layout frame with full responsive environment settings.
+  mut begin_frame_env = (env: types::LayoutEnvironment) -> void
     if @frame_active
       assert::fail("begin_frame() called while a frame is already active")
     @nodes.clear()
     @open_stack.clear()
     @id_index.clear()
-    @viewport = viewport
+    @environment = env
     @frame_active = true
 
   -- Opens a horizontal container whose children are arranged left to right.
@@ -91,7 +95,7 @@ enchanting InterfaceContext
     if #@open_stack > 0
       assert::fail("finish_frame() called with unclosed containers")
     @frame_active = false
-    layout::compute_layout( mut @nodes, @viewport, @text_measurer, mut @scroll_offsets)
+    layout::compute_layout( mut @nodes, @environment, @text_measurer, mut @scroll_offsets)
 
   -- Adds a scroll delta (in logical pixels) to the retained offset of `id`.
   -- Offsets are clamped to valid scroll bounds on the next finish_frame().
@@ -213,7 +217,7 @@ enchanting InterfaceContext
   render_commands = -> vector<commands::RenderCommand>
     if @frame_active
       assert::fail("render_commands() called before finish_frame()")
-    commands::build_render_commands(@nodes)
+    commands::build_render_commands(@nodes, @environment.text_scale)
 
   -- Returns the number of nodes declared in the current or last finished frame.
   node_count = -> size_t

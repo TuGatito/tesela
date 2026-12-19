@@ -83,6 +83,17 @@ uniform_padding = (pixels: double) -> Padding
 symmetric_padding = (horizontal: double, vertical: double) -> Padding
   Padding(horizontal, horizontal, vertical, vertical)
 
+-- Responsive environment parameters for a layout frame.
+rune LayoutEnvironment
+  viewport: Dimensions
+  text_scale: double
+  safe_area: Padding
+
+  constructor(viewport: Dimensions = Dimensions(), text_scale: double = 1.0, safe_area: Padding = Padding())
+    @viewport = viewport
+    @text_scale = text_scale
+    @safe_area = safe_area
+
 -- Optional inset offsets for absolute or sticky positioning.
 rune InsetEdges
   left: double?

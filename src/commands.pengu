@@ -167,7 +167,7 @@ enchanting RenderCommand
 -- Builds an ordered list of render commands from a laid-out node arena.
 -- Root trees (main and overlays) and sibling nodes are emitted in stable
 -- ascending z_index order.
-build_render_commands = (nodes: vector<types::LayoutNode>) -> vector<RenderCommand>
+build_render_commands = (nodes: vector<types::LayoutNode>, text_scale: double = 1.0) -> vector<RenderCommand>
   mut out: vector<RenderCommand> = []
   if #nodes == 0
     return out
@@ -180,9 +180,10 @@ build_render_commands = (nodes: vector<types::LayoutNode>) -> vector<RenderComma
     i += 1
 
   sort_indices_by_z(nodes, mut roots)
+  eff_scale = text_scale.max(0.1)
   mut r: size_t = 0
   while r < #roots
-    emit_subtree(nodes, roots[r], 1.0, mut out)
+    emit_subtree(nodes, roots[r], 1.0, eff_scale, mut out)
     r += 1
   out
 
@@ -209,7 +210,7 @@ private sort_indices_by_z = (nodes: vector<types::LayoutNode>, mut indices: vect
     indices[j] = key
     i += 1
 
-private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, parent_opacity: double, mut out: vector<RenderCommand>) -> void
+private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, parent_opacity: double, text_scale: double, mut out: vector<RenderCommand>) -> void
   node = nodes[node_idx]
   effective_opacity = (parent_opacity * node.style.opacity).clamp(0.0, 1.0)
   if effective_opacity <= 0.0
@@ -222,11 +223,13 @@ private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, pare
     scrim = node.overlay_placement.scrim_color.value()
     out.push(RenderCommand(CommandKind::Rectangle, clip, scrim, 0.0, 0.0, clip, effective_opacity))
 
-  if node.style.background_color.is_some() and rect.width > 0.0 and rect.height > 0.0
+  node_visible = node.is_visible()
+
+  if node_visible and node.style.background_color.is_some() and rect.width > 0.0 and rect.height > 0.0
     bg = node.style.background_color.value()
     out.push(RenderCommand(CommandKind::Rectangle, rect, bg, node.style.corner_radius.max(0.0), 0.0, clip, effective_opacity))
 
-  if node.is_text
+  if node_visible and node.is_text
     mut line_y = rect.y
     mut l: size_t = 0
     while l < #node.text_layout.lines
@@ -238,27 +241,29 @@ private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, pare
       else if node.text_style.alignment.is_right()
         line_x = rect.x + free_w
 
-      out.push(RenderCommand(CommandKind::Text, rect, node.text_style.color, 0.0, 0.0, clip, effective_opacity, line.text, node.text_style.font_id, node.text_style.font_size, types::Point(line_x, line_y)))
+      out.push(RenderCommand(CommandKind::Text, rect, node.text_style.color, 0.0, 0.0, clip, effective_opacity, line.text, node.text_style.font_id, node.text_style.font_size * text_scale, types::Point(line_x, line_y)))
       line_y += line.height
       l += 1
 
-  mut sorted_children: vector<size_t> = []
-  mut c: size_t = 0
-  while c < #node.children
-    sorted_children.push(node.children[c])
-    c += 1
-  sort_indices_by_z(nodes, mut sorted_children)
+  if clip.width > 0.0 and clip.height > 0.0
+    mut sorted_children: vector<size_t> = []
+    mut c: size_t = 0
+    while c < #node.children
+      sorted_children.push(node.children[c])
+      c += 1
+    sort_indices_by_z(nodes, mut sorted_children)
 
-  c = 0
-  while c < #sorted_children
-    emit_subtree(nodes, sorted_children[c], effective_opacity, mut out)
-    c += 1
+    c = 0
+    while c < #sorted_children
+      emit_subtree(nodes, sorted_children[c], effective_opacity, text_scale, mut out)
+      c += 1
 
-  emit_scrollbars(node, clip, effective_opacity, mut out)
+  if node_visible
+    emit_scrollbars(node, clip, effective_opacity, mut out)
 
-  if node.style.border_color.is_some() and node.style.border_width > 0.0 and rect.width > 0.0 and rect.height > 0.0
-    bc = node.style.border_color.value()
-    out.push(RenderCommand(CommandKind::Border, rect, bc, node.style.corner_radius.max(0.0), node.style.border_width, clip, effective_opacity))
+    if node.style.border_color.is_some() and node.style.border_width > 0.0 and rect.width > 0.0 and rect.height > 0.0
+      bc = node.style.border_color.value()
+      out.push(RenderCommand(CommandKind::Border, rect, bc, node.style.corner_radius.max(0.0), node.style.border_width, clip, effective_opacity))
 
 private emit_scrollbars = (node: types::LayoutNode, clip: types::Rect, effective_opacity: double, mut out: vector<RenderCommand>) -> void
   if node.style.scrollbar_thumb_color.is_none()

@@ -15,49 +15,56 @@ const EPSILON: double = 0.0001
 const MAX_REFINE_ITERATIONS: size_t = 3
 
 -- Computes the full layout for an arena of nodes (main root and any overlays)
--- within the given viewport. Nodes must be stored in pre-order.
-compute_layout = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, measurer: types::TextMeasurer, mut scroll_offsets: map<string, types::Dimensions>) -> void
+-- within the given LayoutEnvironment. Nodes must be stored in pre-order.
+compute_layout = ( mut nodes: vector<types::LayoutNode>, env: types::LayoutEnvironment, measurer: types::TextMeasurer, mut scroll_offsets: map<string, types::Dimensions>) -> void
   if #nodes == 0
     return
 
-  measure_text_initial( mut nodes, measurer)
+  usable_w = (env.viewport.width - env.safe_area.horizontal_sum()).max(0.0)
+  usable_h = (env.viewport.height - env.safe_area.vertical_sum()).max(0.0)
+  usable_rect = types::Rect(env.safe_area.left, env.safe_area.top, usable_w, usable_h)
+  text_scale = env.text_scale.max(0.1)
+
+  measure_text_initial( mut nodes, measurer, text_scale)
   measure_intrinsic_pass( mut nodes)
-  resolve_sizes_pass( mut nodes, viewport)
+  resolve_sizes_pass( mut nodes, types::Dimensions(usable_w, usable_h))
 
   -- Refine wrapped text nodes against resolved widths and re-propagate Fit
   -- container sizes when text heights change.
   mut iter: size_t = 0
   while iter < MAX_REFINE_ITERATIONS
-    changed = refine_wrapped_text( mut nodes, measurer)
+    changed = refine_wrapped_text( mut nodes, measurer, text_scale)
     if not changed
       break
     measure_intrinsic_pass( mut nodes)
-    resolve_sizes_pass( mut nodes, viewport)
+    resolve_sizes_pass( mut nodes, types::Dimensions(usable_w, usable_h))
     iter += 1
 
-  position_pass( mut nodes, viewport, mut scroll_offsets)
+  position_pass( mut nodes, usable_rect, mut scroll_offsets)
 
 -- Measures all text nodes unconstrained to determine their preferred and
 -- minimum widths before bottom-up container sizing.
-private measure_text_initial = ( mut nodes: vector<types::LayoutNode>, measurer: types::TextMeasurer) -> void
+private measure_text_initial = ( mut nodes: vector<types::LayoutNode>, measurer: types::TextMeasurer, text_scale: double) -> void
   mut i: size_t = 0
   while i < #nodes
     mut node = nodes[i]
     if node.is_text
-      req = types::TextMeasureRequest(node.text, node.text_style.font_id, node.text_style.font_size, types::UNBOUNDED, false, node.text_style.max_lines, node.text_style.ellipsis)
+      eff_size = node.text_style.font_size * text_scale
+      req = types::TextMeasureRequest(node.text, node.text_style.font_id, eff_size, types::UNBOUNDED, false, node.text_style.max_lines, node.text_style.ellipsis)
       node.text_layout = measurer.measure(req)
       nodes[i] = node
     i += 1
 
 -- Re-measures wrapped or ellipsized text nodes using their resolved width.
 -- Returns true if any text node changed its height.
-private refine_wrapped_text = ( mut nodes: vector<types::LayoutNode>, measurer: types::TextMeasurer) -> bool
+private refine_wrapped_text = ( mut nodes: vector<types::LayoutNode>, measurer: types::TextMeasurer, text_scale: double) -> bool
   mut any_changed: bool = false
   mut i: size_t = 0
   while i < #nodes
     mut node = nodes[i]
     if node.is_text and(node.text_style.wrap or node.text_style.ellipsis)
-      req = types::TextMeasureRequest(node.text, node.text_style.font_id, node.text_style.font_size, node.resolved_width.max(0.0), node.text_style.wrap, node.text_style.max_lines, node.text_style.ellipsis)
+      eff_size = node.text_style.font_size * text_scale
+      req = types::TextMeasureRequest(node.text, node.text_style.font_id, eff_size, node.resolved_width.max(0.0), node.text_style.wrap, node.text_style.max_lines, node.text_style.ellipsis)
       measured = measurer.measure(req)
       prev_h = node.text_layout.total_height
       node.text_layout = measured
@@ -208,6 +215,11 @@ resolve_sizes_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Di
     if not parent_node.has_parent
       mut rw = resolve_root_axis(parent_node.style.width, parent_node.fit_width, viewport.width)
       mut rh = resolve_root_axis(parent_node.style.height, parent_node.fit_height, viewport.height)
+      if parent_node.is_overlay
+        if parent_node.style.width.mode.is_fit()
+          rw = rw.min(viewport.width)
+        if parent_node.style.height.mode.is_fit()
+          rh = rh.min(viewport.height)
       dim = apply_resolved_aspect(parent_node.style, rw, rh)
       parent_node.resolved_width = dim.width
       parent_node.resolved_height = dim.height
@@ -658,11 +670,11 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
 -- clip rectangles, applies retained scroll offsets, and resolves Sticky/Absolute.
 -- Non-overlay trees are positioned first so anchored overlays can reference
 -- any main-tree node regardless of declaration order.
-position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>) -> void
-  position_pass_filtered( mut nodes, viewport, mut scroll_offsets, false)
-  position_pass_filtered( mut nodes, viewport, mut scroll_offsets, true)
+position_pass = ( mut nodes: vector<types::LayoutNode>, usable_rect: types::Rect, mut scroll_offsets: map<string, types::Dimensions>) -> void
+  position_pass_filtered( mut nodes, usable_rect, mut scroll_offsets, false)
+  position_pass_filtered( mut nodes, usable_rect, mut scroll_offsets, true)
 
-private position_pass_filtered = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>, overlays_only: bool) -> void
+private position_pass_filtered = ( mut nodes: vector<types::LayoutNode>, usable_rect: types::Rect, mut scroll_offsets: map<string, types::Dimensions>, overlays_only: bool) -> void
   mut i: size_t = 0
   while i < #nodes
     mut parent_node = nodes[i]
@@ -672,15 +684,15 @@ private position_pass_filtered = ( mut nodes: vector<types::LayoutNode>, viewpor
 
     if not parent_node.has_parent
       if parent_node.is_overlay
-        origin = resolve_overlay_origin(nodes, parent_node, viewport)
+        origin = resolve_overlay_origin(nodes, parent_node, usable_rect)
         parent_node.x = origin.x
         parent_node.y = origin.y
       else
-        parent_node.x = 0.0
-        parent_node.y = 0.0
+        parent_node.x = usable_rect.x
+        parent_node.y = usable_rect.y
       parent_node.x += parent_node.style.visual_offset.x
       parent_node.y += parent_node.style.visual_offset.y
-      parent_node.clip_rect = types::Rect(0.0, 0.0, viewport.width, viewport.height)
+      parent_node.clip_rect = usable_rect
       nodes[i] = parent_node
 
     child_count: size_t = #parent_node.children
@@ -794,10 +806,14 @@ private is_node_in_overlay_tree = (nodes: vector<types::LayoutNode>, idx: size_t
     guard += 1
   false
 
-private resolve_overlay_origin = (nodes: vector<types::LayoutNode>, overlay: types::LayoutNode, viewport: types::Dimensions) -> types::Point
+private resolve_overlay_origin = (nodes: vector<types::LayoutNode>, overlay: types::LayoutNode, usable_rect: types::Rect) -> types::Point
   pl = overlay.overlay_placement
   ow = overlay.resolved_width
   oh = overlay.resolved_height
+  vx = usable_rect.x
+  vy = usable_rect.y
+  vw = usable_rect.width
+  vh = usable_rect.height
 
   if not pl.anchor_id.is_empty()
     mut a_idx: size_t = 0
@@ -816,44 +832,44 @@ private resolve_overlay_origin = (nodes: vector<types::LayoutNode>, overlay: typ
 
       if pl.side.is_bottom()
         y = anchor.y + anchor.resolved_height + pl.offset_y
-        if y + oh > viewport.height and anchor.y - oh - pl.offset_y >= 0.0
+        if y + oh > vy + vh and anchor.y - oh - pl.offset_y >= vy
           y = anchor.y - oh - pl.offset_y
       else if pl.side.is_top()
         y = anchor.y - oh - pl.offset_y
-        if y < 0.0 and anchor.y + anchor.resolved_height + oh + pl.offset_y <= viewport.height
+        if y < vy and anchor.y + anchor.resolved_height + oh + pl.offset_y <= vy + vh
           y = anchor.y + anchor.resolved_height + pl.offset_y
       else if pl.side.is_right()
         x = anchor.x + anchor.resolved_width + pl.offset_x
-        if x + ow > viewport.width and anchor.x - ow - pl.offset_x >= 0.0
+        if x + ow > vx + vw and anchor.x - ow - pl.offset_x >= vx
           x = anchor.x - ow - pl.offset_x
       else if pl.side.is_left()
         x = anchor.x - ow - pl.offset_x
-        if x < 0.0 and anchor.x + anchor.resolved_width + ow + pl.offset_x <= viewport.width
+        if x < vx and anchor.x + anchor.resolved_width + ow + pl.offset_x <= vx + vw
           x = anchor.x + anchor.resolved_width + pl.offset_x
 
-      max_x = (viewport.width - ow).max(0.0)
-      max_y = (viewport.height - oh).max(0.0)
-      return types::Point(x.clamp(0.0, max_x), y.clamp(0.0, max_y))
+      max_x = vx + (vw - ow).max(0.0)
+      max_y = vy + (vh - oh).max(0.0)
+      return types::Point(x.clamp(vx, max_x), y.clamp(vy, max_y))
 
-  mut x = pl.offset_x
+  mut x = vx + pl.offset_x
   if overlay.style.insets.left.is_some()
-    x = overlay.style.insets.left.value()
+    x = vx + overlay.style.insets.left.value()
   else if overlay.style.insets.right.is_some()
-    x = viewport.width - ow - overlay.style.insets.right.value()
+    x = vx + vw - ow - overlay.style.insets.right.value()
   else if pl.horizontal.is_center()
-    x = (viewport.width - ow).max(0.0) * 0.5 + pl.offset_x
+    x = vx + (vw - ow).max(0.0) * 0.5 + pl.offset_x
   else if pl.horizontal.is_end()
-    x = (viewport.width - ow).max(0.0) - pl.offset_x
+    x = vx + (vw - ow).max(0.0) - pl.offset_x
 
-  mut y = pl.offset_y
+  mut y = vy + pl.offset_y
   if overlay.style.insets.top.is_some()
-    y = overlay.style.insets.top.value()
+    y = vy + overlay.style.insets.top.value()
   else if overlay.style.insets.bottom.is_some()
-    y = viewport.height - oh - overlay.style.insets.bottom.value()
+    y = vy + vh - oh - overlay.style.insets.bottom.value()
   else if pl.vertical.is_center()
-    y = (viewport.height - oh).max(0.0) * 0.5 + pl.offset_y
+    y = vy + (vh - oh).max(0.0) * 0.5 + pl.offset_y
   else if pl.vertical.is_end()
-    y = (viewport.height - oh).max(0.0) - pl.offset_y
+    y = vy + (vh - oh).max(0.0) - pl.offset_y
 
   types::Point(x, y)
 
