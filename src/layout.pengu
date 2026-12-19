@@ -269,6 +269,16 @@ private propagate_fit_up = ( mut nodes: vector<types::LayoutNode>, start_idx: si
         node.fit_height = new_h
         node.resolved_height = new_h
         nodes[cur_idx] = node
+        new_inner_h = (new_h - pad_h).max(0.0)
+        c = 0
+        while c < #node.children
+          c_idx = node.children[c]
+          mut sib = nodes[c_idx]
+          if not sib.style.position_type.is_absolute()
+            eff_align = sib.style.align_self.to_cross_alignment(node.style.cross_alignment)
+            sib.resolved_height = resolve_child_cross(sib.style.height, sib.fit_height, new_inner_h, eff_align)
+            nodes[c_idx] = sib
+          c += 1
     else if not node.direction.is_row() and not node.direction.is_grid() and not node.style.wrap.is_wrap()
       mut sum_h: double = 0.0
       mut flow_c: size_t = 0
@@ -761,6 +771,7 @@ private position_pass_filtered = ( mut nodes: vector<types::LayoutNode>, usable_
         child.x -= scroll_x
         child.y -= scroll_y
         if child.style.position_type.is_sticky()
+          child.x = clamp_sticky_x(nodes, i, child.x, child.resolved_width, child.style.sticky_inset)
           child.y = clamp_sticky_y(nodes, i, child.y, child.resolved_height, child.style.sticky_inset)
       child.x += child.style.visual_offset.x
       child.y += child.style.visual_offset.y
@@ -879,6 +890,27 @@ private resolve_absolute_coord = (origin: double, parent_inner: double, child_si
   if end_inset.is_some()
     return origin + parent_inner - child_size - end_inset.value()
   origin
+
+-- Clamps a Sticky child's X coordinate inside its nearest horizontal scroller.
+private clamp_sticky_x = (nodes: vector<types::LayoutNode>, parent_idx: size_t, child_x: double, child_w: double, sticky_inset: double) -> double
+  parent_node = nodes[parent_idx]
+  pb = parent_node.style.effective_border_inset()
+  parent_right_limit = if parent_node.style.overflow_x.scrolls() then(parent_node.x + parent_node.style.padding.left + pb + parent_node.scroll_metrics.content_width - parent_node.scroll_metrics.offset_x - child_w) else(parent_node.x + parent_node.resolved_width - parent_node.style.padding.right - pb - child_w)
+
+  mut cur = parent_idx
+  mut guard: size_t = 0
+  while guard < #nodes
+    ancestor = nodes[cur]
+    if ancestor.style.overflow_x.scrolls()
+      b = ancestor.style.effective_border_inset()
+      scrollport_left = ancestor.x + ancestor.style.padding.left + b + sticky_inset
+      pinned = child_x.max(scrollport_left)
+      return pinned.min(parent_right_limit.max(scrollport_left))
+    if not ancestor.has_parent
+      break
+    cur = ancestor.parent_index
+    guard += 1
+  child_x
 
 -- Clamps a Sticky child's Y coordinate inside its nearest scrollable ancestor
 -- without pulling elements up from below the fold or escaping its parent.

@@ -565,14 +565,38 @@ enchanting TextMeasurer
             max_line_w = max_line_w.max(tw)
             cur = ""
             break
-          lines.push(TextLine(cur, cur_w, line_height, baseline))
-          max_line_w = max_line_w.max(cur_w)
+          mut line_txt = cur
+          mut line_w = cur_w
+          if request.ellipsis and line_w > request.max_width + 0.0001
+            mut fit_c = (request.max_width / char_width).floor().to_int().value()
+            if fit_c < 0
+              fit_c = 0
+            line_txt = "..."
+            if fit_c > 3
+              keep = size_t::from(fit_c - 3)
+              if keep <= #cur
+                line_txt = "#{cur.substring(0, keep)}..."
+            line_w = ((#line_txt) as double) * char_width
+          lines.push(TextLine(line_txt, line_w, line_height, baseline))
+          max_line_w = max_line_w.max(line_w)
           cur = word
           cur_w = ww
         w_idx += 1
       if not cur.is_empty() or #lines == 0
-        lines.push(TextLine(cur, cur_w, line_height, baseline))
-        max_line_w = max_line_w.max(cur_w)
+        mut final_txt = cur
+        mut final_w = cur_w
+        if request.ellipsis and final_w > request.max_width + 0.0001
+          mut fit_c = (request.max_width / char_width).floor().to_int().value()
+          if fit_c < 0
+            fit_c = 0
+          final_txt = "..."
+          if fit_c > 3
+            keep = size_t::from(fit_c - 3)
+            if keep <= #cur
+              final_txt = "#{cur.substring(0, keep)}..."
+          final_w = ((#final_txt) as double) * char_width
+        lines.push(TextLine(final_txt, final_w, line_height, baseline))
+        max_line_w = max_line_w.max(final_w)
       total_h = ((#lines) as double) * line_height
       return TextLayout(lines, max_line_w, total_h, min_word_w, baseline)
 

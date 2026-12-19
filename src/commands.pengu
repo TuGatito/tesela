@@ -276,24 +276,29 @@ private emit_scrollbars = (node: types::LayoutNode, clip: types::Rect, effective
   inner_y = node.y + node.style.padding.top + border_inset
   sm = node.scroll_metrics
 
-  if node.style.overflow_y.scrolls() and sm.max_scroll_y > 0.0 and sm.viewport_height > 0.0 and sm.content_height > 0.0
+  has_v = node.style.overflow_y.scrolls() and sm.max_scroll_y > 0.0 and sm.viewport_height > 0.0 and sm.content_height > 0.0
+  has_h = node.style.overflow_x.scrolls() and sm.max_scroll_x > 0.0 and sm.viewport_width > 0.0 and sm.content_width > 0.0
+  v_track_h = if has_h then(sm.viewport_height - sb_w).max(0.0) else sm.viewport_height
+  h_track_w = if has_v then(sm.viewport_width - sb_w).max(0.0) else sm.viewport_width
+
+  if has_v and v_track_h > 0.0
     track_x = inner_x + (sm.viewport_width - sb_w).max(0.0)
-    track_rect = types::Rect(track_x, inner_y, sb_w.min(sm.viewport_width), sm.viewport_height)
+    track_rect = types::Rect(track_x, inner_y, sb_w.min(sm.viewport_width), v_track_h)
     if node.style.scrollbar_track_color.is_some()
       out.push(RenderCommand(CommandKind::Rectangle, track_rect, node.style.scrollbar_track_color.value(), sb_w * 0.5, 0.0, clip, effective_opacity))
-    thumb_h = ((sm.viewport_height / sm.content_height) * sm.viewport_height).clamp(min_thumb.min(sm.viewport_height), sm.viewport_height)
-    travel = (sm.viewport_height - thumb_h).max(0.0)
+    thumb_h = ((sm.viewport_height / sm.content_height) * v_track_h).clamp(min_thumb.min(v_track_h), v_track_h)
+    travel = (v_track_h - thumb_h).max(0.0)
     ratio = (sm.offset_y / sm.max_scroll_y).clamp(0.0, 1.0)
     thumb_rect = types::Rect(track_x, inner_y + travel * ratio, sb_w.min(sm.viewport_width), thumb_h)
     out.push(RenderCommand(CommandKind::Rectangle, thumb_rect, thumb_col, sb_w * 0.5, 0.0, clip, effective_opacity))
 
-  if node.style.overflow_x.scrolls() and sm.max_scroll_x > 0.0 and sm.viewport_width > 0.0 and sm.content_width > 0.0
+  if has_h and h_track_w > 0.0
     track_y = inner_y + (sm.viewport_height - sb_w).max(0.0)
-    track_rect = types::Rect(inner_x, track_y, sm.viewport_width, sb_w.min(sm.viewport_height))
+    track_rect = types::Rect(inner_x, track_y, h_track_w, sb_w.min(sm.viewport_height))
     if node.style.scrollbar_track_color.is_some()
       out.push(RenderCommand(CommandKind::Rectangle, track_rect, node.style.scrollbar_track_color.value(), sb_w * 0.5, 0.0, clip, effective_opacity))
-    thumb_w = ((sm.viewport_width / sm.content_width) * sm.viewport_width).clamp(min_thumb.min(sm.viewport_width), sm.viewport_width)
-    travel = (sm.viewport_width - thumb_w).max(0.0)
+    thumb_w = ((sm.viewport_width / sm.content_width) * h_track_w).clamp(min_thumb.min(h_track_w), h_track_w)
+    travel = (h_track_w - thumb_w).max(0.0)
     ratio = (sm.offset_x / sm.max_scroll_x).clamp(0.0, 1.0)
     thumb_rect = types::Rect(inner_x + travel * ratio, track_y, thumb_w, sb_w.min(sm.viewport_height))
     out.push(RenderCommand(CommandKind::Rectangle, thumb_rect, thumb_col, sb_w * 0.5, 0.0, clip, effective_opacity))

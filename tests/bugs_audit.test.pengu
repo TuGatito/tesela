@@ -1,0 +1,138 @@
+-- Regression tests for the 8 bugs identified in the pre-widget audit.
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+invoke "../src/widgets/button" as btn
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_stale_capture_hover_isolation_and_orphan_focus = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  -- Frame 1: press on btn1 (0..80, 0..36).
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(20.0, 15.0), true, true, false))
+  ctx.open_row(types::LayoutStyle().with_gap(10.0), "row")
+  btn::button( mut ctx, "btn1", "One")
+  btn::button( mut ctx, "btn2", "Two")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.interaction_state("btn1").active, "btn1 active")
+  test::is_true(ctx.interaction_state("btn1").focused, "btn1 focused")
+
+  -- Frame 2: drag over btn2 while still holding pointer -> btn2 must NOT show hovered.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(100.0, 15.0), true, false, false))
+  ctx.open_row(types::LayoutStyle().with_gap(10.0), "row")
+  btn::button( mut ctx, "btn1", "One")
+  btn::button( mut ctx, "btn2", "Two")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.interaction_state("btn1").active, "btn1 still captured")
+  test::is_false(ctx.interaction_state("btn2").hovered, "btn2 not hovered during btn1 capture")
+
+  -- Frame 3: pointer_down becomes false without pointer_just_released (lost focus/release outside)
+  -- AND btn1 is removed -> active_id clears AND orphan focused_id clears with FocusLost.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(100.0, 15.0), false, false, false))
+  ctx.open_row(types::LayoutStyle().with_gap(10.0), "row")
+  btn::button( mut ctx, "btn2", "Two")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(ctx.interaction_state("btn1").active, "stale active_id cleared")
+  test::equal(ctx.focused_id(), "", "orphan focus cleared when btn1 removed")
+  evs = ctx.events()
+  test::equal(#evs, size_t::from(1), "FocusLost emitted for removed btn1")
+  test::is_true(evs[0].kind.is_focus_lost(), "event is FocusLost")
+
+test_overlay_blocks_pointer_and_zero_lag_wheel = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  -- Overlay with background (no scrim) covers (0..120, 0..100) over bg_btn.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(20.0, 15.0), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  btn::button( mut ctx, "bg_btn", "Behind")
+  ctx.close_container()
+  ctx.open_overlay(types::LayoutStyle().with_size(types::fixed_size(120.0), types::fixed_size(100.0)).with_bg(color::Color(0.2, 0.2, 0.2, 1.0)), "panel")
+  ctx.close_overlay()
+  ctx.finish_frame()
+
+  test::is_false(ctx.interaction_state("bg_btn").hovered, "overlay bg blocks hover to bg_btn")
+  test::is_false(ctx.interaction_state("bg_btn").active, "overlay bg blocks press to bg_btn")
+
+  -- Same-frame wheel scroll (zero lag): delta_y = 40 reflects immediately in scroll_metrics & node_rect.
+  list_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)).with_overflow(types::Overflow::Visible, types::Overflow::Scroll)
+  item_style = types::LayoutStyle().with_size(types::fixed_size(180.0), types::fixed_size(200.0))
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(20.0, 20.0), false, false, false, types::Point(0.0, 40.0)))
+  ctx.open_column(list_style, "list")
+  ctx.add_box(item_style, "item")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_near(ctx.scroll_metrics("list").value().offset_y, 40.0, "same-frame wheel offset_y")
+  assert_near(ctx.node_rect("item").value().y, -40.0, "same-frame wheel item.y")
+
+test_propagate_fit_sibling_stretch_sticky_x_and_scrollbars = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  -- Row(Fit height, Stretch) has [sidebar(height: Grow), wrap_col(width: 100, Wrap, 2x60px chips)].
+  -- wrap_col wraps to 2 lines (height = 40 + 0 + 40 = 80), Row grows to 80, sidebar must stretch to 80.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  row_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fit_size()).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+  side_style = types::LayoutStyle().with_size(types::fixed_size(50.0), types::grow_size(1.0))
+  wrap_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fit_size()).with_wrap(types::FlexWrap::Wrap)
+  chip_style = types::LayoutStyle().with_size(types::fixed_size(60.0), types::fixed_size(40.0))
+
+  ctx.open_row(row_style, "parent_row")
+  ctx.add_box(side_style, "sidebar")
+  ctx.open_row(wrap_style, "wrap_panel")
+  ctx.add_box(chip_style)
+  ctx.add_box(chip_style)
+  ctx.close_container()
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_near(ctx.node_rect("parent_row").value().height, 80.0, "row grew to 80")
+  assert_near(ctx.node_rect("sidebar").value().height, 80.0, "sidebar stretched to 80")
+
+  -- Sticky X + dual-axis scrollbar corner reservation + overlong word ellipsis.
+  ctx.scroll_node("both_scroll", 30.0, 20.0)
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  both_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fixed_size(100.0)).with_overflow(types::Overflow::Scroll, types::Overflow::Scroll).with_scrollbar(color::Color(1.0, 1.0, 1.0, 1.0), color::Color(0.2, 0.2, 0.2, 1.0), 10.0, 20.0)
+  sticky_x_style = types::LayoutStyle().with_size(types::fixed_size(40.0), types::fixed_size(30.0)).with_position(types::PositionType::Sticky)
+  wide_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(200.0))
+
+  ctx.open_row(both_style, "both_scroll")
+  ctx.add_box(sticky_x_style, "sx")
+  ctx.add_box(wide_style, "wide")
+  ctx.close_container()
+
+  -- Overlong word with wrap=true and ellipsis=true in 60px box -> "Hel...".
+  ctx.open_overlay(types::LayoutStyle().with_size(types::fixed_size(60.0), types::fit_size()), "tip")
+  ctx.add_text("Supercalifragilistic", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 16.0, true, types::TextAlignment::Left, 0, none, true), "long_w")
+  ctx.close_overlay()
+  ctx.finish_frame()
+
+  assert_near(ctx.node_rect("sx").value().x, 0.0, "sticky X pinned at 0")
+  cmds = ctx.render_commands()
+  -- Vertical track height = 100 - 10 = 90; Horizontal track width = 100 - 10 = 90.
+  v_track = cmds[0].as_rectangle().value()
+  h_track = cmds[2].as_rectangle().value()
+  assert_near(v_track.rect.height, 90.0, "v_track leaves 10px corner")
+  assert_near(h_track.rect.width, 90.0, "h_track leaves 10px corner")
+
+  ell_info = ctx.node_text_layout("long_w").value()
+  test::equal(ell_info.lines[0].text, "Sup...", "overlong wrapped word ellipsized")
+
+main = -> void
+  test_stale_capture_hover_isolation_and_orphan_focus()
+  test_overlay_blocks_pointer_and_zero_lag_wheel()
+  test_propagate_fit_sibling_stretch_sticky_x_and_scrollbars()

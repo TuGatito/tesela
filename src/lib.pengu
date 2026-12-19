@@ -106,6 +106,18 @@ enchanting InterfaceContext
     @frame_active = false
     layout::compute_layout( mut @nodes, @environment, @text_measurer, mut @scroll_offsets)
     @last_events = interaction::process_interaction( mut @interaction_runtime, @nodes, @frame_input, mut @scroll_offsets)
+    mut scrolled: bool = false
+    mut e: size_t = 0
+    while e < #@last_events
+      if @last_events[e].kind.is_scrolled()
+        scrolled = true
+        break
+      e += 1
+    if scrolled
+      usable_w = (@environment.viewport.width - @environment.safe_area.horizontal_sum()).max(0.0)
+      usable_h = (@environment.viewport.height - @environment.safe_area.vertical_sum()).max(0.0)
+      usable_rect = types::Rect(@environment.safe_area.left, @environment.safe_area.top, usable_w, usable_h)
+      layout::position_pass( mut @nodes, usable_rect, mut @scroll_offsets)
 
   -- Returns the interaction state (hovered, active, focused, clicked, pressed) for `id`.
   interaction_state = (id: string) -> types::InteractionState

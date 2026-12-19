@@ -45,21 +45,31 @@ process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutN
 
   if #nodes == 0
     rt.hovered_id = ""
+    rt.active_id = ""
+    apply_focus_change( mut rt, "", mut events)
     return events
 
+  if not rt.focused_id.is_empty() and not is_focusable_alive(nodes, rt.focused_id)
+    apply_focus_change( mut rt, "", mut events)
+
+  if not input.pointer_down and not input.pointer_just_released and not rt.active_id.is_empty()
+    rt.active_id = ""
+
   top_idx = hit_test_topmost(nodes, input.pointer_position)
+  mut raw_hover_id = ""
   if top_idx.is_some()
     hit_node = nodes[top_idx.value()]
     if hit_node.options.clickable or hit_node.options.focusable
-      rt.hovered_id = hit_node.id
-    else
-      rt.hovered_id = ""
+      raw_hover_id = hit_node.id
+
+  if not rt.active_id.is_empty() and not input.pointer_just_pressed
+    rt.hovered_id = if raw_hover_id == rt.active_id then raw_hover_id else ""
   else
-    rt.hovered_id = ""
+    rt.hovered_id = raw_hover_id
 
   if input.pointer_just_pressed
-    rt.active_id = rt.hovered_id
-    rt.last_pressed_id = rt.hovered_id
+    rt.active_id = raw_hover_id
+    rt.last_pressed_id = raw_hover_id
     if top_idx.is_some() and nodes[top_idx.value()].options.focusable
       next_focus = nodes[top_idx.value()].id
       apply_focus_change( mut rt, next_focus, mut events)
@@ -67,7 +77,7 @@ process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutN
       apply_focus_change( mut rt, "", mut events)
 
   if input.pointer_just_released
-    if not rt.active_id.is_empty() and rt.hovered_id == rt.active_id
+    if not rt.active_id.is_empty() and raw_hover_id == rt.active_id
       rt.last_clicked_id = rt.active_id
       events.push(types::UiEvent(types::EventKind::Clicked, rt.active_id))
     rt.active_id = ""
@@ -168,9 +178,19 @@ private hit_test_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, 
       return child_hit
 
   if node.is_visible() and node.visible_rect().contains(point)
-    if node.options.clickable or node.options.focusable or node.options.blocks_pointer
+    overlay_blocks = node.is_overlay and(node.style.background_color.is_some() or node.style.border_color.is_some())
+    if node.options.clickable or node.options.focusable or node.options.blocks_pointer or overlay_blocks
       return node_idx
   none
+
+private is_focusable_alive = (nodes: vector<types::LayoutNode>, target_id: string) -> bool
+  mut i: size_t = 0
+  while i < #nodes
+    n = nodes[i]
+    if n.options.focusable and n.id == target_id
+      return true
+    i += 1
+  false
 
 private hit_test_scrollable_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, point: types::Point) -> size_t?
   node = nodes[node_idx]
