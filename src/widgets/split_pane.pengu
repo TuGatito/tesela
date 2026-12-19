@@ -1,0 +1,88 @@
+-- Reusable SplitPane widget with draggable divider for sidebars, editors,
+-- and multi-pane explorers.
+
+realm split_pane
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Retained split ratio and drag state owned by the caller.
+rune SplitState
+  ratio: double
+  min_ratio: double
+  max_ratio: double
+
+  constructor(ratio: double = 0.28, min_ratio: double = 0.15, max_ratio: double = 0.85)
+    @ratio = ratio.clamp(0.05, 0.95)
+    @min_ratio = min_ratio
+    @max_ratio = max_ratio
+
+-- Visual theme for the draggable divider handle.
+rune SplitTheme
+  divider_color: color::Color?
+  hover_color: color::Color?
+  thickness: double
+
+  constructor(divider_color: color::Color? = none, hover_color: color::Color? = none, thickness: double = 6.0)
+    @divider_color = divider_color
+    @hover_color = hover_color
+    @thickness = thickness
+
+-- Opens the split container and its first pane, updating `split.ratio` when
+-- the divider is dragged. Pair with `split_second_pane()` and `end_split_pane()`.
+begin_split_pane = ( mut ctx: tesela::InterfaceContext, id: string, mut split: SplitState, is_horizontal: bool = true, base_style: types::LayoutStyle = types::LayoutStyle(), theme: SplitTheme = SplitTheme()) -> bool
+  div_id = "#{id}__divider"
+  div_state = ctx.interaction_state(div_id)
+  mut changed: bool = false
+
+  if div_state.active
+    parent_opt = ctx.node_rect(id)
+    if parent_opt.is_some()
+      pr = parent_opt.value()
+      pos = ctx.current_input().pointer_position
+      avail = if is_horizontal then(pr.width - theme.thickness).max(1.0) else(pr.height - theme.thickness).max(1.0)
+      rel = if is_horizontal then(pos.x - pr.x - theme.thickness * 0.5) else(pos.y - pr.y - theme.thickness * 0.5)
+      next_ratio = (rel / avail).clamp(split.min_ratio, split.max_ratio)
+      if(next_ratio - split.ratio).abs() > 0.0001
+        split.ratio = next_ratio
+        changed = true
+
+  mut container_style = base_style
+  if container_style.width.mode.is_fit()
+    container_style.width = types::grow_size(1.0)
+  if container_style.height.mode.is_fit()
+    container_style.height = types::grow_size(1.0)
+
+  if is_horizontal
+    ctx.open_row(container_style, id)
+    first_style = types::LayoutStyle().with_size(types::percent_size(split.ratio), types::grow_size(1.0))
+    ctx.open_column(first_style)
+  else
+    ctx.open_column(container_style, id)
+    first_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(split.ratio))
+    ctx.open_column(first_style)
+
+  changed
+
+-- Closes the first pane, draws the draggable divider, and opens the second pane.
+split_second_pane = ( mut ctx: tesela::InterfaceContext, id: string, is_horizontal: bool = true, theme: SplitTheme = SplitTheme()) -> void
+  ctx.close_container()
+
+  div_id = "#{id}__divider"
+  div_state = ctx.interaction_state(div_id)
+  default_col = color::Color(0.20, 0.24, 0.32, 1.0)
+  default_hover = color::Color(0.45, 0.72, 1.0, 1.0)
+  col = if div_state.hovered or div_state.active then( if theme.hover_color.is_some() then theme.hover_color.value() else default_hover) else( if theme.divider_color.is_some() then theme.divider_color.value() else default_col)
+
+  div_style = if is_horizontal then types::LayoutStyle().with_size(types::fixed_size(theme.thickness), types::grow_size(1.0)).with_bg(col) else types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(theme.thickness)).with_bg(col)
+  ctx.add_box(div_style, div_id, types::NodeOptions(div_id, false, true, true))
+
+  second_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0))
+  ctx.open_column(second_style)
+
+-- Closes the second pane and the split container.
+end_split_pane = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()
+  ctx.close_container()

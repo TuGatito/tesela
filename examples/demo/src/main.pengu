@@ -1,5 +1,6 @@
--- Interactive Raylib demo showcasing Tesela Bloque A form widgets:
--- Button, Checkbox, Toggle, TextInput, Dropdown, and Scrollable List.
+-- Interactive Raylib demo showcasing Bloque A + Bloque B widgets:
+-- SplitPane, TreeNode explorer, VirtualList (5,000 rows), Modal, TextInput,
+-- Dropdown, Checkbox, Toggle, and Button.
 
 invoke "std/color"
 invoke "raylib_penguscript/native/raylib.d" as rl
@@ -10,22 +11,28 @@ invoke "../../../src/widgets/button" as btn
 invoke "../../../src/widgets/checkbox" as cb
 invoke "../../../src/widgets/text_input" as ti
 invoke "../../../src/widgets/dropdown" as dd
+invoke "../../../src/widgets/virtual_list" as vlist
+invoke "../../../src/widgets/tree_node" as tnode
+invoke "../../../src/widgets/split_pane" as sp
+invoke "../../../src/widgets/modal" as mdl
 invoke "./input" as input_adapter
 invoke "./renderer" as renderer
 
 main = -> void
-  window = penguray::Window(960, 640, "Tesela - Form & Widgets Demo", uint32_t::from(4))
+  window = penguray::Window(1040, 680, "Tesela - Explorer & Data Demo", uint32_t::from(4))
   window.set_target_fps(60)
 
   mut ctx = tesela::InterfaceContext(types::TextMeasurer(renderer::measure_text_raylib))
-  mut click_count: int = 0
+  mut split = sp::SplitState(0.28, 0.18, 0.55)
+  mut src_expanded: bool = true
+  mut selected_node: string = "tree_layout"
   mut active_only: bool = false
-  mut compact_mode: bool = false
+  mut modal_open: bool = false
   mut search_input = ti::TextInputState("")
   mut filter_options: vector<string> = []
-  filter_options.push("All Items")
-  filter_options.push("Favorites")
-  filter_options.push("Archived")
+  filter_options.push("All (5,000)")
+  filter_options.push("Modified")
+  filter_options.push("Errors")
   mut filter_idx: size_t = 0
   mut filter_open: bool = false
 
@@ -34,57 +41,57 @@ main = -> void
     frame_in = input_adapter::poll_frame_input(ref(window))
     ctx.begin_frame(viewport, frame_in)
 
-    root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(16.0)).with_gap(12.0).with_bg(color::Color(0.08, 0.09, 0.12, 1.0))
-    header_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::symmetric_padding(16.0, 12.0)).with_gap(12.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center).with_bg(color::Color(0.13, 0.16, 0.22, 1.0)).with_border(color::Color(0.24, 0.30, 0.42, 1.0), 1.0).with_radius(10.0)
-    actions_style = types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center)
-    body_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_gap(12.0)
-    sidebar_style = types::LayoutStyle().with_size(types::percent_size(0.32).with_bounds(220.0, 340.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(12.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0)
-    list_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(18.0)).with_gap(10.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0).with_overflow(types::Overflow::Visible, types::Overflow::Scroll).with_scrollbar(color::Color(0.45, 0.55, 0.72, 0.8), color::Color(0.16, 0.19, 0.26, 0.6), 8.0, 24.0)
+    root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(12.0).with_bg(color::Color(0.08, 0.09, 0.12, 1.0))
+    header_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::symmetric_padding(16.0, 10.0)).with_gap(12.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center).with_bg(color::Color(0.13, 0.16, 0.22, 1.0)).with_border(color::Color(0.24, 0.30, 0.42, 1.0), 1.0).with_radius(10.0)
+    sidebar_card = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(12.0)).with_gap(8.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0)
+    list_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(6.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0).with_scrollbar(color::Color(0.45, 0.55, 0.72, 0.8), color::Color(0.16, 0.19, 0.26, 0.6), 8.0, 24.0)
 
-    title_cfg = types::TextStyle("", 22.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0))
-    label_cfg = types::TextStyle("", 15.0, false, types::TextAlignment::Left, 0, color::Color(0.75, 0.82, 0.92, 1.0))
-    body_cfg = types::TextStyle("", 17.0, true, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.94, 1.0))
-    text_grow = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size())
+    title_cfg = types::TextStyle("", 20.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0))
+    body_cfg = types::TextStyle("", 16.0, false, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.94, 1.0), true)
 
     ctx.open_column(root_style, "root")
 
     ctx.open_row(header_style, "header")
-    ctx.add_text("Tesela UI — Clicks: #{click_count}", types::LayoutStyle(), title_cfg)
-    ctx.open_row(actions_style, "actions")
-    if btn::button( mut ctx, "inc_btn", "Add Row")
-      click_count += 1
-    if btn::button( mut ctx, "reset_btn", "Reset")
-      click_count = 0
-      search_input = ti::TextInputState("")
-    ctx.close_container()
+    ctx.add_text("Tesela Explorer + VirtualList (5,000 rows)", types::LayoutStyle(), title_cfg)
+    if btn::button( mut ctx, "about_btn", "Modal Info")
+      modal_open = true
     ctx.close_container()
 
-    ctx.open_row(body_style, "body")
+    sp::begin_split_pane( mut ctx, "main_split", mut split, true, types::LayoutStyle().with_gap(6.0))
 
-    ctx.open_column(sidebar_style, "sidebar")
-    ctx.add_text("CRUD Filters", types::LayoutStyle(), title_cfg)
-    ctx.add_text("Search", types::LayoutStyle(), label_cfg)
-    ti::text_input( mut ctx, "search_box", mut search_input, "Type to filter...", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
-    ctx.add_text("Category", types::LayoutStyle(), label_cfg)
+    ctx.open_column(sidebar_card)
+    ti::text_input( mut ctx, "search_box", mut search_input, "Filter...", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
     dd::dropdown( mut ctx, "cat_dd", filter_options, mut filter_idx, mut filter_open, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
     cb::checkbox( mut ctx, "active_cb", "Active only", mut active_only)
-    cb::toggle( mut ctx, "compact_tg", "Compact rows", mut compact_mode)
+    ctx.add_text("Workspace", types::LayoutStyle(), title_cfg)
+    if tnode::tree_node( mut ctx, "tree_src", "src", size_t::from(0), true, mut src_expanded, selected_node == "tree_src")
+      selected_node = "tree_src"
+    if src_expanded
+      mut dummy_file: bool = false
+      if tnode::tree_node( mut ctx, "tree_layout", "layout.pengu", size_t::from(1), false, mut dummy_file, selected_node == "tree_layout")
+        selected_node = "tree_layout"
+      if tnode::tree_node( mut ctx, "tree_inter", "interaction.pengu", size_t::from(1), false, mut dummy_file, selected_node == "tree_inter")
+        selected_node = "tree_inter"
     ctx.close_container()
 
-    ctx.open_column(list_style, "content_list")
-    ctx.add_text("Records (#{filter_options[filter_idx]})", types::LayoutStyle(), title_cfg)
-    row_pad = if compact_mode then 6.0 else 12.0
-    total_rows = 12 + click_count
-    mut idx: int = 1
-    while idx <= total_rows
-      row_card = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::uniform_padding(row_pad)).with_bg(color::Color(0.15, 0.18, 0.25, 1.0)).with_radius(6.0)
-      ctx.open_column(row_card)
-      ctx.add_text("Record ##{idx} | Filter: '#{search_input.text}' | Active=#{active_only}", text_grow, body_cfg)
+    sp::split_second_pane( mut ctx, "main_split", true)
+
+    vrange = vlist::begin_virtual_list( mut ctx, "vlist", size_t::from(5000), 34.0, list_style, size_t::from(3))
+    mut r_i = vrange.start_index
+    while r_i < vrange.end_index
+      row_box = types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(34.0)).with_padding(types::symmetric_padding(12.0, 6.0)).with_bg(color::Color(0.15, 0.18, 0.25, 1.0)).with_radius(6.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+      ctx.open_row(row_box)
+      ctx.add_text("Row ##{r_i} | #{selected_node} | '#{search_input.text}'", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), body_cfg)
       ctx.close_container()
-      idx += 1
-    ctx.close_container()
+      r_i += 1
+    vlist::end_virtual_list( mut ctx, vrange)
 
-    ctx.close_container()
+    sp::end_split_pane( mut ctx)
+
+    if mdl::begin_modal( mut ctx, "info_modal", "Tesela UI Core", mut modal_open)
+      ctx.add_text("VirtualList renders 5,000 rows while declaring only ~20 nodes/frame.", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 16.0, true, types::TextAlignment::Left, 0, color::Color(0.86, 0.90, 0.96, 1.0)))
+      mdl::end_modal( mut ctx)
+
     ctx.close_container()
 
     ctx.finish_frame()

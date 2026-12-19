@@ -25,6 +25,8 @@ rune InterfaceContext
   private open_stack: vector<size_t>
   private id_index: map<string, size_t>
   private scroll_offsets: map<string, types::Dimensions>
+  private prev_scroll_metrics: map<string, types::ScrollMetrics>
+  private prev_rects: map<string, types::Rect>
   private interaction_runtime: interaction::InteractionRuntime
   private frame_input: types::FrameInput
   private last_events: vector<types::UiEvent>
@@ -37,6 +39,8 @@ rune InterfaceContext
     @open_stack = []
     @id_index = map<string, size_t>{}
     @scroll_offsets = map<string, types::Dimensions>{}
+    @prev_scroll_metrics = map<string, types::ScrollMetrics>{}
+    @prev_rects = map<string, types::Rect>{}
     @interaction_runtime = interaction::InteractionRuntime()
     @frame_input = types::FrameInput()
     @last_events = []
@@ -118,6 +122,16 @@ enchanting InterfaceContext
       usable_h = (@environment.viewport.height - @environment.safe_area.vertical_sum()).max(0.0)
       usable_rect = types::Rect(@environment.safe_area.left, @environment.safe_area.top, usable_w, usable_h)
       layout::position_pass( mut @nodes, usable_rect, mut @scroll_offsets)
+    @prev_scroll_metrics.clear()
+    @prev_rects.clear()
+    mut sm_i: size_t = 0
+    while sm_i < #@nodes
+      sn = @nodes[sm_i]
+      if not sn.id.is_empty()
+        @prev_rects.insert(sn.id, sn.final_rect())
+        if sn.style.overflow_x.scrolls() or sn.style.overflow_y.scrolls()
+          @prev_scroll_metrics.insert(sn.id, sn.scroll_metrics)
+      sm_i += 1
 
   -- Returns the interaction state (hovered, active, focused, clicked, pressed) for `id`.
   interaction_state = (id: string) -> types::InteractionState
@@ -223,9 +237,12 @@ enchanting InterfaceContext
       guard += 1
 
   -- Returns the resolved bounding rectangle for a node declared with `id`.
+  -- During an active frame, returns the previous frame's retained rectangle.
   node_rect = (id: string) -> types::Rect?
     if id.is_empty()
       return none
+    if @frame_active
+      return @prev_rects.get(id)
     found = @id_index.get(id)
     if found.is_none()
       return none
@@ -241,9 +258,12 @@ enchanting InterfaceContext
     @nodes[found.value()].clip_rect
 
   -- Returns the scroll metrics for a container declared with `id`.
+  -- During an active frame, returns the previous frame's retained metrics.
   scroll_metrics = (id: string) -> types::ScrollMetrics?
     if id.is_empty()
       return none
+    if @frame_active
+      return @prev_scroll_metrics.get(id)
     found = @id_index.get(id)
     if found.is_none()
       return none

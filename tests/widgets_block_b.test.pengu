@@ -1,0 +1,158 @@
+-- Unit tests for Tesela Bloque B widgets: virtual_list, tree_node, split_pane, and modal.
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/virtual_list" as vlist
+invoke "../src/widgets/tree_node" as tnode
+invoke "../src/widgets/split_pane" as sp
+invoke "../src/widgets/modal" as mdl
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_virtual_list_ten_thousand_items = -> void
+  mut ctx = tesela::InterfaceContext()
+  list_style = types::LayoutStyle().with_size(types::fixed_size(300.0), types::fixed_size(120.0)).with_gap(4.0)
+
+  -- Frame 1: 10,000 items, viewport 120px, stride 34px -> ~4 visible + overscan.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  range1 = vlist::begin_virtual_list( mut ctx, "vlist", size_t::from(10000), 30.0, list_style, size_t::from(2))
+  mut i = range1.start_index
+  while i < range1.end_index
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(30.0)), "row_#{i}")
+    i += 1
+  vlist::end_virtual_list( mut ctx, range1)
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_count() < size_t::from(25), "only visible slice declared out of 10,000")
+  test::equal(range1.start_index, size_t::from(0), "initial start_index is 0")
+
+  -- Scroll down by 340px (10 rows) -> start_index shifts to 8 (10 - 2 overscan).
+  ctx.scroll_node("vlist", 0.0, 340.0)
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  range2 = vlist::begin_virtual_list( mut ctx, "vlist", size_t::from(10000), 30.0, list_style, size_t::from(2))
+  i = range2.start_index
+  while i < range2.end_index
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(30.0)), "row_#{i}")
+    i += 1
+  vlist::end_virtual_list( mut ctx, range2)
+  ctx.finish_frame()
+
+  -- Frame 2 laid out at offset 340; Frame 3 sees offset 340 in scroll_metrics.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  range3 = vlist::begin_virtual_list( mut ctx, "vlist", size_t::from(10000), 30.0, list_style, size_t::from(2))
+  i = range3.start_index
+  while i < range3.end_index
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(30.0)), "row_#{i}")
+    i += 1
+  vlist::end_virtual_list( mut ctx, range3)
+  ctx.finish_frame()
+
+  test::equal(range3.start_index, size_t::from(8), "start_index shifted after scroll")
+  test::is_some(ctx.node_rect("row_10"), "row_10 is declared and visible")
+
+test_tree_node_and_split_pane = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut expanded: bool = false
+  mut split = sp::SplitState(0.25, 0.15, 0.85)
+
+  -- Frame 1: render split_pane (400px wide) + folder node.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  sp::begin_split_pane( mut ctx, "sp", mut split, true)
+  tnode::tree_node( mut ctx, "src_dir", "src", size_t::from(1), true, mut expanded, false)
+  sp::split_second_pane( mut ctx, "sp", true)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "editor")
+  sp::end_split_pane( mut ctx)
+  ctx.finish_frame()
+
+  div_r = ctx.node_rect("sp__divider").value()
+  div_cx = div_r.x + div_r.width * 0.5
+  div_cy = div_r.y + div_r.height * 0.5
+
+  -- Frame 2: press divider.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(div_cx, div_cy), true, true, false))
+  sp::begin_split_pane( mut ctx, "sp", mut split, true)
+  tnode::tree_node( mut ctx, "src_dir", "src", size_t::from(1), true, mut expanded, false)
+  sp::split_second_pane( mut ctx, "sp", true)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "editor")
+  sp::end_split_pane( mut ctx)
+  ctx.finish_frame()
+
+  -- Frame 3: drag divider to x = 200 (ratio ~ 0.5).
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(200.0, div_cy), true, false, false))
+  changed_split = sp::begin_split_pane( mut ctx, "sp", mut split, true)
+  tnode::tree_node( mut ctx, "src_dir", "src", size_t::from(1), true, mut expanded, false)
+  sp::split_second_pane( mut ctx, "sp", true)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "editor")
+  sp::end_split_pane( mut ctx)
+  ctx.finish_frame()
+
+  test::is_true(changed_split, "split_pane updated ratio on drag")
+  assert_near(split.ratio, 0.5, "split ratio moved to ~0.5")
+
+  -- Click folder node to toggle expanded.
+  folder_r = ctx.node_rect("src_dir").value()
+  fx = folder_r.x + 10.0
+  fy = folder_r.y + 10.0
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(fx, fy), true, true, false))
+  sp::begin_split_pane( mut ctx, "sp", mut split, true)
+  tnode::tree_node( mut ctx, "src_dir", "src", size_t::from(1), true, mut expanded, false)
+  sp::split_second_pane( mut ctx, "sp", true)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "editor")
+  sp::end_split_pane( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(fx, fy), false, false, true))
+  sp::begin_split_pane( mut ctx, "sp", mut split, true)
+  tnode::tree_node( mut ctx, "src_dir", "src", size_t::from(1), true, mut expanded, false)
+  sp::split_second_pane( mut ctx, "sp", true)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "editor")
+  sp::end_split_pane( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  sp::begin_split_pane( mut ctx, "sp", mut split, true)
+  toggled = tnode::tree_node( mut ctx, "src_dir", "src", size_t::from(1), true, mut expanded, false)
+  sp::split_second_pane( mut ctx, "sp", true)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "editor")
+  sp::end_split_pane( mut ctx)
+  ctx.finish_frame()
+
+  test::is_true(toggled, "tree_node clicked")
+  test::is_true(expanded, "folder expanded toggled to true")
+
+test_modal_escape_closes = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if mdl::begin_modal( mut ctx, "confirm", "Confirm", mut open)
+    ctx.add_text("Are you sure?")
+    mdl::end_modal( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(open, "modal open")
+  test::is_some(ctx.node_rect("confirm"), "modal laid out")
+
+  mut esc_keys: vector<types::KeyEvent> = []
+  esc_keys.push(types::KeyEvent(types::KeyCode::Escape))
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(), false, false, false, types::Point(), esc_keys))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if mdl::begin_modal( mut ctx, "confirm", "Confirm", mut open)
+    ctx.add_text("Are you sure?")
+    mdl::end_modal( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(open, "Escape closed modal")
+
+main = -> void
+  test_virtual_list_ten_thousand_items()
+  test_tree_node_and_split_pane()
+  test_modal_escape_closes()

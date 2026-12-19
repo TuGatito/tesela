@@ -1,0 +1,79 @@
+-- Reusable Modal / Dialog widget built on Tesela's centered overlay + scrim.
+
+realm modal
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./button" as btn
+
+-- Visual theme configuration for Modal dialogs.
+rune ModalTheme
+  bg: color::Color?
+  border_color: color::Color?
+  scrim_color: color::Color?
+  title_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  title_size: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, scrim_color: color::Color? = none, title_color: color::Color? = none, padding: types::Padding = types::Padding(18.0, 18.0, 16.0, 16.0), corner_radius: double = 10.0, title_size: double = 20.0)
+    @bg = bg
+    @border_color = border_color
+    @scrim_color = scrim_color
+    @title_color = title_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @title_size = title_size
+
+-- Opens a centered modal dialog overlay when `is_open` is true.
+-- Handles Escape and the header close button. Returns true while open
+-- (caller must call `end_modal(mut ctx)` when `begin_modal` returns true).
+begin_modal = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ModalTheme = ModalTheme()) -> bool
+  if not is_open
+    return false
+
+  close_id = "#{id}__close"
+  if ctx.interaction_state(close_id).clicked
+    is_open = false
+    return false
+
+  fin = ctx.current_input()
+  mut k: size_t = 0
+  while k < #fin.key_events
+    if fin.key_events[k].key.is_escape()
+      is_open = false
+      return false
+    k += 1
+
+  default_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_border = color::Color(0.30, 0.37, 0.50, 1.0)
+  default_scrim = color::Color(0.0, 0.0, 0.0, 0.55)
+  default_title = color::Color(0.96, 0.98, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  scrim = if theme.scrim_color.is_some() then theme.scrim_color.value() else default_scrim
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_title
+
+  mut modal_style = base_style
+  if modal_style.width.mode.is_fit()
+    modal_style.width = types::fixed_size(420.0)
+  modal_style = modal_style.with_padding(theme.padding).with_gap(12.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_z(100)
+
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center, "", types::OverlaySide::Bottom, 0.0, 0.0, scrim)
+  ctx.open_overlay(modal_style, id, placement, types::NodeOptions(id, false, false, true))
+
+  header_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
+  title_cfg = types::TextStyle("", theme.title_size, false, types::TextAlignment::Left, 0, tc)
+  close_theme = btn::ButtonTheme( none, none, none, none, none, none, types::Padding(10.0, 10.0, 4.0, 4.0), 6.0, 1.0, 14.0)
+
+  ctx.open_row(header_style)
+  ctx.add_text(title, types::LayoutStyle(), title_cfg)
+  btn::button( mut ctx, close_id, "X", types::LayoutStyle(), close_theme)
+  ctx.close_container()
+  true
+
+-- Closes the modal overlay opened by `begin_modal`.
+end_modal = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_overlay()

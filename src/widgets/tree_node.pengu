@@ -1,0 +1,69 @@
+-- Reusable TreeNode widget for file explorers, outlines, and hierarchical data.
+
+realm tree_node
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for TreeNode.
+rune TreeNodeTheme
+  hover_bg: color::Color?
+  selected_bg: color::Color?
+  text_color: color::Color?
+  icon_color: color::Color?
+  indent_px: double
+  corner_radius: double
+  font_size: double
+
+  constructor(hover_bg: color::Color? = none, selected_bg: color::Color? = none, text_color: color::Color? = none, icon_color: color::Color? = none, indent_px: double = 18.0, corner_radius: double = 4.0, font_size: double = 15.0)
+    @hover_bg = hover_bg
+    @selected_bg = selected_bg
+    @text_color = text_color
+    @icon_color = icon_color
+    @indent_px = indent_px
+    @corner_radius = corner_radius
+    @font_size = font_size
+
+-- Declares a collapsible/selectable tree row. Toggles `expanded` when `is_folder`
+-- is true and returns true on the frame the node was clicked or activated.
+tree_node = ( mut ctx: tesela::InterfaceContext, id: string, label: string, depth: size_t, is_folder: bool, mut expanded: bool, selected: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: TreeNodeTheme = TreeNodeTheme()) -> bool
+  state = ctx.interaction_state(id)
+  mut activated: bool = false
+  if state.clicked
+    activated = true
+    if is_folder
+      expanded = not expanded
+
+  default_hover = color::Color(0.20, 0.24, 0.33, 1.0)
+  default_selected = color::Color(0.24, 0.42, 0.68, 1.0)
+  default_text = color::Color(0.93, 0.95, 0.98, 1.0)
+  default_icon = color::Color(0.62, 0.76, 0.95, 1.0)
+
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+  ic = if theme.icon_color.is_some() then theme.icon_color.value() else default_icon
+
+  left_pad = 8.0 + ((depth as double) * theme.indent_px.max(0.0))
+  mut row_style = base_style
+  if row_style.width.mode.is_fit()
+    row_style.width = types::grow_size(1.0)
+  row_style = row_style.with_padding(types::Padding(left_pad, 8.0, 5.0, 5.0)).with_gap(8.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+
+  if selected
+    row_style = row_style.with_bg( if theme.selected_bg.is_some() then theme.selected_bg.value() else default_selected)
+  else if state.hovered
+    row_style = row_style.with_bg( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hover)
+
+  if state.focused
+    row_style = row_style.with_border(ic, 1.0)
+
+  icon_str = if is_folder then( if expanded then "v" else ">") else "-"
+  icon_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, ic)
+  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true)
+
+  ctx.open_row(row_style, id, types::NodeOptions(id, true, true, true))
+  ctx.add_text(icon_str, types::LayoutStyle().with_size(types::fixed_size(14.0), types::fit_size()), icon_cfg)
+  ctx.add_text(label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), lbl_cfg)
+  ctx.close_container()
+  activated

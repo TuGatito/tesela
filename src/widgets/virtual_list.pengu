@@ -1,0 +1,78 @@
+-- Reusable VirtualList widget for rendering thousands of uniform-height rows
+-- (CRUD tables, file lists, logs) while declaring only the visible slice.
+
+realm virtual_list
+
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Computed visible index range and spacer heights for a virtualized list.
+rune VirtualRange
+  start_index: size_t
+  end_index: size_t
+  top_spacer: double
+  bottom_spacer: double
+
+  constructor(start_index: size_t = 0, end_index: size_t = 0, top_spacer: double = 0.0, bottom_spacer: double = 0.0)
+    @start_index = start_index
+    @end_index = end_index
+    @top_spacer = top_spacer
+    @bottom_spacer = bottom_spacer
+
+-- Computes the visible [start_index, end_index) range and spacer heights.
+compute_virtual_range = (total_items: size_t, row_height: double, row_gap: double, scroll_offset_y: double, viewport_height: double, overscan: size_t = 2) -> VirtualRange
+  if total_items == 0 or row_height <= 0.0
+    return VirtualRange(0, 0, 0.0, 0.0)
+
+  stride = (row_height + row_gap.max(0.0)).max(1.0)
+  eff_vp = if viewport_height > 0.0 then viewport_height else stride * 10.0
+
+  mut first_vis = (scroll_offset_y.max(0.0) / stride).floor().to_int().value()
+  if first_vis < 0
+    first_vis = 0
+  mut start_i = size_t::from(first_vis)
+  if start_i > overscan
+    start_i -= overscan
+  else
+    start_i = 0
+
+  mut vis_count = (eff_vp / stride).ceil().to_int().value()
+  if vis_count < 1
+    vis_count = 1
+  mut end_i = size_t::from(first_vis) + size_t::from(vis_count) + overscan
+  if end_i > total_items
+    end_i = total_items
+  if start_i > end_i
+    start_i = end_i
+
+  top_h = if start_i > 0 then((start_i as double) * stride) - row_gap.max(0.0) else 0.0
+  rem_items = total_items - end_i
+  bottom_h = if rem_items > 0 then((rem_items as double) * stride) - row_gap.max(0.0) else 0.0
+  VirtualRange(start_i, end_i, top_h.max(0.0), bottom_h.max(0.0))
+
+-- Opens a scrollable Column container and emits the top spacer for virtualization.
+-- Caller declares rows for `i in range.start_index .. range.end_index`, then
+-- calls `end_virtual_list(mut ctx, range)`.
+begin_virtual_list = ( mut ctx: tesela::InterfaceContext, id: string, total_items: size_t, row_height: double, base_style: types::LayoutStyle = types::LayoutStyle(), overscan: size_t = 2) -> VirtualRange
+  mut scroll_y: double = 0.0
+  mut vp_h: double = 0.0
+  sm_opt = ctx.scroll_metrics(id)
+  if sm_opt.is_some()
+    sm = sm_opt.value()
+    scroll_y = sm.offset_y
+    vp_h = sm.viewport_height
+
+  range = compute_virtual_range(total_items, row_height, base_style.gap, scroll_y, vp_h, overscan)
+  list_style = base_style.with_overflow(base_style.overflow_x, types::Overflow::Scroll)
+  ctx.open_column(list_style, id)
+
+  if range.top_spacer > 0.0
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(range.top_spacer)))
+  range
+
+-- Emits the bottom spacer (if needed) and closes the virtualized list container.
+end_virtual_list = ( mut ctx: tesela::InterfaceContext, range: VirtualRange) -> void
+  if range.bottom_spacer > 0.0
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(range.bottom_spacer)))
+  ctx.close_container()
