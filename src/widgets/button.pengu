@@ -47,11 +47,11 @@ button = ( mut ctx: tesela::InterfaceContext, id: string, label: string, base_st
   bc = if state.focused then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
   tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
 
-  mut btn_style = base_style.with_padding(theme.padding).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  mut btn_style = base_style.with_padding(theme.padding).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   if state.active
     btn_style = btn_style.with_offset(0.0, 1.0)
 
-  txt_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc)
+  txt_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true)
   opts = types::NodeOptions(id, true, true, true)
 
   ctx.open_row(btn_style, id, opts)

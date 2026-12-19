@@ -57,7 +57,7 @@ checkbox = ( mut ctx: tesela::InterfaceContext, id: string, label: string, mut c
   box_style = types::LayoutStyle().with_size(types::fixed_size(theme.box_size), types::fixed_size(theme.box_size)).with_bg(bg).with_border(bc, 1.5).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   mark_size = (theme.box_size * 0.45).max(4.0)
   mark_style = types::LayoutStyle().with_size(types::fixed_size(mark_size), types::fixed_size(mark_size)).with_bg(cc).with_radius(2.0)
-  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc)
+  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true)
 
   opts = types::NodeOptions(id, true, true, true)
   ctx.open_row(row_style, id, opts)
@@ -99,7 +99,7 @@ toggle = ( mut ctx: tesela::InterfaceContext, id: string, label: string, mut che
   track_align = if checked then types::MainAxisAlignment::End else types::MainAxisAlignment::Start
   track_style = types::LayoutStyle().with_size(types::fixed_size(track_w), types::fixed_size(track_h)).with_padding(types::uniform_padding(3.0)).with_bg(bg).with_border(bc, 1.0).with_radius(track_h * 0.5).with_alignment(track_align, types::CrossAxisAlignment::Center)
   knob_style = types::LayoutStyle().with_size(types::fixed_size(knob_sz), types::fixed_size(knob_sz)).with_bg(kc).with_radius(knob_sz * 0.5)
-  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc)
+  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true)
 
   opts = types::NodeOptions(id, true, true, true)
   ctx.open_row(row_style, id, opts)

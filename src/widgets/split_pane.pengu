@@ -49,7 +49,7 @@ begin_split_pane = ( mut ctx: tesela::InterfaceContext, id: string, mut split: S
         split.ratio = next_ratio
         changed = true
 
-  mut container_style = base_style
+  mut container_style = base_style.with_gap(0.0)
   if container_style.width.mode.is_fit()
     container_style.width = types::grow_size(1.0)
   if container_style.height.mode.is_fit()

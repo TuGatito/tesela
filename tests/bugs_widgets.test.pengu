@@ -1,0 +1,121 @@
+-- Regression tests for the 7 widget bugs:
+-- 1. split_pane ignores caller gap so second pane never overflows.
+-- 2. virtual_list clamps scroll offset when total_items shrinks.
+-- 3. text_input strips \r/\n and clamps scroll_x back to 0 when shortened.
+-- 4. dropdown closes on pointer press outside trigger and menu.
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/split_pane" as sp
+invoke "../src/widgets/virtual_list" as vlist
+invoke "../src/widgets/text_input" as ti
+invoke "../src/widgets/dropdown" as dd
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_split_pane_with_caller_gap_no_overflow = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut split = sp::SplitState(0.85, 0.15, 0.85)
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  sp::begin_split_pane( mut ctx, "sp", mut split, true, types::LayoutStyle().with_gap(16.0))
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "p1")
+  sp::split_second_pane( mut ctx, "sp", true)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "p2")
+  sp::end_split_pane( mut ctx)
+  ctx.finish_frame()
+
+  p2_r = ctx.node_rect("p2").value()
+  -- 400 - 340 (85%) - 6 (divider) = 54px; no gap overflow.
+  assert_near(p2_r.width, 54.0, "second pane width preserved at 54px")
+
+test_virtual_list_shrink_clamps_range = -> void
+  mut ctx = tesela::InterfaceContext()
+  list_style = types::LayoutStyle().with_size(types::fixed_size(300.0), types::fixed_size(120.0)).with_gap(4.0)
+
+  -- Frame 1: 5000 items, scroll to 2000.
+  ctx.scroll_node("vl", 0.0, 2000.0)
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  r1 = vlist::begin_virtual_list( mut ctx, "vl", size_t::from(5000), 30.0, list_style)
+  mut i = r1.start_index
+  while i < r1.end_index
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(30.0)))
+    i += 1
+  vlist::end_virtual_list( mut ctx, r1)
+  ctx.finish_frame()
+
+  -- Frame 2: total_items shrinks to 2 -> must immediately show [0, 2).
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  r2 = vlist::begin_virtual_list( mut ctx, "vl", size_t::from(2), 30.0, list_style)
+  i = r2.start_index
+  while i < r2.end_index
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(30.0)))
+    i += 1
+  vlist::end_virtual_list( mut ctx, r2)
+  ctx.finish_frame()
+
+  test::equal(r2.start_index, size_t::from(0), "shrunk list starts at 0")
+  test::equal(r2.end_index, size_t::from(2), "shrunk list shows all 2 items")
+
+test_text_input_newline_sanitize_and_scroll_reset = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut state = ti::TextInputState("VeryLongInitialStringThatScrollsFarRight")
+  state.scroll_x = 200.0
+  ctx.set_focus("ti")
+
+  mut no_keys: vector<types::KeyEvent> = []
+  -- Frame 1: run layout so prev_rect is populated, and insert text with newlines.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(), false, false, false, types::Point(), no_keys, "\nHi\r!"))
+  ctx.open_column(types::LayoutStyle(), "root")
+  ti::text_input( mut ctx, "ti", mut state, "", types::LayoutStyle().with_size(types::fixed_size(120.0), types::fit_size()))
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::equal(state.text, "VeryLongInitialStringThatScrollsFarRightHi!", "newlines stripped")
+
+  -- Replace buffer with short text "Ok" while scroll_x was 200 -> next frame resets scroll_x to 0.
+  state.text = "Ok"
+  state.cursor_char = size_t::from(2)
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  ti::text_input( mut ctx, "ti", mut state, "", types::LayoutStyle().with_size(types::fixed_size(120.0), types::fit_size()))
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_near(state.scroll_x, 0.0, "scroll_x reset to 0 when text fits")
+
+test_dropdown_closes_on_outside_click = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("One")
+  opts.push("Two")
+  mut sel: size_t = 0
+  mut open: bool = true
+
+  -- Frame 1: render open dropdown at (0..200, 0..36) + menu below it.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  dd::dropdown( mut ctx, "dd", opts, mut sel, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(open, "dropdown initially open")
+
+  -- Frame 2: click outside at (350, 260) -> dropdown closes.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(350.0, 260.0), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  dd::dropdown( mut ctx, "dd", opts, mut sel, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(open, "dropdown closed on outside click")
+
+main = -> void
+  test_split_pane_with_caller_gap_no_overflow()
+  test_virtual_list_shrink_clamps_range()
+  test_text_input_newline_sanitize_and_scroll_reset()
+  test_dropdown_closes_on_outside_click()

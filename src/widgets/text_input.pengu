@@ -84,10 +84,12 @@ text_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: T
       k += 1
 
     if not fin.text_input.is_empty()
-      b_pos = byte_offset_at_char(input_state.text, input_state.cursor_char)
-      input_state.text = "#{input_state.text.substring(0, b_pos)}#{fin.text_input}#{input_state.text.substring(b_pos, #input_state.text)}"
-      input_state.cursor_char += fin.text_input.char_count()
-      changed = true
+      sanitized = sanitize_single_line(fin.text_input)
+      if not sanitized.is_empty()
+        b_pos = byte_offset_at_char(input_state.text, input_state.cursor_char)
+        input_state.text = "#{input_state.text.substring(0, b_pos)}#{sanitized}#{input_state.text.substring(b_pos, #input_state.text)}"
+        input_state.cursor_char += sanitized.char_count()
+        changed = true
 
   default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
   default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
@@ -110,17 +112,23 @@ text_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: T
   prefix_bytes = byte_offset_at_char(input_state.text, input_state.cursor_char)
   prefix_text = input_state.text.substring(0, prefix_bytes)
   cursor_px = ctx.measure_text(prefix_text, txt_cfg).total_width
+  total_text_w = ctx.measure_text(input_state.text, txt_cfg).total_width
   line_h = ctx.measure_text("M", txt_cfg).total_height
 
+  mut caret_top: double = 0.0
   prev_rect_opt = ctx.node_rect(id)
   if prev_rect_opt.is_some()
     prev_rect = prev_rect_opt.value()
     inner_w = (prev_rect.width - theme.padding.horizontal_sum() - theme.border_width * 2.0).max(0.0)
+    inner_h = (prev_rect.height - theme.padding.vertical_sum() - theme.border_width * 2.0).max(0.0)
+    caret_top = ((inner_h - line_h) * 0.5).max(0.0)
     if inner_w > 0.0
+      max_scroll = (total_text_w - inner_w + 2.0).max(0.0)
+      input_state.scroll_x = input_state.scroll_x.clamp(0.0, max_scroll)
       if cursor_px - input_state.scroll_x > inner_w - 2.0
-        input_state.scroll_x = (cursor_px - inner_w + 2.0).max(0.0)
+        input_state.scroll_x = (cursor_px - inner_w + 2.0).clamp(0.0, max_scroll)
       else if cursor_px < input_state.scroll_x
-        input_state.scroll_x = cursor_px.max(0.0)
+        input_state.scroll_x = cursor_px.clamp(0.0, max_scroll)
 
   mut box_style = base_style
   if box_style.width.mode.is_fit()
@@ -137,11 +145,14 @@ text_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: T
 
   if state.focused
     caret_x = (cursor_px - input_state.scroll_x).max(0.0)
-    caret_style = types::LayoutStyle().with_size(types::fixed_size(2.0), types::fixed_size(line_h)).with_bg(cc).with_position(types::PositionType::Absolute, types::InsetEdges(caret_x, none, 0.0, none))
+    caret_style = types::LayoutStyle().with_size(types::fixed_size(2.0), types::fixed_size(line_h)).with_bg(cc).with_position(types::PositionType::Absolute, types::InsetEdges(caret_x, none, caret_top, none))
     ctx.add_box(caret_style)
 
   ctx.close_container()
   changed
+
+private sanitize_single_line = (raw: string) -> string
+  raw.replace("\r", "").replace("\n", "")
 
 private byte_offset_at_char = (text: string, char_idx: size_t) -> size_t
   if char_idx == 0

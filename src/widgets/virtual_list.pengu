@@ -27,8 +27,11 @@ compute_virtual_range = (total_items: size_t, row_height: double, row_gap: doubl
 
   stride = (row_height + row_gap.max(0.0)).max(1.0)
   eff_vp = if viewport_height > 0.0 then viewport_height else stride * 10.0
+  total_content_h = ((total_items as double) * stride - row_gap.max(0.0)).max(0.0)
+  max_scroll = (total_content_h - eff_vp).max(0.0)
+  clamped_scroll = scroll_offset_y.clamp(0.0, max_scroll)
 
-  mut first_vis = (scroll_offset_y.max(0.0) / stride).floor().to_int().value()
+  mut first_vis = (clamped_scroll / stride).floor().to_int().value()
   if first_vis < 0
     first_vis = 0
   mut start_i = size_t::from(first_vis)
