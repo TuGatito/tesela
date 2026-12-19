@@ -1,0 +1,64 @@
+-- Unit tests for Tesela Milestone 3: render command emission, opacity
+-- inheritance, text alignment, borders, and clipping metadata.
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_render_command_order_opacity_and_alignment = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(100.0)
+  root_style.padding = types::uniform_padding(10.0)
+  root_style.background_color = color::Color(0.1, 0.2, 0.3, 1.0)
+  root_style.border_color = color::Color(0.9, 0.9, 0.9, 1.0)
+  root_style.border_width = 2.0
+  root_style.corner_radius = 8.0
+  root_style.opacity = 0.5
+
+  mut text_layout_style = types::LayoutStyle()
+  text_layout_style.width = types::grow_size(1.0)
+  text_layout_style.opacity = 0.5
+
+  -- Default monospace measurer: 16px * 0.6 = 9.6px/char; "Hi" = 19.2px wide.
+  -- Inner width = 180px; Center alignment -> x = 10 + (180 - 19.2) / 2 = 90.4.
+  mut text_cfg = types::TextStyle()
+  text_cfg.font_size = 16.0
+  text_cfg.alignment = types::TextAlignment::Center
+
+  ctx.open_column(root_style, "panel")
+  ctx.add_text("Hi", text_layout_style, text_cfg, "title")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  cmds = ctx.render_commands()
+  test::equal(#cmds, size_t::from(3), "command count (bg, text, border)")
+
+  bg = cmds[0].as_rectangle().value()
+  assert_near(bg.opacity, 0.5, "bg.opacity")
+  assert_near(bg.corner_radius, 8.0, "bg.corner_radius")
+  assert_near(bg.rect.width, 200.0, "bg.width")
+
+  txt = cmds[1].as_text().value()
+  test::equal(txt.text, "Hi", "txt.text")
+  assert_near(txt.opacity, 0.25, "txt.opacity (0.5 * 0.5)")
+  assert_near(txt.position.x, 90.4, "txt.centered_x")
+  assert_near(txt.position.y, 10.0, "txt.y")
+
+  border = cmds[2].as_border().value()
+  assert_near(border.width, 2.0, "border.width")
+  assert_near(border.opacity, 0.5, "border.opacity")
+
+main = -> void
+  test_render_command_order_opacity_and_alignment()

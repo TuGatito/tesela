@@ -1,0 +1,9 @@
+[package]
+name = "tesela-demo"
+version = "0.1.0"
+type = "bin"
+kind = "pengu"
+entry = "src/main.pengu"
+
+[dependencies.raylib_penguscript]
+git = "file:///home/tugatito/Documentos/GitHub/raylib-penguscript"

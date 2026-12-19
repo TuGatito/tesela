@@ -1,0 +1,130 @@
+-- Raylib adapter for Tesela render commands and text measurement.
+--
+-- Translates Tesela's backend-agnostic RenderCommand list into safe penguray
+-- drawing calls with per-command scissor clipping and opacity.
+
+realm renderer
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/float"
+invoke "std/math"
+invoke "std/string"
+invoke "raylib_penguscript/native/raylib.d" as rl
+invoke "raylib_penguscript/src/penguray" as penguray
+invoke "../../../src/types" as types
+invoke "../../../src/commands" as commands
+
+-- Converts a Tesela color::Color and effective opacity into a Raylib Color.
+to_raylib_color = (c: color::Color, opacity: double) -> rl::Color
+  scaled = c.with_alpha(c.a * opacity.clamp(0.0, 1.0)).clamped()
+  rl::Color(uint8_t::from(scaled.red8()), uint8_t::from(scaled.green8()), uint8_t::from(scaled.blue8()), uint8_t::from(scaled.alpha8()))
+
+-- Converts a Tesela Rect into a Raylib Rectangle.
+to_raylib_rect = (r: types::Rect) -> rl::Rectangle
+  rl::Rectangle(float::from(r.x), float::from(r.y), float::from(r.width), float::from(r.height))
+
+-- Computes Raylib's normalized [0.0, 1.0] roundness from a pixel radius.
+compute_roundness = (radius: double, rect: types::Rect) -> float
+  if radius <= 0.0
+    return float::from(0.0)
+  min_dim = rect.width.min(rect.height)
+  if min_dim <= 0.0
+    return float::from(0.0)
+  normalized = ((radius * 2.0) / min_dim).clamp(0.0, 1.0)
+  float::from(normalized)
+
+-- Measures and wraps text using Raylib's default font metrics.
+measure_text_raylib = (req: types::TextMeasureRequest) -> types::TextLayout
+  font_size_i = math::round(req.font_size.max(1.0)).to_int().value()
+  line_h = req.font_size * 1.3
+  space_w = (penguray::measure_text(" ", font_size_i)) as double
+
+  if not req.wrap or req.max_width >= types::UNBOUNDED * 0.5
+    full_w = (penguray::measure_text(req.text, font_size_i)) as double
+    mut lines: vector<types::TextLine> = []
+    lines.push(types::TextLine(req.text, full_w, line_h))
+    return types::TextLayout(lines, full_w, line_h, full_w)
+
+  words = req.text.split(" ")
+  mut lines: vector<types::TextLine> = []
+  mut current_line = ""
+  mut current_w: double = 0.0
+  mut max_line_w: double = 0.0
+  mut min_word_w: double = 0.0
+
+  mut i: size_t = 0
+  while i < #words
+    word = words[i]
+    word_w = (penguray::measure_text(word, font_size_i)) as double
+    min_word_w = min_word_w.max(word_w)
+
+    if current_line.is_empty()
+      current_line = word
+      current_w = word_w
+    else if current_w + space_w + word_w <= req.max_width + 0.01
+      current_line = "#{current_line} #{word}"
+      current_w += space_w + word_w
+    else
+      lines.push(types::TextLine(current_line, current_w, line_h))
+      max_line_w = max_line_w.max(current_w)
+      current_line = word
+      current_w = word_w
+    i += 1
+
+  if not current_line.is_empty() or #lines == 0
+    lines.push(types::TextLine(current_line, current_w, line_h))
+    max_line_w = max_line_w.max(current_w)
+
+  total_h = ((#lines) as double) * line_h
+  types::TextLayout(lines, max_line_w, total_h, min_word_w)
+
+-- Executes a list of Tesela render commands against an active penguray FrameGuard.
+render_commands = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::RenderCommand>) -> void
+  mut i: size_t = 0
+  while i < #cmds
+    cmd = cmds[i]
+    clip = cmd.clip_rect
+    clip_x = math::floor(clip.x).to_int().value()
+    clip_y = math::floor(clip.y).to_int().value()
+    clip_w = math::ceil(clip.width).to_int().value()
+    clip_h = math::ceil(clip.height).to_int().value()
+
+    if clip_w <= 0 or clip_h <= 0
+      i += 1
+      continue
+
+    draw_fn = (scoped: ref<penguray::FrameGuard>) -> void
+      bg_opt = cmd.as_rectangle()
+      if bg_opt.is_some()
+        bg = bg_opt.value()
+        rl_rect = to_raylib_rect(bg.rect)
+        rl_col = to_raylib_color(bg.color, bg.opacity)
+        if bg.corner_radius > 0.0
+          scoped.draw_rectangle_rounded(rl_rect, compute_roundness(bg.corner_radius, bg.rect), 8, rl_col)
+        else
+          scoped.draw_rectangle(rl_rect, rl_col)
+        return
+
+      border_opt = cmd.as_border()
+      if border_opt.is_some()
+        border = border_opt.value()
+        rl_rect = to_raylib_rect(border.rect)
+        rl_col = to_raylib_color(border.color, border.opacity)
+        if border.corner_radius > 0.0
+          scoped.draw_rectangle_rounded_lines(rl_rect, compute_roundness(border.corner_radius, border.rect), 8, float::from(border.width), rl_col)
+        else
+          scoped.draw_rectangle_lines(rl_rect, float::from(border.width), rl_col)
+        return
+
+      text_opt = cmd.as_text()
+      if text_opt.is_some()
+        txt = text_opt.value()
+        tx = math::round(txt.position.x).to_int().value()
+        ty = math::round(txt.position.y).to_int().value()
+        tsize = math::round(txt.font_size.max(1.0)).to_int().value()
+        rl_col = to_raylib_color(txt.color, txt.opacity)
+        scoped.draw_text(txt.text, tx, ty, tsize, rl_col)
+
+    penguray::with_scissor(frame, clip_x, clip_y, clip_w, clip_h, draw_fn)
+    i += 1

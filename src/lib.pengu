@@ -12,6 +12,7 @@ invoke "std/double"
 invoke "std/map"
 invoke "./types" as types
 invoke "./layout" as layout
+invoke "./commands" as commands
 
 -- Immediate-mode UI layout context.
 --
@@ -141,6 +142,12 @@ enchanting InterfaceContext
     if not node.is_text
       return none
     node.text_layout
+
+  -- Returns the owned list of render commands for the last finished frame.
+  render_commands = -> vector<commands::RenderCommand>
+    if @frame_active
+      assert::fail("render_commands() called before finish_frame()")
+    commands::build_render_commands(@nodes)
 
   -- Returns the number of nodes declared in the current or last finished frame.
   node_count = -> size_t

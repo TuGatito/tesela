@@ -1,0 +1,211 @@
+-- Pure render command types and command list emitter for Tesela.
+--
+-- Backends (Raylib, SDL, Canvas, etc.) consume the owned RenderCommand list
+-- produced by build_render_commands() without performing any layout math.
+
+realm commands
+
+invoke "std/color"
+invoke "std/double"
+invoke "./types" as types
+
+-- Discriminator for owned render commands.
+omen CommandKind
+  Rectangle
+  Border
+  Text
+  Custom
+
+enchanting CommandKind
+  is_rectangle = -> bool
+    match @
+      when CommandKind::Rectangle then true
+      when CommandKind::Border then false
+      when CommandKind::Text then false
+      when CommandKind::Custom then false
+
+  is_border = -> bool
+    match @
+      when CommandKind::Rectangle then false
+      when CommandKind::Border then true
+      when CommandKind::Text then false
+      when CommandKind::Custom then false
+
+  is_text = -> bool
+    match @
+      when CommandKind::Rectangle then false
+      when CommandKind::Border then false
+      when CommandKind::Text then true
+      when CommandKind::Custom then false
+
+  is_custom = -> bool
+    match @
+      when CommandKind::Rectangle then false
+      when CommandKind::Border then false
+      when CommandKind::Text then false
+      when CommandKind::Custom then true
+
+-- Filled rectangle command with optional rounded corners.
+rune DrawRectangleCommand
+  rect: types::Rect
+  color: color::Color
+  corner_radius: double
+  clip_rect: types::Rect
+  opacity: double
+
+  constructor(rect: types::Rect, color: color::Color, corner_radius: double, clip_rect: types::Rect, opacity: double)
+    @rect = rect
+    @color = color
+    @corner_radius = corner_radius
+    @clip_rect = clip_rect
+    @opacity = opacity
+
+-- Stroked border rectangle command.
+rune DrawBorderCommand
+  rect: types::Rect
+  color: color::Color
+  width: double
+  corner_radius: double
+  clip_rect: types::Rect
+  opacity: double
+
+  constructor(rect: types::Rect, color: color::Color, width: double, corner_radius: double, clip_rect: types::Rect, opacity: double)
+    @rect = rect
+    @color = color
+    @width = width
+    @corner_radius = corner_radius
+    @clip_rect = clip_rect
+    @opacity = opacity
+
+-- Positioned single-line text command.
+rune DrawTextCommand
+  text: string
+  position: types::Point
+  font_id: string
+  font_size: double
+  color: color::Color
+  clip_rect: types::Rect
+  opacity: double
+
+  constructor(text: string, position: types::Point, font_id: string, font_size: double, color: color::Color, clip_rect: types::Rect, opacity: double)
+    @text = text
+    @position = position
+    @font_id = font_id
+    @font_size = font_size
+    @color = color
+    @clip_rect = clip_rect
+    @opacity = opacity
+
+-- Opaque backend-specific command.
+rune DrawCustomCommand
+  identifier: string
+  rect: types::Rect
+  payload: string
+  clip_rect: types::Rect
+  opacity: double
+
+  constructor(identifier: string, rect: types::Rect, payload: string, clip_rect: types::Rect, opacity: double)
+    @identifier = identifier
+    @rect = rect
+    @payload = payload
+    @clip_rect = clip_rect
+    @opacity = opacity
+
+-- Owned render command emitted by Tesela for backend execution.
+rune RenderCommand
+  kind: CommandKind
+  rect: types::Rect
+  color: color::Color?
+  corner_radius: double
+  border_width: double
+  clip_rect: types::Rect
+  opacity: double
+  text: string
+  font_id: string
+  font_size: double
+  position: types::Point
+  custom_id: string
+  custom_payload: string
+
+  constructor(kind: CommandKind = CommandKind::Rectangle, rect: types::Rect = types::Rect(), cmd_color: color::Color? = none, corner_radius: double = 0.0, border_width: double = 0.0, clip_rect: types::Rect = types::Rect(), opacity: double = 1.0, text: string = "", font_id: string = "", font_size: double = 16.0, position: types::Point = types::Point(), custom_id: string = "", custom_payload: string = "")
+    @kind = kind
+    @rect = rect
+    @color = cmd_color
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @clip_rect = clip_rect
+    @opacity = opacity
+    @text = text
+    @font_id = font_id
+    @font_size = font_size
+    @position = position
+    @custom_id = custom_id
+    @custom_payload = custom_payload
+
+enchanting RenderCommand
+  as_rectangle = -> DrawRectangleCommand?
+    if not @kind.is_rectangle() or @color.is_none()
+      return none
+    DrawRectangleCommand(@rect, @color.value(), @corner_radius, @clip_rect, @opacity)
+
+  as_border = -> DrawBorderCommand?
+    if not @kind.is_border() or @color.is_none()
+      return none
+    DrawBorderCommand(@rect, @color.value(), @border_width, @corner_radius, @clip_rect, @opacity)
+
+  as_text = -> DrawTextCommand?
+    if not @kind.is_text()
+      return none
+    text_col = if @color.is_some() then @color.value() else color::Color(1.0, 1.0, 1.0, 1.0)
+    DrawTextCommand(@text, @position, @font_id, @font_size, text_col, @clip_rect, @opacity)
+
+  as_custom = -> DrawCustomCommand?
+    if not @kind.is_custom()
+      return none
+    DrawCustomCommand(@custom_id, @rect, @custom_payload, @clip_rect, @opacity)
+
+-- Builds an ordered list of render commands from a laid-out node arena.
+build_render_commands = (nodes: vector<types::LayoutNode>) -> vector<RenderCommand>
+  mut out: vector<RenderCommand> = []
+  if #nodes == 0
+    return out
+  emit_subtree(nodes, 0, 1.0, mut out)
+  out
+
+private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, parent_opacity: double, mut out: vector<RenderCommand>) -> void
+  node = nodes[node_idx]
+  effective_opacity = (parent_opacity * node.style.opacity).clamp(0.0, 1.0)
+  if effective_opacity <= 0.0
+    return
+
+  rect = node.final_rect()
+  clip = node.clip_rect
+
+  if node.style.background_color.is_some() and rect.width > 0.0 and rect.height > 0.0
+    bg = node.style.background_color.value()
+    out.push(RenderCommand(CommandKind::Rectangle, rect, bg, node.style.corner_radius.max(0.0), 0.0, clip, effective_opacity))
+
+  if node.is_text
+    mut line_y = rect.y
+    mut l: size_t = 0
+    while l < #node.text_layout.lines
+      line = node.text_layout.lines[l]
+      mut line_x = rect.x
+      free_w = (rect.width - line.width).max(0.0)
+      if node.text_style.alignment.is_center()
+        line_x = rect.x + free_w * 0.5
+      else if node.text_style.alignment.is_right()
+        line_x = rect.x + free_w
+
+      out.push(RenderCommand(CommandKind::Text, rect, node.text_style.color, 0.0, 0.0, clip, effective_opacity, line.text, node.text_style.font_id, node.text_style.font_size, types::Point(line_x, line_y)))
+      line_y += line.height
+      l += 1
+
+  mut c: size_t = 0
+  while c < #node.children
+    emit_subtree(nodes, node.children[c], effective_opacity, mut out)
+    c += 1
+
+  if node.style.border_color.is_some() and node.style.border_width > 0.0 and rect.width > 0.0 and rect.height > 0.0
+    bc = node.style.border_color.value()
+    out.push(RenderCommand(CommandKind::Border, rect, bc, node.style.corner_radius.max(0.0), node.style.border_width, clip, effective_opacity))
