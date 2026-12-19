@@ -514,6 +514,53 @@ enchanting TextMeasurer
     baseline = request.font_size * 0.8
     full_w = ((#request.text) as double) * char_width
 
+    if request.wrap and request.max_width < 500000000.0 and request.max_width > 0.0
+      words = request.text.split(" ")
+      mut lines: vector<TextLine> = []
+      mut cur = ""
+      mut cur_w: double = 0.0
+      mut max_line_w: double = 0.0
+      mut min_word_w: double = 0.0
+      mut w_idx: size_t = 0
+      while w_idx < #words
+        word = words[w_idx]
+        ww = ((#word) as double) * char_width
+        min_word_w = min_word_w.max(ww)
+        if cur.is_empty()
+          cur = word
+          cur_w = ww
+        else if cur_w + char_width + ww <= request.max_width + 0.0001
+          cur = "#{cur} #{word}"
+          cur_w += char_width + ww
+        else
+          if request.max_lines > 0 and #lines + 1 >= request.max_lines
+            mut trunc = cur
+            if request.ellipsis
+              mut fit_c = (request.max_width / char_width).floor().to_int().value()
+              if fit_c < 0
+                fit_c = 0
+              combined = "#{cur} #{word}"
+              trunc = "..."
+              if fit_c > 3
+                keep = size_t::from(fit_c - 3)
+                if keep <= #combined
+                  trunc = "#{combined.substring(0, keep)}..."
+            tw = ((#trunc) as double) * char_width
+            lines.push(TextLine(trunc, tw, line_height, baseline))
+            max_line_w = max_line_w.max(tw)
+            cur = ""
+            break
+          lines.push(TextLine(cur, cur_w, line_height, baseline))
+          max_line_w = max_line_w.max(cur_w)
+          cur = word
+          cur_w = ww
+        w_idx += 1
+      if not cur.is_empty() or #lines == 0
+        lines.push(TextLine(cur, cur_w, line_height, baseline))
+        max_line_w = max_line_w.max(cur_w)
+      total_h = ((#lines) as double) * line_height
+      return TextLayout(lines, max_line_w, total_h, min_word_w, baseline)
+
     if request.ellipsis and request.max_width < full_w and request.max_width > 0.0
       mut fit_chars = (request.max_width / char_width).floor().to_int().value()
       if fit_chars < 0
@@ -698,12 +745,66 @@ enchanting LayoutStyle
     next.insets = edges
     next
 
+-- Preferred side for an anchored overlay (dropdown, tooltip, popover).
+omen OverlaySide
+  Bottom
+  Top
+  Right
+  Left
+
+enchanting OverlaySide
+  is_bottom = -> bool
+    match @
+      when OverlaySide::Bottom then true
+      when OverlaySide::Top then false
+      when OverlaySide::Right then false
+      when OverlaySide::Left then false
+
+  is_top = -> bool
+    match @
+      when OverlaySide::Bottom then false
+      when OverlaySide::Top then true
+      when OverlaySide::Right then false
+      when OverlaySide::Left then false
+
+  is_right = -> bool
+    match @
+      when OverlaySide::Bottom then false
+      when OverlaySide::Top then false
+      when OverlaySide::Right then true
+      when OverlaySide::Left then false
+
+  is_left = -> bool
+    match @
+      when OverlaySide::Bottom then false
+      when OverlaySide::Top then false
+      when OverlaySide::Right then false
+      when OverlaySide::Left then true
+
+-- Placement configuration for root-level overlays (modals, dropdowns, tooltips).
+rune OverlayPlacement
+  horizontal: MainAxisAlignment
+  vertical: MainAxisAlignment
+  anchor_id: string
+  side: OverlaySide
+  offset_x: double
+  offset_y: double
+
+  constructor(horizontal: MainAxisAlignment = MainAxisAlignment::Start, vertical: MainAxisAlignment = MainAxisAlignment::Start, anchor_id: string = "", side: OverlaySide = OverlaySide::Bottom, offset_x: double = 0.0, offset_y: double = 0.0)
+    @horizontal = horizontal
+    @vertical = vertical
+    @anchor_id = anchor_id
+    @side = side
+    @offset_x = offset_x
+    @offset_y = offset_y
+
 -- Internal node stored in the per-frame layout arena.
 rune LayoutNode
   id: string
   direction: Direction
   is_container: bool
   is_overlay: bool
+  overlay_placement: OverlayPlacement
   grid_config: GridConfig
   is_text: bool
   text: string
@@ -729,11 +830,12 @@ rune LayoutNode
   clip_rect: Rect
   scroll_metrics: ScrollMetrics
 
-  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = 0, is_text: bool = false, text: string = "", text_style: TextStyle = TextStyle(), grid_config: GridConfig = GridConfig(), is_overlay: bool = false)
+  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = 0, is_text: bool = false, text: string = "", text_style: TextStyle = TextStyle(), grid_config: GridConfig = GridConfig(), is_overlay: bool = false, overlay_placement: OverlayPlacement = OverlayPlacement())
     @id = id
     @direction = direction
     @is_container = is_container
     @is_overlay = is_overlay
+    @overlay_placement = overlay_placement
     @grid_config = grid_config
     @is_text = is_text
     @text = text

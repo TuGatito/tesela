@@ -676,13 +676,28 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
 
 -- Pass 3 (Top-Down): assigns final (x, y) coordinates, computes per-axis
 -- clip rectangles, applies retained scroll offsets, and resolves Sticky/Absolute.
+-- Non-overlay trees are positioned first so anchored overlays can reference
+-- any main-tree node regardless of declaration order.
 position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>) -> void
+  position_pass_filtered( mut nodes, viewport, mut scroll_offsets, false)
+  position_pass_filtered( mut nodes, viewport, mut scroll_offsets, true)
+
+private position_pass_filtered = (mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>, overlays_only: bool) -> void
   mut i: size_t = 0
   while i < #nodes
     mut parent_node = nodes[i]
+    if is_node_in_overlay_tree(nodes, i) != overlays_only
+      i += 1
+      continue
+
     if not parent_node.has_parent
-      parent_node.x = 0.0
-      parent_node.y = 0.0
+      if parent_node.is_overlay
+        origin = resolve_overlay_origin(nodes, parent_node, viewport)
+        parent_node.x = origin.x
+        parent_node.y = origin.y
+      else
+        parent_node.x = 0.0
+        parent_node.y = 0.0
       parent_node.clip_rect = types::Rect(0.0, 0.0, viewport.width, viewport.height)
       nodes[i] = parent_node
 
@@ -759,6 +774,80 @@ position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensi
 
     i += 1
 
+private is_node_in_overlay_tree = (nodes: vector<types::LayoutNode>, idx: size_t) -> bool
+  mut cur = idx
+  mut guard: size_t = 0
+  while guard < #nodes
+    n = nodes[cur]
+    if not n.has_parent
+      return n.is_overlay
+    cur = n.parent_index
+    guard += 1
+  false
+
+private resolve_overlay_origin = (nodes: vector<types::LayoutNode>, overlay: types::LayoutNode, viewport: types::Dimensions) -> types::Point
+  pl = overlay.overlay_placement
+  ow = overlay.resolved_width
+  oh = overlay.resolved_height
+
+  if not pl.anchor_id.is_empty()
+    mut a_idx: size_t = 0
+    mut found: bool = false
+    mut k: size_t = 0
+    while k < #nodes
+      if nodes[k].id == pl.anchor_id
+        a_idx = k
+        found = true
+        break
+      k += 1
+    if found
+      anchor = nodes[a_idx]
+      mut x = anchor.x + pl.offset_x
+      mut y = anchor.y + pl.offset_y
+
+      if pl.side.is_bottom()
+        y = anchor.y + anchor.resolved_height + pl.offset_y
+        if y + oh > viewport.height and anchor.y - oh - pl.offset_y >= 0.0
+          y = anchor.y - oh - pl.offset_y
+      else if pl.side.is_top()
+        y = anchor.y - oh - pl.offset_y
+        if y < 0.0 and anchor.y + anchor.resolved_height + oh + pl.offset_y <= viewport.height
+          y = anchor.y + anchor.resolved_height + pl.offset_y
+      else if pl.side.is_right()
+        x = anchor.x + anchor.resolved_width + pl.offset_x
+        if x + ow > viewport.width and anchor.x - ow - pl.offset_x >= 0.0
+          x = anchor.x - ow - pl.offset_x
+      else if pl.side.is_left()
+        x = anchor.x - ow - pl.offset_x
+        if x < 0.0 and anchor.x + anchor.resolved_width + ow + pl.offset_x <= viewport.width
+          x = anchor.x + anchor.resolved_width + pl.offset_x
+
+      max_x = (viewport.width - ow).max(0.0)
+      max_y = (viewport.height - oh).max(0.0)
+      return types::Point(x.clamp(0.0, max_x), y.clamp(0.0, max_y))
+
+  mut x = pl.offset_x
+  if overlay.style.insets.left.is_some()
+    x = overlay.style.insets.left.value()
+  else if overlay.style.insets.right.is_some()
+    x = viewport.width - ow - overlay.style.insets.right.value()
+  else if pl.horizontal.is_center()
+    x = (viewport.width - ow).max(0.0) * 0.5 + pl.offset_x
+  else if pl.horizontal.is_end()
+    x = (viewport.width - ow).max(0.0) - pl.offset_x
+
+  mut y = pl.offset_y
+  if overlay.style.insets.top.is_some()
+    y = overlay.style.insets.top.value()
+  else if overlay.style.insets.bottom.is_some()
+    y = viewport.height - oh - overlay.style.insets.bottom.value()
+  else if pl.vertical.is_center()
+    y = (viewport.height - oh).max(0.0) * 0.5 + pl.offset_y
+  else if pl.vertical.is_end()
+    y = (viewport.height - oh).max(0.0) - pl.offset_y
+
+  types::Point(x, y)
+
 private resolve_absolute_coord = (origin: double, parent_inner: double, child_size: double, start_inset: double?, end_inset: double?) -> double
   if start_inset.is_some()
     return origin + start_inset.value()
@@ -766,8 +855,13 @@ private resolve_absolute_coord = (origin: double, parent_inner: double, child_si
     return origin + parent_inner - child_size - end_inset.value()
   origin
 
--- Clamps a Sticky child's Y coordinate inside its nearest scrollable ancestor.
+-- Clamps a Sticky child's Y coordinate inside its nearest scrollable ancestor
+-- without pulling elements up from below the fold or escaping its parent.
 private clamp_sticky_y = (nodes: vector<types::LayoutNode>, parent_idx: size_t, child_y: double, child_h: double, sticky_inset: double) -> double
+  parent_node = nodes[parent_idx]
+  pb = parent_node.style.effective_border_inset()
+  parent_bottom_limit = if parent_node.style.overflow_y.scrolls() then (parent_node.y + parent_node.style.padding.top + pb + parent_node.scroll_metrics.content_height - parent_node.scroll_metrics.offset_y - child_h) else (parent_node.y + parent_node.resolved_height - parent_node.style.padding.bottom - pb - child_h)
+
   mut cur = parent_idx
   mut guard: size_t = 0
   while guard < #nodes
@@ -775,10 +869,8 @@ private clamp_sticky_y = (nodes: vector<types::LayoutNode>, parent_idx: size_t, 
     if ancestor.style.overflow_y.scrolls()
       b = ancestor.style.effective_border_inset()
       scrollport_top = ancestor.y + ancestor.style.padding.top + b + sticky_inset
-      scrollport_bottom = ancestor.y + ancestor.resolved_height - ancestor.style.padding.bottom - b - sticky_inset - child_h
-      if scrollport_bottom >= scrollport_top
-        return child_y.clamp(scrollport_top, scrollport_bottom)
-      return scrollport_top
+      pinned = child_y.max(scrollport_top)
+      return pinned.min(parent_bottom_limit.max(scrollport_top))
     if not ancestor.has_parent
       break
     cur = ancestor.parent_index
@@ -1036,6 +1128,16 @@ private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, pare
     else if parent_node.style.main_alignment.is_space_between() and l_count > 1
       extra_main_gap = free_main / ((l_count - 1) as double)
 
+    mut line_max_baseline: double = 0.0
+    if is_row
+      mut b_k = l_start
+      while b_k < l_end
+        b_child = nodes[flow_indices[b_k]]
+        b_align = b_child.style.align_self.to_cross_alignment(parent_node.style.cross_alignment)
+        if b_align.is_baseline()
+          line_max_baseline = line_max_baseline.max(b_child.baseline)
+        b_k += 1
+
     mut k = l_start
     while k < l_end
       child_idx = flow_indices[k]
@@ -1044,7 +1146,9 @@ private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, pare
       child_cross = if is_row then child.resolved_height else child.resolved_width
 
       eff_align = child.style.align_self.to_cross_alignment(parent_node.style.cross_alignment)
-      item_cross_offset = compute_cross_offset(eff_align, l_cross, child_cross)
+      mut item_cross_offset = compute_cross_offset(eff_align, l_cross, child_cross)
+      if is_row and eff_align.is_baseline()
+        item_cross_offset = (line_max_baseline - child.baseline).max(0.0)
 
       if is_row
         child.x = inner_x + main_cursor

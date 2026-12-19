@@ -1,0 +1,98 @@
+-- Unit tests for second-audit fixes: OverlayPlacement (centered modal and
+-- anchored auto-flip), Sticky below-the-fold / parent bounds, Baseline in
+-- FlexWrap::Wrap, and default TextMeasurer word-wrapping.
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+assert_rect = (actual: types::Rect, x: double, y: double, w: double, h: double, label: string) -> void
+  assert_near(actual.x, x, "#{label}.x")
+  assert_near(actual.y, y, "#{label}.y")
+  assert_near(actual.width, w, "#{label}.width")
+  assert_near(actual.height, h, "#{label}.height")
+
+test_overlay_center_and_anchored_flip = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0))
+  btn_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fixed_size(30.0)).with_position(types::PositionType::Absolute, types::InsetEdges(50.0, none, 360.0, none))
+  modal_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0))
+  menu_style = types::LayoutStyle().with_size(types::fixed_size(120.0), types::fixed_size(80.0))
+
+  ctx.open_column(root_style, "root")
+  ctx.add_box(btn_style, "btn")
+  ctx.close_container()
+
+  ctx.open_overlay(modal_style, "modal", types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center))
+  ctx.close_overlay()
+
+  -- Button is at (50, 360, 100, 30) in 400x400 viewport; Bottom (390+80=470 > 400) flips to Top (360-80=280).
+  ctx.open_overlay(menu_style, "menu", types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, "btn", types::OverlaySide::Bottom))
+  ctx.close_overlay()
+
+  ctx.finish_frame()
+
+  assert_rect(ctx.node_rect("modal").value(), 100.0, 150.0, 200.0, 100.0, "overlay.modal")
+  assert_rect(ctx.node_rect("menu").value(), 50.0, 280.0, 120.0, 80.0, "overlay.menu_flipped")
+
+test_sticky_below_fold_not_pulled_up = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  scroll_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)).with_overflow(types::Overflow::Visible, types::Overflow::Scroll)
+  spacer_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(150.0))
+  sticky_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(20.0)).with_position(types::PositionType::Sticky)
+
+  ctx.open_column(scroll_style, "scroller")
+  ctx.add_box(spacer_style, "top_spacer")
+  ctx.add_box(sticky_style, "mid_sticky")
+  ctx.add_box(spacer_style, "bot_spacer")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- At scroll_y = 0, mid_sticky starts at y = 150 and must NOT be pulled up to 80.
+  assert_rect(ctx.node_rect("mid_sticky").value(), 0.0, 150.0, 200.0, 20.0, "sticky.below_fold")
+
+test_wrapped_baseline_and_default_word_wrap = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  row_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fit_size()).with_wrap(types::FlexWrap::Wrap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Baseline)
+  small_t = types::TextStyle("", 16.0, false)
+  big_t = types::TextStyle("", 32.0, false)
+
+  ctx.open_row(row_style, "wrap_base")
+  ctx.add_text("aa", types::LayoutStyle(), small_t, "t_small")
+  ctx.add_text("BB", types::LayoutStyle(), big_t, "t_big")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Small baseline = 12.8, Big baseline = 25.6 -> t_small.y = 12.8.
+  assert_near(ctx.node_rect("t_small").value().y, 12.8, "wrap_baseline.small_y")
+  assert_near(ctx.node_rect("t_big").value().y, 0.0, "wrap_baseline.big_y")
+
+  -- Default TextMeasurer word-wrapping without custom measurer.
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+  col_style = types::LayoutStyle().with_size(types::fixed_size(80.0), types::fit_size())
+  wrap_t = types::TextStyle("", 16.0, true)
+  ctx.open_column(col_style, "col")
+  ctx.add_text("one two three four", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), wrap_t, "wrapped")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- "one" (28.8) + " " (9.6) + "two" (28.8) = 67.2 <= 80; "three" wraps; "four" wraps -> 3 lines.
+  info = ctx.node_text_layout("wrapped").value()
+  test::equal(#info.lines, size_t::from(3), "default word-wrap line count")
+
+main = -> void
+  test_overlay_center_and_anchored_flip()
+  test_sticky_below_fold_not_pulled_up()
+  test_wrapped_baseline_and_default_word_wrap()

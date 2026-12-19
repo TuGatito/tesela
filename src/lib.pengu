@@ -50,19 +50,19 @@ enchanting InterfaceContext
 
   -- Opens a horizontal container whose children are arranged left to right.
   mut open_row = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Row, true, style, false, "", types::TextStyle(), types::GridConfig(), false)
+    @push_node(id, types::Direction::Row, true, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement())
 
   -- Opens a vertical container whose children are arranged top to bottom.
   mut open_column = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), false)
+    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement())
 
   -- Opens a grid container with fixed columns or auto-fit minimum tracks.
   mut open_grid = (style: types::LayoutStyle = types::LayoutStyle(), grid_config: types::GridConfig = types::GridConfig(), id: string = "") -> void
-    @push_node(id, types::Direction::Grid, true, style, false, "", types::TextStyle(), grid_config, false)
+    @push_node(id, types::Direction::Grid, true, style, false, "", types::TextStyle(), grid_config, false, types::OverlayPlacement())
 
   -- Opens an independent root-level overlay tree that escapes parent clips.
-  mut open_overlay = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), true)
+  mut open_overlay = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "", placement: types::OverlayPlacement = types::OverlayPlacement()) -> void
+    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), true, placement)
 
   -- Closes the most recently opened overlay container.
   mut close_overlay = -> void
@@ -70,11 +70,11 @@ enchanting InterfaceContext
 
   -- Adds a leaf box node to the current container (or as root if none is open).
   mut add_box = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, false, style, false, "", types::TextStyle(), types::GridConfig(), false)
+    @push_node(id, types::Direction::Column, false, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement())
 
   -- Adds a text leaf node measured by the context's TextMeasurer.
   mut add_text = (text: string, style: types::LayoutStyle = types::LayoutStyle(), text_style: types::TextStyle = types::TextStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, false, style, true, text, text_style, types::GridConfig(), false)
+    @push_node(id, types::Direction::Column, false, style, true, text, text_style, types::GridConfig(), false, types::OverlayPlacement())
 
   -- Closes the most recently opened container.
   mut close_container = -> void
@@ -171,7 +171,7 @@ enchanting InterfaceContext
       assert::fail("node_at() index out of bounds")
     @nodes[index]
 
-  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle, is_text: bool, text: string, text_style: types::TextStyle, grid_config: types::GridConfig, is_overlay: bool) -> void
+  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle, is_text: bool, text: string, text_style: types::TextStyle, grid_config: types::GridConfig, is_overlay: bool, overlay_placement: types::OverlayPlacement) -> void
     if not @frame_active
       assert::fail("UI nodes can only be declared between begin_frame() and finish_frame()")
 
@@ -187,7 +187,7 @@ enchanting InterfaceContext
         assert::fail("Duplicate node id: #{id}")
       _ = @id_index.insert(id, node_idx)
 
-    node = types::LayoutNode(id, direction, is_container, style, has_parent, parent_idx, is_text, text, text_style, grid_config, is_overlay)
+    node = types::LayoutNode(id, direction, is_container, style, has_parent, parent_idx, is_text, text, text_style, grid_config, is_overlay, overlay_placement)
     @nodes.push(node)
 
     if has_parent
