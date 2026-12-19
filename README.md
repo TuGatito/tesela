@@ -4,7 +4,7 @@ Tesela is a declarative immediate-mode user-interface library for PenguScript. E
 
 The core is pure PenguScript with no Raylib, window, FFI, or `unsafe` dependency.
 
-## Current state: version 0.12.0
+## Current state: version 0.13.0
 
 Implemented core and layout capabilities:
 

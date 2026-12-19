@@ -1161,6 +1161,13 @@ arrange_layout_node_children = ( mut nodes: vector<types::LayoutNode>, node_inde
       else
         flow_children.push(child_index)
   flow_children = order_flow_children(nodes, flow_children)
+  if style.flex_reverse and #flow_children > 1
+    mut reversed_children: vector<size_t> = []
+    mut reverse_index = #flow_children
+    while reverse_index > 0
+      reverse_index -= size_t::from(1)
+      reversed_children.push(flow_children[reverse_index])
+    flow_children = reversed_children
   clip_for_children = children_clip_shape( mut nodes, node_index, inner_bounds)
   mut inner_main = inner_bounds.width
   mut inner_cross = inner_bounds.height

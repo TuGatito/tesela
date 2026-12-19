@@ -733,6 +733,8 @@ rune LayoutStyle
   justify_self: AlignSelf = AlignSelf::Auto
   align_content: AlignContent = AlignContent::Start
   flex_wrap: FlexWrap = FlexWrap::NoWrap
+  -- Reverses main-axis flow direction and item order within each flex line.
+  flex_reverse: bool = false
   overflow_horizontal: OverflowAxis = OverflowAxis::Visible
   overflow_vertical: OverflowAxis = OverflowAxis::Visible
   position_type: PositionType = PositionType::Flow

@@ -295,6 +295,34 @@ test_touch_fling_continues_after_release = -> void
   context.finish_frame()
   test::equal<double>(context.scroll_offset(scroll_id).y, -60.0, "fling applies the last drag delta after release")
 
+test_flex_reverse_reverses_main_axis_order = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(100.0)
+  row_style.height = types::fixed_size(30.0)
+  row_style.flex_reverse = true
+  mut first_style = types::LayoutStyle()
+  first_style.width = types::fixed_size(20.0)
+  first_style.height = types::fixed_size(20.0)
+  first_id = types::NodeId("reverse_first")
+  mut first_options = types::NodeOptions()
+  first_options.node_id = first_id
+  mut second_style = types::LayoutStyle()
+  second_style.width = types::fixed_size(40.0)
+  second_style.height = types::fixed_size(20.0)
+  second_id = types::NodeId("reverse_second")
+  mut second_options = types::NodeOptions()
+  second_options.node_id = second_id
+  context.begin_frame(make_environment(200.0, 200.0))
+  context.open_row(row_style)
+  context.add_box(first_style, first_options)
+  context.add_box(second_style, second_options)
+  context.close_container()
+  context.finish_frame()
+  test::equal<double>(context.arranged_rectangle(second_id).value().x, 0.0, "reverse row places the last item at the main-axis start")
+  test::equal<double>(context.arranged_rectangle(first_id).value().x, 40.0, "reverse row places the first item after it")
+  test::equal<double>(context.arranged_rectangle(first_id).value().width, 20.0, "reverse row preserves item width")
+
 main = -> void
   test_scroll_snap_and_scrollbar_commands()
   test_sticky_header_stays_at_scrollport_edge()
@@ -305,3 +333,4 @@ main = -> void
   test_scrollbar_drag_scrolls_proportionally()
   test_keyboard_page_scroll_moves_focused_scroller()
   test_touch_fling_continues_after_release()
+  test_flex_reverse_reverses_main_axis_order()
