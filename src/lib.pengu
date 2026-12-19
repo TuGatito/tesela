@@ -13,6 +13,7 @@ invoke "std/map"
 invoke "./types" as types
 invoke "./layout" as layout
 invoke "./commands" as commands
+invoke "./interaction" as interaction
 
 -- Immediate-mode UI layout context.
 --
@@ -24,6 +25,9 @@ rune InterfaceContext
   private open_stack: vector<size_t>
   private id_index: map<string, size_t>
   private scroll_offsets: map<string, types::Dimensions>
+  private interaction_runtime: interaction::InteractionRuntime
+  private frame_input: types::FrameInput
+  private last_events: vector<types::UiEvent>
   private text_measurer: types::TextMeasurer
   private environment: types::LayoutEnvironment
   private frame_active: bool
@@ -33,52 +37,57 @@ rune InterfaceContext
     @open_stack = []
     @id_index = map<string, size_t>{}
     @scroll_offsets = map<string, types::Dimensions>{}
+    @interaction_runtime = interaction::InteractionRuntime()
+    @frame_input = types::FrameInput()
+    @last_events = []
     @text_measurer = text_measurer
     @environment = types::LayoutEnvironment()
     @frame_active = false
 
 enchanting InterfaceContext
   -- Starts a new layout frame for the given logical viewport dimensions.
-  mut begin_frame = (viewport: types::Dimensions) -> void
-    @begin_frame_env(types::LayoutEnvironment(viewport))
+  mut begin_frame = (viewport: types::Dimensions, input: types::FrameInput = types::FrameInput()) -> void
+    @begin_frame_env(types::LayoutEnvironment(viewport), input)
 
   -- Starts a new layout frame with full responsive environment settings.
-  mut begin_frame_env = (env: types::LayoutEnvironment) -> void
+  mut begin_frame_env = (env: types::LayoutEnvironment, input: types::FrameInput = types::FrameInput()) -> void
     if @frame_active
       assert::fail("begin_frame() called while a frame is already active")
     @nodes.clear()
     @open_stack.clear()
     @id_index.clear()
+    @last_events.clear()
     @environment = env
+    @frame_input = input
     @frame_active = true
 
   -- Opens a horizontal container whose children are arranged left to right.
-  mut open_row = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Row, true, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement())
+  mut open_row = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "", options: types::NodeOptions? = none) -> void
+    @push_node(id, types::Direction::Row, true, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement(), options)
 
   -- Opens a vertical container whose children are arranged top to bottom.
-  mut open_column = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement())
+  mut open_column = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "", options: types::NodeOptions? = none) -> void
+    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement(), options)
 
   -- Opens a grid container with fixed columns or auto-fit minimum tracks.
-  mut open_grid = (style: types::LayoutStyle = types::LayoutStyle(), grid_config: types::GridConfig = types::GridConfig(), id: string = "") -> void
-    @push_node(id, types::Direction::Grid, true, style, false, "", types::TextStyle(), grid_config, false, types::OverlayPlacement())
+  mut open_grid = (style: types::LayoutStyle = types::LayoutStyle(), grid_config: types::GridConfig = types::GridConfig(), id: string = "", options: types::NodeOptions? = none) -> void
+    @push_node(id, types::Direction::Grid, true, style, false, "", types::TextStyle(), grid_config, false, types::OverlayPlacement(), options)
 
   -- Opens an independent root-level overlay tree that escapes parent clips.
-  mut open_overlay = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "", placement: types::OverlayPlacement = types::OverlayPlacement()) -> void
-    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), true, placement)
+  mut open_overlay = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "", placement: types::OverlayPlacement = types::OverlayPlacement(), options: types::NodeOptions? = none) -> void
+    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), true, placement, options)
 
   -- Closes the most recently opened overlay container.
   mut close_overlay = -> void
     @close_container()
 
   -- Adds a leaf box node to the current container (or as root if none is open).
-  mut add_box = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, false, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement())
+  mut add_box = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "", options: types::NodeOptions? = none) -> void
+    @push_node(id, types::Direction::Column, false, style, false, "", types::TextStyle(), types::GridConfig(), false, types::OverlayPlacement(), options)
 
   -- Adds a text leaf node measured by the context's TextMeasurer.
-  mut add_text = (text: string, style: types::LayoutStyle = types::LayoutStyle(), text_style: types::TextStyle = types::TextStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, false, style, true, text, text_style, types::GridConfig(), false, types::OverlayPlacement())
+  mut add_text = (text: string, style: types::LayoutStyle = types::LayoutStyle(), text_style: types::TextStyle = types::TextStyle(), id: string = "", options: types::NodeOptions? = none) -> void
+    @push_node(id, types::Direction::Column, false, style, true, text, text_style, types::GridConfig(), false, types::OverlayPlacement(), options)
 
   -- Closes the most recently opened container.
   mut close_container = -> void
@@ -88,7 +97,7 @@ enchanting InterfaceContext
       assert::fail("close_container() called with no open container")
     @open_stack.pop()
 
-  -- Finalizes the frame tree and runs the multi-pass layout solver.
+  -- Finalizes the frame tree, runs layout, and processes input interaction.
   mut finish_frame = -> void
     if not @frame_active
       assert::fail("finish_frame() called outside an active frame")
@@ -96,6 +105,23 @@ enchanting InterfaceContext
       assert::fail("finish_frame() called with unclosed containers")
     @frame_active = false
     layout::compute_layout( mut @nodes, @environment, @text_measurer, mut @scroll_offsets)
+    @last_events = interaction::process_interaction( mut @interaction_runtime, @nodes, @frame_input, mut @scroll_offsets)
+
+  -- Returns the interaction state (hovered, active, focused, clicked, pressed) for `id`.
+  interaction_state = (id: string) -> types::InteractionState
+    @interaction_runtime.state_for(id)
+
+  -- Returns the owned list of interaction events emitted in the last finished frame.
+  events = -> vector<types::UiEvent>
+    @last_events
+
+  -- Returns the currently focused node id, or empty string if none.
+  focused_id = -> string
+    @interaction_runtime.focused_id
+
+  -- Programmatically sets keyboard focus to `id`.
+  mut set_focus = (id: string) -> void
+    @interaction_runtime.set_focus(id)
 
   -- Adds a scroll delta (in logical pixels) to the retained offset of `id`.
   -- Offsets are clamped to valid scroll bounds on the next finish_frame().
@@ -229,9 +255,13 @@ enchanting InterfaceContext
       assert::fail("node_at() index out of bounds")
     @nodes[index]
 
-  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle, is_text: bool, text: string, text_style: types::TextStyle, grid_config: types::GridConfig, is_overlay: bool, overlay_placement: types::OverlayPlacement) -> void
+  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle, is_text: bool, text: string, text_style: types::TextStyle, grid_config: types::GridConfig, is_overlay: bool, overlay_placement: types::OverlayPlacement, options_opt: types::NodeOptions?) -> void
     if not @frame_active
       assert::fail("UI nodes can only be declared between begin_frame() and finish_frame()")
+
+    mut eff_options = if options_opt.is_some() then options_opt.value() else types::NodeOptions(id)
+    eff_id = if not id.is_empty() then id else eff_options.node_id
+    eff_options.node_id = eff_id
 
     has_parent = ( not is_overlay) and #@open_stack > 0
     if not is_overlay and not has_parent and #@nodes > 0
@@ -240,12 +270,12 @@ enchanting InterfaceContext
     parent_idx: size_t = if has_parent then @open_stack[#@open_stack - 1] else 0
     node_idx: size_t = #@nodes
 
-    if not id.is_empty()
-      if @id_index.contains(id)
-        assert::fail("Duplicate node id: #{id}")
-      _ = @id_index.insert(id, node_idx)
+    if not eff_id.is_empty()
+      if @id_index.contains(eff_id)
+        assert::fail("Duplicate node id: #{eff_id}")
+      _ = @id_index.insert(eff_id, node_idx)
 
-    node = types::LayoutNode(id, direction, is_container, style, has_parent, parent_idx, is_text, text, text_style, grid_config, is_overlay, overlay_placement)
+    node = types::LayoutNode(eff_id, direction, is_container, style, has_parent, parent_idx, is_text, text, text_style, grid_config, is_overlay, overlay_placement, eff_options)
     @nodes.push(node)
 
     if has_parent

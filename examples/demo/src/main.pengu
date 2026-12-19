@@ -1,89 +1,66 @@
--- Minimal Raylib demo showcasing Tesela Milestone 3: Clay-style responsive
--- layout, text wrapping, rounded panels, and decoupled render commands.
+-- Interactive Raylib demo showcasing Tesela Milestone 4: FrameInput,
+-- hit-testing, focus traversal, scroll wheel + scrollbars, and Button widgets.
 
 invoke "std/color"
 invoke "raylib_penguscript/native/raylib.d" as rl
 invoke "raylib_penguscript/src/penguray" as penguray
 invoke "../../../src/lib" as tesela
 invoke "../../../src/types" as types
+invoke "../../../src/widgets/button" as btn
+invoke "./input" as input_adapter
 invoke "./renderer" as renderer
 
 main = -> void
-  window = penguray::Window(960, 640, "Tesela - Raylib Adapter Demo", uint32_t::from(4))
+  window = penguray::Window(960, 640, "Tesela - Interactive Demo", uint32_t::from(4))
   window.set_target_fps(60)
 
   mut ctx = tesela::InterfaceContext(types::TextMeasurer(renderer::measure_text_raylib))
+  mut click_count: int = 0
 
   while not window.should_close()
     viewport = types::Dimensions((window.width()) as double, (window.height()) as double)
-    ctx.begin_frame(viewport)
+    frame_in = input_adapter::poll_frame_input(ref(window))
+    ctx.begin_frame(viewport, frame_in)
 
-    mut root_style = types::LayoutStyle()
-    root_style.width = types::grow_size(1.0)
-    root_style.height = types::grow_size(1.0)
-    root_style.padding = types::uniform_padding(16.0)
-    root_style.gap = 12.0
-    root_style.background_color = color::Color(0.08, 0.09, 0.12, 1.0)
+    root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(16.0)).with_gap(12.0).with_bg(color::Color(0.08, 0.09, 0.12, 1.0))
+    header_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::symmetric_padding(16.0, 12.0)).with_gap(12.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center).with_bg(color::Color(0.13, 0.16, 0.22, 1.0)).with_border(color::Color(0.24, 0.30, 0.42, 1.0), 1.0).with_radius(10.0)
+    actions_style = types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center)
+    body_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_gap(12.0)
+    sidebar_style = types::LayoutStyle().with_size(types::percent_size(0.28).with_bounds(180.0, 320.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(8.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0)
+    list_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(18.0)).with_gap(10.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0).with_overflow(types::Overflow::Visible, types::Overflow::Scroll).with_scrollbar(color::Color(0.45, 0.55, 0.72, 0.8), color::Color(0.16, 0.19, 0.26, 0.6), 8.0, 24.0)
 
-    mut header_style = types::LayoutStyle()
-    header_style.width = types::grow_size(1.0)
-    header_style.padding = types::symmetric_padding(16.0, 12.0)
-    header_style.main_alignment = types::MainAxisAlignment::SpaceBetween
-    header_style.cross_alignment = types::CrossAxisAlignment::Center
-    header_style.background_color = color::Color(0.13, 0.16, 0.22, 1.0)
-    header_style.border_color = color::Color(0.24, 0.30, 0.42, 1.0)
-    header_style.border_width = 1.0
-    header_style.corner_radius = 10.0
-
-    mut body_style = types::LayoutStyle()
-    body_style.width = types::grow_size(1.0)
-    body_style.height = types::grow_size(1.0)
-    body_style.gap = 12.0
-
-    mut sidebar_style = types::LayoutStyle()
-    sidebar_style.width = types::percent_size(0.28).with_bounds(180.0, 320.0)
-    sidebar_style.height = types::grow_size(1.0)
-    sidebar_style.padding = types::uniform_padding(14.0)
-    sidebar_style.gap = 8.0
-    sidebar_style.background_color = color::Color(0.11, 0.13, 0.18, 1.0)
-    sidebar_style.border_color = color::Color(0.22, 0.26, 0.36, 1.0)
-    sidebar_style.border_width = 1.0
-    sidebar_style.corner_radius = 10.0
-
-    mut content_style = types::LayoutStyle()
-    content_style.width = types::grow_size(1.0)
-    content_style.height = types::grow_size(1.0)
-    content_style.padding = types::uniform_padding(18.0)
-    content_style.gap = 12.0
-    content_style.background_color = color::Color(0.11, 0.13, 0.18, 1.0)
-    content_style.border_color = color::Color(0.22, 0.26, 0.36, 1.0)
-    content_style.border_width = 1.0
-    content_style.corner_radius = 10.0
-
-    mut title_cfg = types::TextStyle("", 22.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0))
-    mut badge_cfg = types::TextStyle("", 16.0, false, types::TextAlignment::Right, 0, color::Color(0.55, 0.80, 1.0, 1.0))
-    mut body_cfg = types::TextStyle("", 18.0, true, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.94, 1.0))
-
-    mut text_grow = types::LayoutStyle()
-    text_grow.width = types::grow_size(1.0)
+    title_cfg = types::TextStyle("", 22.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0))
+    body_cfg = types::TextStyle("", 18.0, true, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.94, 1.0))
+    text_grow = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size())
 
     ctx.open_column(root_style, "root")
 
     ctx.open_row(header_style, "header")
-    ctx.add_text("Tesela UI", types::LayoutStyle(), title_cfg)
-    ctx.add_text("Clay-style Layout + Raylib", types::LayoutStyle(), badge_cfg)
+    ctx.add_text("Tesela UI — Clicks: #{click_count}", types::LayoutStyle(), title_cfg)
+    ctx.open_row(actions_style, "actions")
+    if btn::button( mut ctx, "inc_btn", "Increment")
+      click_count += 1
+    if btn::button( mut ctx, "reset_btn", "Reset")
+      click_count = 0
+    ctx.close_container()
     ctx.close_container()
 
     ctx.open_row(body_style, "body")
 
     ctx.open_column(sidebar_style, "sidebar")
-    ctx.add_text("Sidebar", types::LayoutStyle(), title_cfg)
-    ctx.add_text("Percent width (28%) clamped between 180px and 320px.", text_grow, body_cfg)
+    ctx.add_text("Controls", types::LayoutStyle(), title_cfg)
+    ctx.add_text("Click buttons or use Tab + Enter/Space. Scroll the right panel with your mouse wheel.", text_grow, body_cfg)
     ctx.close_container()
 
-    ctx.open_column(content_style, "content")
-    ctx.add_text("Responsive Content Panel", types::LayoutStyle(), title_cfg)
-    ctx.add_text("Resize the window to see Tesela recompute intrinsic sizes, grow allocations, text wrapping, and scissor clips in real time.", text_grow, body_cfg)
+    ctx.open_column(list_style, "content_list")
+    ctx.add_text("Scrollable Feed", types::LayoutStyle(), title_cfg)
+    mut idx: int = 1
+    while idx <= 16
+      row_card = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::uniform_padding(12.0)).with_bg(color::Color(0.15, 0.18, 0.25, 1.0)).with_radius(6.0)
+      ctx.open_column(row_card)
+      ctx.add_text("Row item ##{idx} — Tesela scrollable container with automatic scrollbar", text_grow, body_cfg)
+      ctx.close_container()
+      idx += 1
     ctx.close_container()
 
     ctx.close_container()

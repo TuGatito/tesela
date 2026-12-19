@@ -1,0 +1,144 @@
+-- Unit tests for Tesela Milestone 4: hit-testing, pointer capture, focus
+-- traversal/traps, keyboard activation, scroll-wheel chaining, and Button widget.
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/button" as btn
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_pointer_capture_and_button_click = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  mut clicks: int = 0
+
+  -- Frame 1: pointer hovers button (at 0,0..80,36) and presses.
+  in1 = types::FrameInput(types::Point(20.0, 15.0), true, true, false)
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), in1)
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if btn::button( mut ctx, "save_btn", "Save")
+    clicks += 1
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::equal(clicks, 0, "not clicked yet on press")
+  test::is_true(ctx.interaction_state("save_btn").hovered, "hovered on press")
+  test::is_true(ctx.interaction_state("save_btn").active, "active on press")
+  test::is_true(ctx.interaction_state("save_btn").focused, "focused on press")
+
+  -- Frame 2: release inside button -> Clicked event, button() returns true on Frame 3.
+  in2 = types::FrameInput(types::Point(25.0, 18.0), false, false, true)
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), in2)
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if btn::button( mut ctx, "save_btn", "Save")
+    clicks += 1
+  ctx.close_container()
+  ctx.finish_frame()
+
+  evs2 = ctx.events()
+  test::equal(#evs2, size_t::from(1), "one Clicked event emitted")
+  test::is_true(evs2[0].kind.is_clicked(), "event kind is Clicked")
+  test::equal(evs2[0].node_id, "save_btn", "event node_id is save_btn")
+
+  -- Frame 3: widget sees state.clicked == true.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if btn::button( mut ctx, "save_btn", "Save")
+    clicks += 1
+  ctx.close_container()
+  ctx.finish_frame()
+  test::equal(clicks, 1, "button() returned true after click")
+
+  -- Frame 4-5: press inside, release OUTSIDE -> no click.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(20.0, 15.0), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  btn::button( mut ctx, "save_btn", "Save")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(300.0, 250.0), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  btn::button( mut ctx, "save_btn", "Save")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(ctx.interaction_state("save_btn").clicked, "release outside does not click")
+
+test_tab_focus_trap_and_keyboard_activation = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  mut tab_keys: vector<types::KeyEvent> = []
+  tab_keys.push(types::KeyEvent(types::KeyCode::Tab, false, false))
+
+  -- Overlay with two buttons traps Tab focus away from main button.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(), false, false, false, types::Point(), tab_keys))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  btn::button( mut ctx, "bg_btn", "Background")
+  ctx.close_container()
+
+  ctx.open_overlay(types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(120.0)), "modal", types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center, "", types::OverlaySide::Bottom, 0.0, 0.0, color::Color(0.0, 0.0, 0.0, 0.5)))
+  btn::button( mut ctx, "ok_btn", "OK")
+  btn::button( mut ctx, "cancel_btn", "Cancel")
+  ctx.close_overlay()
+  ctx.finish_frame()
+
+  test::equal(ctx.focused_id(), "ok_btn", "Tab focuses first overlay button")
+
+  -- Enter activates focused ok_btn.
+  mut enter_keys: vector<types::KeyEvent> = []
+  enter_keys.push(types::KeyEvent(types::KeyCode::Enter, false, false))
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(), false, false, false, types::Point(), enter_keys))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  btn::button( mut ctx, "bg_btn", "Background")
+  ctx.close_container()
+  ctx.open_overlay(types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(120.0)), "modal", types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center, "", types::OverlaySide::Bottom, 0.0, 0.0, color::Color(0.0, 0.0, 0.0, 0.5)))
+  btn::button( mut ctx, "ok_btn", "OK")
+  btn::button( mut ctx, "cancel_btn", "Cancel")
+  ctx.close_overlay()
+  ctx.finish_frame()
+
+  test::is_true(ctx.interaction_state("ok_btn").clicked, "Enter activates focused button")
+
+test_wheel_scroll_chaining = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  outer_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)).with_overflow(types::Overflow::Visible, types::Overflow::Scroll)
+  inner_style = types::LayoutStyle().with_size(types::fixed_size(180.0), types::fixed_size(80.0)).with_overflow(types::Overflow::Visible, types::Overflow::Scroll)
+  tall_inner = types::LayoutStyle().with_size(types::fixed_size(160.0), types::fixed_size(120.0))
+  tall_outer = types::LayoutStyle().with_size(types::fixed_size(180.0), types::fixed_size(120.0))
+
+  -- Inner max_scroll_y = 120 - 80 = 40; Outer content = 80 + 120 = 200, max_scroll_y = 100.
+  -- Wheel delta_y = 70 at (20, 20) should scroll inner by 40 and chain remaining 30 to outer.
+  in_wheel = types::FrameInput(types::Point(20.0, 20.0), false, false, false, types::Point(0.0, 70.0))
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), in_wheel)
+  ctx.open_column(outer_style, "outer")
+  ctx.open_column(inner_style, "inner")
+  ctx.add_box(tall_inner, "inner_content")
+  ctx.close_container()
+  ctx.add_box(tall_outer, "outer_spacer")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Run next frame to verify clamped layout offsets.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput())
+  ctx.open_column(outer_style, "outer")
+  ctx.open_column(inner_style, "inner")
+  ctx.add_box(tall_inner, "inner_content")
+  ctx.close_container()
+  ctx.add_box(tall_outer, "outer_spacer")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_near(ctx.scroll_metrics("inner").value().offset_y, 40.0, "inner consumed 40")
+  assert_near(ctx.scroll_metrics("outer").value().offset_y, 30.0, "outer chained remaining 30")
+
+main = -> void
+  test_pointer_capture_and_button_click()
+  test_tab_focus_trap_and_keyboard_activation()
+  test_wheel_scroll_chaining()

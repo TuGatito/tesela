@@ -1,0 +1,34 @@
+-- Raylib input adapter converting penguray Window state into Tesela FrameInput.
+
+realm input_adapter
+
+invoke "std/double"
+invoke "raylib_penguscript/native/raylib.d" as rl
+invoke "raylib_penguscript/src/penguray" as penguray
+invoke "../../../src/types" as types
+
+-- Captures mouse position, primary button transitions, wheel delta, and key
+-- presses from an active penguray Window into a Tesela FrameInput.
+poll_frame_input = (window: ref<penguray::Window>) -> types::FrameInput
+  mpos = window.mouse_position()
+  wheel = window.mouse_wheel_v()
+
+  left_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_LEFT)
+  left_pressed = window.mouse_button_pressed(rl::MouseButton::MOUSE_BUTTON_LEFT)
+  left_released = window.mouse_button_released(rl::MouseButton::MOUSE_BUTTON_LEFT)
+
+  mut keys: vector<types::KeyEvent> = []
+  shift_held = unsafe_or_poll_shift(window)
+  if window.key_pressed(rl::KeyboardKey::KEY_TAB)
+    keys.push(types::KeyEvent(types::KeyCode::Tab, shift_held, false))
+  if window.key_pressed(rl::KeyboardKey::KEY_ENTER)
+    keys.push(types::KeyEvent(types::KeyCode::Enter, shift_held, false))
+  if window.key_pressed(rl::KeyboardKey::KEY_SPACE)
+    keys.push(types::KeyEvent(types::KeyCode::Space, shift_held, false))
+  if window.key_pressed(rl::KeyboardKey::KEY_ESCAPE)
+    keys.push(types::KeyEvent(types::KeyCode::Escape, shift_held, false))
+
+  types::FrameInput(types::Point(mpos.x as double, mpos.y as double), left_down, left_pressed, left_released, types::Point(-(wheel.x as double) * 32.0, -(wheel.y as double) * 32.0), keys, "")
+
+private unsafe_or_poll_shift = (window: ref<penguray::Window>) -> bool
+  window.key_down(rl::KeyboardKey::KEY_LEFT_SHIFT) or window.key_down(rl::KeyboardKey::KEY_RIGHT_SHIFT)

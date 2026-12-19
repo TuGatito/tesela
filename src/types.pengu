@@ -53,6 +53,10 @@ enchanting Rect
     bottom = (@y + @height).min(other.y + other.height)
     Rect(left, top, (right - left).max(0.0), (bottom - top).max(0.0))
 
+  -- Returns true if `point` lies inside this rectangle (inclusive of edges).
+  contains = (point: Point) -> bool
+    @width > 0.0 and @height > 0.0 and point.x >= @x and point.x <= @x + @width and point.y >= @y and point.y <= @y + @height
+
 -- Inner spacing around a container's children in logical pixels.
 rune Padding
   left: double
@@ -844,9 +848,161 @@ rune OverlayPlacement
     @offset_y = offset_y
     @scrim_color = scrim_color
 
+-- Backend-agnostic keyboard key codes for focus navigation and activation.
+omen KeyCode
+  Tab
+  Enter
+  Space
+  Escape
+  Up
+  Down
+  Left
+  Right
+  Home
+  End
+  PageUp
+  PageDown
+  Backspace
+  Delete
+  Other
+
+enchanting KeyCode
+  is_tab = -> bool
+    match @
+      when KeyCode::Tab then true
+      else
+        false
+
+  is_enter = -> bool
+    match @
+      when KeyCode::Enter then true
+      else
+        false
+
+  is_space = -> bool
+    match @
+      when KeyCode::Space then true
+      else
+        false
+
+  is_escape = -> bool
+    match @
+      when KeyCode::Escape then true
+      else
+        false
+
+  is_activate = -> bool
+    match @
+      when KeyCode::Enter then true
+      when KeyCode::Space then true
+      else
+        false
+
+-- A single key press event with modifier flags.
+rune KeyEvent
+  key: KeyCode
+  shift: bool
+  ctrl: bool
+
+  constructor(key: KeyCode = KeyCode::Other, shift: bool = false, ctrl: bool = false)
+    @key = key
+    @shift = shift
+    @ctrl = ctrl
+
+-- Generic per-frame input snapshot supplied by the host backend (Raylib, SDL, etc.).
+rune FrameInput
+  pointer_position: Point
+  pointer_down: bool
+  pointer_just_pressed: bool
+  pointer_just_released: bool
+  wheel_delta: Point
+  key_events: vector<KeyEvent>
+  text_input: string
+
+  constructor(pointer_position: Point = Point(-100000.0, -100000.0), pointer_down: bool = false, pointer_just_pressed: bool = false, pointer_just_released: bool = false, wheel_delta: Point = Point(), key_events: vector<KeyEvent> = [], text_input: string = "")
+    @pointer_position = pointer_position
+    @pointer_down = pointer_down
+    @pointer_just_pressed = pointer_just_pressed
+    @pointer_just_released = pointer_just_released
+    @wheel_delta = wheel_delta
+    @key_events = key_events
+    @text_input = text_input
+
+-- Interaction options attached to a UI node.
+rune NodeOptions
+  node_id: string
+  focusable: bool
+  clickable: bool
+  blocks_pointer: bool
+  scroll_wheel_speed: double
+
+  constructor(node_id: string = "", focusable: bool = false, clickable: bool = false, blocks_pointer: bool = false, scroll_wheel_speed: double = 32.0)
+    @node_id = node_id
+    @focusable = focusable
+    @clickable = clickable
+    @blocks_pointer = blocks_pointer
+    @scroll_wheel_speed = scroll_wheel_speed
+
+-- Retained and per-frame interaction flags for a node.
+rune InteractionState
+  hovered: bool
+  active: bool
+  focused: bool
+  clicked: bool
+  pressed: bool
+
+  constructor(hovered: bool = false, active: bool = false, focused: bool = false, clicked: bool = false, pressed: bool = false)
+    @hovered = hovered
+    @active = active
+    @focused = focused
+    @clicked = clicked
+    @pressed = pressed
+
+-- Kind of UI interaction event emitted at the end of a frame.
+omen EventKind
+  Clicked
+  FocusGained
+  FocusLost
+  Scrolled
+
+enchanting EventKind
+  is_clicked = -> bool
+    match @
+      when EventKind::Clicked then true
+      else
+        false
+
+  is_focus_gained = -> bool
+    match @
+      when EventKind::FocusGained then true
+      else
+        false
+
+  is_focus_lost = -> bool
+    match @
+      when EventKind::FocusLost then true
+      else
+        false
+
+  is_scrolled = -> bool
+    match @
+      when EventKind::Scrolled then true
+      else
+        false
+
+-- Owned interaction event produced by InterfaceContext.
+rune UiEvent
+  kind: EventKind
+  node_id: string
+
+  constructor(kind: EventKind = EventKind::Clicked, node_id: string = "")
+    @kind = kind
+    @node_id = node_id
+
 -- Internal node stored in the per-frame layout arena.
 rune LayoutNode
   id: string
+  options: NodeOptions
   direction: Direction
   is_container: bool
   is_overlay: bool
@@ -876,8 +1032,9 @@ rune LayoutNode
   clip_rect: Rect
   scroll_metrics: ScrollMetrics
 
-  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = 0, is_text: bool = false, text: string = "", text_style: TextStyle = TextStyle(), grid_config: GridConfig = GridConfig(), is_overlay: bool = false, overlay_placement: OverlayPlacement = OverlayPlacement())
+  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = 0, is_text: bool = false, text: string = "", text_style: TextStyle = TextStyle(), grid_config: GridConfig = GridConfig(), is_overlay: bool = false, overlay_placement: OverlayPlacement = OverlayPlacement(), options: NodeOptions = NodeOptions())
     @id = id
+    @options = options
     @direction = direction
     @is_container = is_container
     @is_overlay = is_overlay

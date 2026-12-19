@@ -1,0 +1,300 @@
+-- Generic hit-testing, pointer capture, focus traversal, and scroll-wheel
+-- interaction engine for Tesela.
+--
+-- Operates purely on laid-out LayoutNode arenas and FrameInput snapshots with
+-- no windowing or rendering backend dependencies.
+
+realm interaction
+
+invoke "std/double"
+invoke "std/map"
+invoke "./types" as types
+
+-- Retained interaction state across frames.
+rune InteractionRuntime
+  hovered_id: string
+  active_id: string
+  focused_id: string
+  last_clicked_id: string
+  last_pressed_id: string
+
+  constructor()
+    @hovered_id = ""
+    @active_id = ""
+    @focused_id = ""
+    @last_clicked_id = ""
+    @last_pressed_id = ""
+
+enchanting InteractionRuntime
+  -- Returns the current interaction flags for a node id.
+  state_for = (id: string) -> types::InteractionState
+    if id.is_empty()
+      return types::InteractionState()
+    types::InteractionState(id == @hovered_id, id == @active_id, id == @focused_id, id == @last_clicked_id, id == @last_pressed_id)
+
+  -- Clears focus if the focused node no longer exists or manually reset.
+  mut set_focus = (id: string) -> void
+    @focused_id = id
+
+-- Evaluates pointer hit-testing, capture, focus, keyboard activation, and
+-- scroll-wheel chaining for the current laid-out tree and input snapshot.
+process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutNode>, input: types::FrameInput, mut scroll_offsets: map<string, types::Dimensions>) -> vector<types::UiEvent>
+  mut events: vector<types::UiEvent> = []
+  rt.last_clicked_id = ""
+  rt.last_pressed_id = ""
+
+  if #nodes == 0
+    rt.hovered_id = ""
+    return events
+
+  top_idx = hit_test_topmost(nodes, input.pointer_position)
+  if top_idx.is_some()
+    hit_node = nodes[top_idx.value()]
+    if hit_node.options.clickable or hit_node.options.focusable
+      rt.hovered_id = hit_node.id
+    else
+      rt.hovered_id = ""
+  else
+    rt.hovered_id = ""
+
+  if input.pointer_just_pressed
+    rt.active_id = rt.hovered_id
+    rt.last_pressed_id = rt.hovered_id
+    if top_idx.is_some() and nodes[top_idx.value()].options.focusable
+      next_focus = nodes[top_idx.value()].id
+      apply_focus_change( mut rt, next_focus, mut events)
+    else
+      apply_focus_change( mut rt, "", mut events)
+
+  if input.pointer_just_released
+    if not rt.active_id.is_empty() and rt.hovered_id == rt.active_id
+      rt.last_clicked_id = rt.active_id
+      events.push(types::UiEvent(types::EventKind::Clicked, rt.active_id))
+    rt.active_id = ""
+
+  mut k: size_t = 0
+  while k < #input.key_events
+    kev = input.key_events[k]
+    if kev.key.is_tab()
+      advance_focus( mut rt, nodes, kev.shift, mut events)
+    else if kev.key.is_activate() and not rt.focused_id.is_empty()
+      rt.last_clicked_id = rt.focused_id
+      events.push(types::UiEvent(types::EventKind::Clicked, rt.focused_id))
+    k += 1
+
+  if input.wheel_delta.x != 0.0 or input.wheel_delta.y != 0.0
+    apply_wheel_scroll(nodes, input.pointer_position, input.wheel_delta, mut scroll_offsets, mut events)
+
+  events
+
+private apply_focus_change = ( mut rt: InteractionRuntime, next_id: string, mut events: vector<types::UiEvent>) -> void
+  if next_id == rt.focused_id
+    return
+  if not rt.focused_id.is_empty()
+    events.push(types::UiEvent(types::EventKind::FocusLost, rt.focused_id))
+  rt.focused_id = next_id
+  if not rt.focused_id.is_empty()
+    events.push(types::UiEvent(types::EventKind::FocusGained, rt.focused_id))
+
+private advance_focus = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutNode>, reverse: bool, mut events: vector<types::UiEvent>) -> void
+  focusables = collect_focusable_ids(nodes)
+  if #focusables == 0
+    return
+
+  mut cur_pos: size_t? = none
+  mut i: size_t = 0
+  while i < #focusables
+    if focusables[i] == rt.focused_id
+      cur_pos = i
+      break
+    i += 1
+
+  mut next_idx: size_t = 0
+  if cur_pos.is_none()
+    next_idx = if reverse then #focusables - 1 else 0
+  else
+    pos = cur_pos.value()
+    if reverse
+      next_idx = if pos == 0 then #focusables - 1 else pos - 1
+    else
+      next_idx = if pos + 1 >= #focusables then 0 else pos + 1
+
+  apply_focus_change( mut rt, focusables[next_idx], mut events)
+
+-- Returns the topmost interactive or pointer-blocking node index at `point`.
+hit_test_topmost = (nodes: vector<types::LayoutNode>, point: types::Point) -> size_t?
+  if #nodes == 0
+    return none
+
+  roots = sorted_roots_ascending(nodes)
+  mut r_idx: size_t = #roots
+  while r_idx > 0
+    r_idx -= 1
+    root_i = roots[r_idx]
+    hit = hit_test_subtree(nodes, root_i, point)
+    if hit.is_some()
+      return hit
+    root_node = nodes[root_i]
+    if root_node.is_overlay and root_node.overlay_placement.scrim_color.is_some() and root_node.clip_rect.contains(point)
+      return none
+  none
+
+-- Returns the deepest scrollable node index under `point`, respecting overlays.
+hit_test_scrollable = (nodes: vector<types::LayoutNode>, point: types::Point) -> size_t?
+  if #nodes == 0
+    return none
+
+  roots = sorted_roots_ascending(nodes)
+  mut r_idx: size_t = #roots
+  while r_idx > 0
+    r_idx -= 1
+    root_i = roots[r_idx]
+    hit = hit_test_scrollable_subtree(nodes, root_i, point)
+    if hit.is_some()
+      return hit
+    root_node = nodes[root_i]
+    if root_node.is_overlay and root_node.overlay_placement.scrim_color.is_some() and root_node.clip_rect.contains(point)
+      return none
+  none
+
+private hit_test_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, point: types::Point) -> size_t?
+  node = nodes[node_idx]
+  sorted_children = sorted_children_ascending(nodes, node.children)
+  mut c: size_t = #sorted_children
+  while c > 0
+    c -= 1
+    child_hit = hit_test_subtree(nodes, sorted_children[c], point)
+    if child_hit.is_some()
+      return child_hit
+
+  if node.is_visible() and node.visible_rect().contains(point)
+    if node.options.clickable or node.options.focusable or node.options.blocks_pointer
+      return node_idx
+  none
+
+private hit_test_scrollable_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, point: types::Point) -> size_t?
+  node = nodes[node_idx]
+  sorted_children = sorted_children_ascending(nodes, node.children)
+  mut c: size_t = #sorted_children
+  while c > 0
+    c -= 1
+    child_hit = hit_test_scrollable_subtree(nodes, sorted_children[c], point)
+    if child_hit.is_some()
+      return child_hit
+
+  if(node.style.overflow_x.scrolls() or node.style.overflow_y.scrolls()) and node.is_visible() and node.visible_rect().contains(point)
+    return node_idx
+  none
+
+private apply_wheel_scroll = (nodes: vector<types::LayoutNode>, point: types::Point, delta: types::Point, mut scroll_offsets: map<string, types::Dimensions>, mut events: vector<types::UiEvent>) -> void
+  start_opt = hit_test_scrollable(nodes, point)
+  if start_opt.is_none()
+    return
+
+  mut rem_x = delta.x
+  mut rem_y = delta.y
+  mut cur = start_opt.value()
+  mut guard: size_t = 0
+
+  while guard < #nodes and(rem_x.abs() > 0.0001 or rem_y.abs() > 0.0001)
+    node = nodes[cur]
+    if(node.style.overflow_x.scrolls() or node.style.overflow_y.scrolls()) and not node.id.is_empty()
+      sm = node.scroll_metrics
+      existing = scroll_offsets.get(node.id)
+      cur_off = if existing.is_some() then existing.value() else types::Dimensions(sm.offset_x, sm.offset_y)
+
+      mut new_x = cur_off.width
+      mut new_y = cur_off.height
+      if node.style.overflow_x.scrolls() and sm.max_scroll_x > 0.0
+        clamped_x = (cur_off.width + rem_x).clamp(0.0, sm.max_scroll_x)
+        consumed_x = clamped_x - cur_off.width
+        new_x = clamped_x
+        rem_x -= consumed_x
+
+      if node.style.overflow_y.scrolls() and sm.max_scroll_y > 0.0
+        clamped_y = (cur_off.height + rem_y).clamp(0.0, sm.max_scroll_y)
+        consumed_y = clamped_y - cur_off.height
+        new_y = clamped_y
+        rem_y -= consumed_y
+
+      if(new_x - cur_off.width).abs() > 0.0001 or(new_y - cur_off.height).abs() > 0.0001
+        next_off = types::Dimensions(new_x, new_y)
+        if node.id in scroll_offsets
+          scroll_offsets[node.id] = next_off
+        else
+          _ = scroll_offsets.insert(node.id, next_off)
+        events.push(types::UiEvent(types::EventKind::Scrolled, node.id))
+
+    if not node.has_parent
+      break
+    cur = node.parent_index
+    guard += 1
+
+private collect_focusable_ids = (nodes: vector<types::LayoutNode>) -> vector<string>
+  -- If an overlay has focusable nodes, trap focus inside the topmost overlay.
+  roots = sorted_roots_ascending(nodes)
+  if #roots > 0
+    top_root = roots[#roots - 1]
+    if nodes[top_root].is_overlay
+      mut overlay_ids: vector<string> = []
+      collect_focusable_in_subtree(nodes, top_root, mut overlay_ids)
+      if #overlay_ids > 0
+        return overlay_ids
+
+  mut all_ids: vector<string> = []
+  mut i: size_t = 0
+  while i < #nodes
+    n = nodes[i]
+    if n.options.focusable and not n.id.is_empty()
+      all_ids.push(n.id)
+    i += 1
+  all_ids
+
+private collect_focusable_in_subtree = (nodes: vector<types::LayoutNode>, idx: size_t, mut out: vector<string>) -> void
+  n = nodes[idx]
+  if n.options.focusable and not n.id.is_empty()
+    out.push(n.id)
+  mut c: size_t = 0
+  while c < #n.children
+    collect_focusable_in_subtree(nodes, n.children[c], mut out)
+    c += 1
+
+private sorted_roots_ascending = (nodes: vector<types::LayoutNode>) -> vector<size_t>
+  mut roots: vector<size_t> = []
+  mut i: size_t = 0
+  while i < #nodes
+    if not nodes[i].has_parent
+      roots.push(i)
+    i += 1
+  sort_by_z(nodes, mut roots)
+  roots
+
+private sorted_children_ascending = (nodes: vector<types::LayoutNode>, children: vector<size_t>) -> vector<size_t>
+  mut out: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #children
+    out.push(children[c])
+    c += 1
+  sort_by_z(nodes, mut out)
+  out
+
+private sort_by_z = (nodes: vector<types::LayoutNode>, mut indices: vector<size_t>) -> void
+  mut i: size_t = 1
+  while i < #indices
+    key = indices[i]
+    key_node = nodes[key]
+    mut j = i
+    while j > 0
+      prev = indices[j - 1]
+      prev_node = nodes[prev]
+      mut swap_needed: bool = false
+      if prev_node.style.z_index > key_node.style.z_index
+        swap_needed = true
+      else if prev_node.style.z_index == key_node.style.z_index and prev_node.is_overlay and not key_node.is_overlay
+        swap_needed = true
+      if not swap_needed
+        break
+      indices[j] = prev
+      j -= 1
+    indices[j] = key
+    i += 1

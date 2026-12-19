@@ -1,0 +1,60 @@
+-- Reusable immediate-mode Button widget built on Tesela's core layout and
+-- interaction primitives.
+
+realm button
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for a Tesela button.
+rune ButtonTheme
+  base_bg: color::Color?
+  hover_bg: color::Color?
+  active_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  font_size: double
+
+  constructor(base_bg: color::Color? = none, hover_bg: color::Color? = none, active_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, padding: types::Padding = types::Padding(16.0, 16.0, 10.0, 10.0), corner_radius: double = 8.0, border_width: double = 1.0, font_size: double = 16.0)
+    @base_bg = base_bg
+    @hover_bg = hover_bg
+    @active_bg = active_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @font_size = font_size
+
+-- Declares an interactive, focusable button and returns true when clicked.
+button = ( mut ctx: tesela::InterfaceContext, id: string, label: string, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ButtonTheme = ButtonTheme()) -> bool
+  state = ctx.interaction_state(id)
+
+  default_base = color::Color(0.20, 0.25, 0.34, 1.0)
+  default_hover = color::Color(0.26, 0.33, 0.45, 1.0)
+  default_active = color::Color(0.16, 0.20, 0.28, 1.0)
+  default_border = color::Color(0.34, 0.41, 0.54, 1.0)
+  default_focus = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_text = color::Color(0.96, 0.98, 1.0, 1.0)
+
+  bg = if state.active then( if theme.active_bg.is_some() then theme.active_bg.value() else default_active) else if state.hovered then( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hover) else( if theme.base_bg.is_some() then theme.base_bg.value() else default_base)
+  bc = if state.focused then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  mut btn_style = base_style.with_padding(theme.padding).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  if state.active
+    btn_style = btn_style.with_offset(0.0, 1.0)
+
+  txt_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc)
+  opts = types::NodeOptions(id, true, true, true)
+
+  ctx.open_row(btn_style, id, opts)
+  ctx.add_text(label, types::LayoutStyle(), txt_cfg)
+  ctx.close_container()
+  state.clicked
