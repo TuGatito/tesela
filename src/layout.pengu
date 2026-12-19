@@ -105,13 +105,8 @@ measure_intrinsic_pass = ( mut nodes: vector<types::LayoutNode>) -> void
     gap = node.style.gap.max(0.0)
     cross_gap = node.style.cross_gap.max(0.0)
 
-    mut flow_indices: vector<size_t> = []
+    flow_indices = collect_sorted_flow_indices(nodes, node.children)
     mut c: size_t = 0
-    while c < #node.children
-      child_idx = node.children[c]
-      if not nodes[child_idx].style.position_type.is_absolute()
-        flow_indices.push(child_idx)
-      c += 1
 
     flow_count: size_t = #flow_indices
 
@@ -325,13 +320,8 @@ private resolve_single_line_children = ( mut nodes: vector<types::LayoutNode>, p
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
 
-  mut flow_indices: vector<size_t> = []
+  flow_indices = collect_sorted_flow_indices(nodes, parent_node.children)
   mut c: size_t = 0
-  while c < #parent_node.children
-    child_idx = parent_node.children[c]
-    if not nodes[child_idx].style.position_type.is_absolute()
-      flow_indices.push(child_idx)
-    c += 1
 
   flow_count: size_t = #flow_indices
   if flow_count == 0
@@ -405,13 +395,8 @@ private resolve_grid_children = ( mut nodes: vector<types::LayoutNode>, parent_i
   gap = parent_node.style.gap.max(0.0)
   cross_gap = parent_node.style.cross_gap.max(0.0)
 
-  mut flow_indices: vector<size_t> = []
+  flow_indices = collect_sorted_flow_indices(nodes, parent_node.children)
   mut c: size_t = 0
-  while c < #parent_node.children
-    child_idx = parent_node.children[c]
-    if not nodes[child_idx].style.position_type.is_absolute()
-      flow_indices.push(child_idx)
-    c += 1
 
   flow_count: size_t = #flow_indices
   if flow_count == 0
@@ -505,13 +490,8 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
 
-  mut flow_indices: vector<size_t> = []
+  flow_indices = collect_sorted_flow_indices(nodes, parent_node.children)
   mut c: size_t = 0
-  while c < #parent_node.children
-    child_idx = parent_node.children[c]
-    if not nodes[child_idx].style.position_type.is_absolute()
-      flow_indices.push(child_idx)
-    c += 1
 
   flow_count: size_t = #flow_indices
   if flow_count == 0
@@ -682,7 +662,7 @@ position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensi
   position_pass_filtered( mut nodes, viewport, mut scroll_offsets, false)
   position_pass_filtered( mut nodes, viewport, mut scroll_offsets, true)
 
-private position_pass_filtered = (mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>, overlays_only: bool) -> void
+private position_pass_filtered = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>, overlays_only: bool) -> void
   mut i: size_t = 0
   while i < #nodes
     mut parent_node = nodes[i]
@@ -698,6 +678,8 @@ private position_pass_filtered = (mut nodes: vector<types::LayoutNode>, viewport
       else
         parent_node.x = 0.0
         parent_node.y = 0.0
+      parent_node.x += parent_node.style.visual_offset.x
+      parent_node.y += parent_node.style.visual_offset.y
       parent_node.clip_rect = types::Rect(0.0, 0.0, viewport.width, viewport.height)
       nodes[i] = parent_node
 
@@ -768,11 +750,38 @@ private position_pass_filtered = (mut nodes: vector<types::LayoutNode>, viewport
         child.y -= scroll_y
         if child.style.position_type.is_sticky()
           child.y = clamp_sticky_y(nodes, i, child.y, child.resolved_height, child.style.sticky_inset)
+      child.x += child.style.visual_offset.x
+      child.y += child.style.visual_offset.y
       child.clip_rect = child_clip
       nodes[child_idx] = child
       c += 1
 
     i += 1
+
+-- Collects non-absolute child indices and stably sorts them by LayoutStyle.order.
+private collect_sorted_flow_indices = (nodes: vector<types::LayoutNode>, children: vector<size_t>) -> vector<size_t>
+  mut out: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #children
+    idx = children[c]
+    if not nodes[idx].style.position_type.is_absolute()
+      out.push(idx)
+    c += 1
+
+  mut i: size_t = 1
+  while i < #out
+    key = out[i]
+    key_order = nodes[key].style.order
+    mut j = i
+    while j > 0
+      prev = out[j - 1]
+      if nodes[prev].style.order <= key_order
+        break
+      out[j] = prev
+      j -= 1
+    out[j] = key
+    i += 1
+  out
 
 private is_node_in_overlay_tree = (nodes: vector<types::LayoutNode>, idx: size_t) -> bool
   mut cur = idx
@@ -860,7 +869,7 @@ private resolve_absolute_coord = (origin: double, parent_inner: double, child_si
 private clamp_sticky_y = (nodes: vector<types::LayoutNode>, parent_idx: size_t, child_y: double, child_h: double, sticky_inset: double) -> double
   parent_node = nodes[parent_idx]
   pb = parent_node.style.effective_border_inset()
-  parent_bottom_limit = if parent_node.style.overflow_y.scrolls() then (parent_node.y + parent_node.style.padding.top + pb + parent_node.scroll_metrics.content_height - parent_node.scroll_metrics.offset_y - child_h) else (parent_node.y + parent_node.resolved_height - parent_node.style.padding.bottom - pb - child_h)
+  parent_bottom_limit = if parent_node.style.overflow_y.scrolls() then(parent_node.y + parent_node.style.padding.top + pb + parent_node.scroll_metrics.content_height - parent_node.scroll_metrics.offset_y - child_h) else(parent_node.y + parent_node.resolved_height - parent_node.style.padding.bottom - pb - child_h)
 
   mut cur = parent_idx
   mut guard: size_t = 0
@@ -889,13 +898,8 @@ private position_single_line_children = ( mut nodes: vector<types::LayoutNode>, 
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
 
-  mut flow_indices: vector<size_t> = []
+  flow_indices = collect_sorted_flow_indices(nodes, parent_node.children)
   mut c: size_t = 0
-  while c < #parent_node.children
-    child_idx = parent_node.children[c]
-    if not nodes[child_idx].style.position_type.is_absolute()
-      flow_indices.push(child_idx)
-    c += 1
 
   flow_count: size_t = #flow_indices
   if flow_count == 0
@@ -960,13 +964,8 @@ private position_grid_children = ( mut nodes: vector<types::LayoutNode>, parent_
   gap = parent_node.style.gap.max(0.0)
   cross_gap = parent_node.style.cross_gap.max(0.0)
 
-  mut flow_indices: vector<size_t> = []
+  flow_indices = collect_sorted_flow_indices(nodes, parent_node.children)
   mut c: size_t = 0
-  while c < #parent_node.children
-    child_idx = parent_node.children[c]
-    if not nodes[child_idx].style.position_type.is_absolute()
-      flow_indices.push(child_idx)
-    c += 1
 
   flow_count: size_t = #flow_indices
   if flow_count == 0
@@ -1045,13 +1044,8 @@ private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, pare
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
 
-  mut flow_indices: vector<size_t> = []
+  flow_indices = collect_sorted_flow_indices(nodes, parent_node.children)
   mut c: size_t = 0
-  while c < #parent_node.children
-    child_idx = parent_node.children[c]
-    if not nodes[child_idx].style.position_type.is_absolute()
-      flow_indices.push(child_idx)
-    c += 1
 
   flow_count: size_t = #flow_indices
   if flow_count == 0

@@ -624,12 +624,18 @@ rune LayoutStyle
   insets: InsetEdges
   sticky_inset: double
   z_index: int
+  order: int
+  visual_offset: Point
   aspect_ratio: double
   background_color: color::Color?
   border_color: color::Color?
   border_width: double
   corner_radius: double
   opacity: double
+  scrollbar_width: double
+  scrollbar_min_thumb: double
+  scrollbar_track_color: color::Color?
+  scrollbar_thumb_color: color::Color?
 
   constructor()
     @width = Size()
@@ -649,12 +655,18 @@ rune LayoutStyle
     @insets = InsetEdges()
     @sticky_inset = 0.0
     @z_index = 0
+    @order = 0
+    @visual_offset = Point()
     @aspect_ratio = 0.0
     @background_color = none
     @border_color = none
     @border_width = 0.0
     @corner_radius = 0.0
     @opacity = 1.0
+    @scrollbar_width = 8.0
+    @scrollbar_min_thumb = 20.0
+    @scrollbar_track_color = none
+    @scrollbar_thumb_color = none
 
 enchanting LayoutStyle
   -- Returns the effective single-side border inset (0.0 if no border is set).
@@ -745,6 +757,27 @@ enchanting LayoutStyle
     next.insets = edges
     next
 
+  -- Returns a copy with updated flow order.
+  with_order = (o: int) -> LayoutStyle
+    mut next = @
+    next.order = o
+    next
+
+  -- Returns a copy with updated visual offset (applied after flow layout).
+  with_offset = (dx: double, dy: double) -> LayoutStyle
+    mut next = @
+    next.visual_offset = Point(dx, dy)
+    next
+
+  -- Returns a copy with opt-in scrollbar styling.
+  with_scrollbar = (thumb: color::Color, track: color::Color? = none, width: double = 8.0, min_thumb: double = 20.0) -> LayoutStyle
+    mut next = @
+    next.scrollbar_thumb_color = thumb
+    next.scrollbar_track_color = track
+    next.scrollbar_width = width
+    next.scrollbar_min_thumb = min_thumb
+    next
+
 -- Preferred side for an anchored overlay (dropdown, tooltip, popover).
 omen OverlaySide
   Bottom
@@ -789,14 +822,16 @@ rune OverlayPlacement
   side: OverlaySide
   offset_x: double
   offset_y: double
+  scrim_color: color::Color?
 
-  constructor(horizontal: MainAxisAlignment = MainAxisAlignment::Start, vertical: MainAxisAlignment = MainAxisAlignment::Start, anchor_id: string = "", side: OverlaySide = OverlaySide::Bottom, offset_x: double = 0.0, offset_y: double = 0.0)
+  constructor(horizontal: MainAxisAlignment = MainAxisAlignment::Start, vertical: MainAxisAlignment = MainAxisAlignment::Start, anchor_id: string = "", side: OverlaySide = OverlaySide::Bottom, offset_x: double = 0.0, offset_y: double = 0.0, scrim_color: color::Color? = none)
     @horizontal = horizontal
     @vertical = vertical
     @anchor_id = anchor_id
     @side = side
     @offset_x = offset_x
     @offset_y = offset_y
+    @scrim_color = scrim_color
 
 -- Internal node stored in the per-frame layout arena.
 rune LayoutNode
@@ -861,3 +896,12 @@ enchanting LayoutNode
   -- Returns the final resolved bounding rectangle in logical pixels.
   final_rect = -> Rect
     Rect(@x, @y, @resolved_width, @resolved_height)
+
+  -- Returns the intersection of the node's bounding rectangle with its clip_rect.
+  visible_rect = -> Rect
+    @final_rect().intersect(@clip_rect)
+
+  -- Returns true if any portion of the node is visible inside its clip_rect.
+  is_visible = -> bool
+    v = @visible_rect()
+    v.width > 0.0 and v.height > 0.0

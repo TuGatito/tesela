@@ -116,6 +116,60 @@ enchanting InterfaceContext
     else
       _ = @scroll_offsets.insert(id, next_offset)
 
+  -- Adjusts retained scroll offsets of scrollable ancestors so `id` is visible
+  -- within their scrollports (with optional padding), effective on next frame.
+  mut scroll_into_view = (id: string, padding_pixels: double = 0.0) -> void
+    if id.is_empty() or @frame_active
+      return
+    found = @id_index.get(id)
+    if found.is_none()
+      return
+    target = @nodes[found.value()]
+    if not target.has_parent
+      return
+
+    pad = padding_pixels.max(0.0)
+    mut t_left = target.x - pad
+    mut t_right = target.x + target.resolved_width + pad
+    mut t_top = target.y - pad
+    mut t_bottom = target.y + target.resolved_height + pad
+
+    mut cur = target.parent_index
+    mut guard: size_t = 0
+    while guard < #@nodes
+      anc = @nodes[cur]
+      mut dx: double = 0.0
+      mut dy: double = 0.0
+      b = anc.style.effective_border_inset()
+      inner_x = anc.x + anc.style.padding.left + b
+      inner_y = anc.y + anc.style.padding.top + b
+      inner_w = (anc.resolved_width - anc.style.padding.horizontal_sum() - b * 2.0).max(0.0)
+      inner_h = (anc.resolved_height - anc.style.padding.vertical_sum() - b * 2.0).max(0.0)
+
+      if anc.style.overflow_x.scrolls()
+        if t_left < inner_x
+          dx = t_left - inner_x
+        else if t_right > inner_x + inner_w
+          dx = t_right - (inner_x + inner_w)
+
+      if anc.style.overflow_y.scrolls()
+        if t_top < inner_y
+          dy = t_top - inner_y
+        else if t_bottom > inner_y + inner_h
+          dy = t_bottom - (inner_y + inner_h)
+
+      if not anc.id.is_empty() and(dx != 0.0 or dy != 0.0)
+        @scroll_node(anc.id, dx, dy)
+        t_left -= dx
+        t_right -= dx
+        t_top -= dy
+        t_bottom -= dy
+
+      if not anc.has_parent
+        break
+      cur = anc.parent_index
+      guard += 1
+
   -- Returns the resolved bounding rectangle for a node declared with `id`.
   node_rect = (id: string) -> types::Rect?
     if id.is_empty()

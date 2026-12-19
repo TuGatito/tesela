@@ -1,0 +1,100 @@
+-- Unit tests for third-audit improvements: scrollbar commands, scroll_into_view,
+-- overlay scrim_color, LayoutStyle.order, visual_offset, and visible_rect.
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+assert_rect = (actual: types::Rect, x: double, y: double, w: double, h: double, label: string) -> void
+  assert_near(actual.x, x, "#{label}.x")
+  assert_near(actual.y, y, "#{label}.y")
+  assert_near(actual.width, w, "#{label}.width")
+  assert_near(actual.height, h, "#{label}.height")
+
+test_scrollbars_and_scroll_into_view = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  list_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)).with_overflow(types::Overflow::Visible, types::Overflow::Scroll).with_scrollbar(color::Color(1.0, 1.0, 1.0, 1.0), color::Color(0.2, 0.2, 0.2, 1.0), 8.0, 20.0)
+  item_style = types::LayoutStyle().with_size(types::fixed_size(180.0), types::fixed_size(50.0))
+
+  -- Frame 1: 4 items * 50px = 200px content; viewport_h = 100px -> thumb_h = 50px at y = 0.
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+  ctx.open_column(list_style, "list")
+  ctx.add_box(item_style, "i1")
+  ctx.add_box(item_style, "i2")
+  ctx.add_box(item_style, "i3")
+  ctx.add_box(item_style, "i4")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  cmds1 = ctx.render_commands()
+  test::equal(#cmds1, size_t::from(2), "scrollbar track + thumb commands")
+  track1 = cmds1[0].as_rectangle().value()
+  thumb1 = cmds1[1].as_rectangle().value()
+  assert_rect(track1.rect, 192.0, 0.0, 8.0, 100.0, "sb.track")
+  assert_rect(thumb1.rect, 192.0, 0.0, 8.0, 50.0, "sb.thumb_top")
+
+  -- i4 is below the fold (y = 150..200), so visible_rect() is empty.
+  test::is_false(ctx.node_at(size_t::from(4)).is_visible(), "i4 hidden before scroll_into_view")
+
+  -- Scroll i4 into view and run Frame 2.
+  ctx.scroll_into_view("i4", 0.0)
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+  ctx.open_column(list_style, "list")
+  ctx.add_box(item_style, "i1")
+  ctx.add_box(item_style, "i2")
+  ctx.add_box(item_style, "i3")
+  ctx.add_box(item_style, "i4")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_rect(ctx.node_rect("i4").value(), 0.0, 50.0, 180.0, 50.0, "i4_scrolled_into_view")
+  test::is_true(ctx.node_at(size_t::from(4)).is_visible(), "i4 visible after scroll_into_view")
+  cmds2 = ctx.render_commands()
+  thumb2 = cmds2[1].as_rectangle().value()
+  assert_rect(thumb2.rect, 192.0, 50.0, 8.0, 50.0, "sb.thumb_bottom")
+
+test_scrim_order_and_visual_offset = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+
+  row_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(40.0))
+  first_style = types::LayoutStyle().with_size(types::fixed_size(50.0), types::fixed_size(20.0)).with_order(2)
+  second_style = types::LayoutStyle().with_size(types::fixed_size(50.0), types::fixed_size(20.0)).with_order(1).with_offset(0.0, 3.0)
+
+  modal_style = types::LayoutStyle().with_size(types::fixed_size(120.0), types::fixed_size(80.0)).with_bg(color::Color(1.0, 1.0, 1.0, 1.0))
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center, "", types::OverlaySide::Bottom, 0.0, 0.0, color::Color(0.0, 0.0, 0.0, 0.5))
+
+  ctx.open_row(row_style, "row")
+  ctx.add_box(first_style, "first")
+  ctx.add_box(second_style, "second")
+  ctx.close_container()
+
+  ctx.open_overlay(modal_style, "modal", placement)
+  ctx.close_overlay()
+  ctx.finish_frame()
+
+  -- second (order=1) is placed first at x=0, shifted by visual_offset (0, 3).
+  -- first (order=2) is placed second at x=50, y=0.
+  assert_rect(ctx.node_rect("second").value(), 0.0, 3.0, 50.0, 20.0, "order.second")
+  assert_rect(ctx.node_rect("first").value(), 50.0, 0.0, 50.0, 20.0, "order.first")
+
+  cmds = ctx.render_commands()
+  test::equal(#cmds, size_t::from(2), "scrim + modal bg")
+  scrim_cmd = cmds[0].as_rectangle().value()
+  modal_cmd = cmds[1].as_rectangle().value()
+  assert_rect(scrim_cmd.rect, 0.0, 0.0, 400.0, 300.0, "overlay.scrim")
+  assert_near(scrim_cmd.color.a, 0.5, "overlay.scrim_alpha")
+  assert_rect(modal_cmd.rect, 140.0, 110.0, 120.0, 80.0, "overlay.modal")
+
+main = -> void
+  test_scrollbars_and_scroll_into_view()
+  test_scrim_order_and_visual_offset()
