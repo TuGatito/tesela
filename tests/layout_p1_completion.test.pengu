@@ -253,6 +253,48 @@ test_keyboard_page_scroll_moves_focused_scroller = -> void
   context.finish_frame()
   test::equal<double>(context.scroll_offset(scroll_id).y, -72.0, "PageDown advances 90 percent of the focused viewport")
 
+test_touch_fling_continues_after_release = -> void
+  mut context = tesela::InterfaceContext(fake::fake_text_measurer())
+  mut scroll_style = types::LayoutStyle()
+  scroll_style.width = types::fixed_size(100.0)
+  scroll_style.height = types::fixed_size(80.0)
+  scroll_style.overflow_vertical = types::OverflowAxis::Scroll
+  scroll_id = types::NodeId("fling_scroller")
+  mut scroll_options = types::NodeOptions()
+  scroll_options.node_id = scroll_id
+  mut content_style = types::LayoutStyle()
+  content_style.width = types::fixed_size(100.0)
+  content_style.height = types::fixed_size(300.0)
+  mut no_pointers: vector<types::PointerSnapshot> = []
+  mut press_events: vector<types::InputEvent> = [types::InputEvent::PointerPressed(types::PointerEventData(types::PointerId(8), types::PointerKind::Touch, types::Position(50.0, 60.0), true))]
+  mut press_input = types::FrameInput(no_pointers, press_events)
+  context.begin_frame(make_environment(200.0, 200.0), press_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  mut move_events: vector<types::InputEvent> = [types::InputEvent::PointerMoved(types::PointerEventData(types::PointerId(8), types::PointerKind::Touch, types::Position(50.0, 30.0), true))]
+  mut move_input = types::FrameInput(no_pointers, move_events)
+  context.begin_frame(make_environment(200.0, 200.0), move_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  mut release_events: vector<types::InputEvent> = [types::InputEvent::PointerReleased(types::PointerEventData(types::PointerId(8), types::PointerKind::Touch, types::Position(50.0, 30.0), true))]
+  mut release_input = types::FrameInput(no_pointers, release_events)
+  context.begin_frame(make_environment(200.0, 200.0), release_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  mut idle_input = types::FrameInput(no_pointers)
+  context.begin_frame(make_environment(200.0, 200.0), idle_input)
+  context.open_column(scroll_style, scroll_options)
+  context.add_box(content_style)
+  context.close_container()
+  context.finish_frame()
+  test::equal<double>(context.scroll_offset(scroll_id).y, -60.0, "fling applies the last drag delta after release")
+
 main = -> void
   test_scroll_snap_and_scrollbar_commands()
   test_sticky_header_stays_at_scrollport_edge()
@@ -262,3 +304,4 @@ main = -> void
   test_touch_drag_scrolls_deepest_container()
   test_scrollbar_drag_scrolls_proportionally()
   test_keyboard_page_scroll_moves_focused_scroller()
+  test_touch_fling_continues_after_release()

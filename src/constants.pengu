@@ -54,3 +54,6 @@ default_scrollbar_minimum_thumb_pixels = 24.0
 
 -- Fraction of a scroll viewport advanced by PageUp and PageDown.
 page_scroll_fraction = 0.9
+-- Per-frame touch fling decay factor and stop threshold in logical pixels.
+fling_velocity_decay = 0.9
+fling_minimum_velocity_pixels = 0.5

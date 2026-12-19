@@ -73,6 +73,10 @@ rune InterfaceContext
   -- Retained touch-drag scroll targets and last pointer positions keyed by pointer storage key.
   private touch_scroll_node_ids: map<string, string> = map<string, string>{}
   private touch_scroll_last_positions: map<string, types::Position> = map<string, types::Position>{}
+  private touch_scroll_last_deltas: map<string, types::Position> = map<string, types::Position>{}
+  -- Active inertial flings after touch release, one per scroll node identifier.
+  private fling_node_ids: vector<string> = []
+  private fling_velocities: vector<types::Position> = []
   -- Active scrollbar drags keyed by pointer storage key.
   private scrollbar_drags: map<string, types::ScrollbarDragState> = map<string, types::ScrollbarDragState>{}
 
@@ -709,6 +713,29 @@ enchanting InterfaceContext
   private mut process_touch_scroll_events = ( mut events: vector<types::FrameEvent>) -> bool
     mut changed = false
     roots = @.combined_root_indices()
+    mut retained_ids: vector<string> = []
+    mut retained_velocities: vector<types::Position> = []
+    mut fling_index = 0
+    while fling_index < #@fling_node_ids
+      identifier = @fling_node_ids[fling_index]
+      velocity = @fling_velocities[fling_index]
+      node_index = @.find_node_index_by_identifier(identifier)
+      if node_index.is_some()
+        if math::abs(velocity.x) >= constants::fling_minimum_velocity_pixels or math::abs(velocity.y) >= constants::fling_minimum_velocity_pixels
+          mut old_offset = types::Position()
+          if identifier in @scroll_offsets
+            old_offset = @scroll_offsets[identifier]
+          requested = types::Position(old_offset.x + velocity.x, old_offset.y + velocity.y)
+          actual = @.apply_scroll_offset(node_index.value(), requested, mut events)
+          if actual.x != 0.0 or actual.y != 0.0
+            changed = true
+          decayed = types::Position(velocity.x * constants::fling_velocity_decay, velocity.y * constants::fling_velocity_decay)
+          if math::abs(decayed.x) >= constants::fling_minimum_velocity_pixels or math::abs(decayed.y) >= constants::fling_minimum_velocity_pixels
+            retained_ids.push(identifier)
+            retained_velocities.push(decayed)
+      fling_index += 1
+    @fling_node_ids = retained_ids
+    @fling_velocities = retained_velocities
     for input_event in @frame_input.events
       pointer_data = input_event.pointer_event()
       if pointer_data.is_none()
@@ -729,6 +756,14 @@ enchanting InterfaceContext
             if not(pointer_key in @touch_scroll_last_positions)
               @touch_scroll_last_positions.insert(pointer_key, pointer_value.position)
             @touch_scroll_last_positions[pointer_key] = pointer_value.position
+            if not(pointer_key in @touch_scroll_last_deltas)
+              @touch_scroll_last_deltas.insert(pointer_key, types::Position())
+            @touch_scroll_last_deltas[pointer_key] = types::Position()
+            mut clear_index = 0
+            while clear_index < #@fling_node_ids
+              if @fling_node_ids[clear_index] == identifier.value()
+                @fling_velocities[clear_index] = types::Position()
+              clear_index += size_t::from(1)
       if event_kind == 2
         if pointer_key in @touch_scroll_node_ids
           if not @touch_scroll_node_ids[pointer_key].is_empty()
@@ -748,8 +783,26 @@ enchanting InterfaceContext
               if actual.x != 0.0 or actual.y != 0.0
                 changed = true
               @touch_scroll_last_positions[pointer_key] = pointer_value.position
+              if not(pointer_key in @touch_scroll_last_deltas)
+                @touch_scroll_last_deltas.insert(pointer_key, types::Position())
+              @touch_scroll_last_deltas[pointer_key] = types::Position(pointer_delta_x, pointer_delta_y)
       if event_kind == 3 or event_kind == 4
         if pointer_key in @touch_scroll_node_ids
+          identifier = @touch_scroll_node_ids[pointer_key]
+          if not identifier.is_empty() and event_kind == 3
+            if pointer_key in @touch_scroll_last_deltas
+              delta = @touch_scroll_last_deltas[pointer_key]
+              if math::abs(delta.x) >= constants::fling_minimum_velocity_pixels or math::abs(delta.y) >= constants::fling_minimum_velocity_pixels
+                mut found = false
+                mut fling_position = 0
+                while fling_position < #@fling_node_ids
+                  if @fling_node_ids[fling_position] == identifier
+                    @fling_velocities[fling_position] = delta
+                    found = true
+                  fling_position += size_t::from(1)
+                if not found
+                  @fling_node_ids.push(identifier)
+                  @fling_velocities.push(delta)
           @touch_scroll_node_ids[pointer_key] = ""
     changed
 
