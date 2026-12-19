@@ -1,0 +1,63 @@
+-- Regression tests for the third-audit bugs:
+-- 1. Recursive resolve_subtree_sizes updates nested grandchildren when a sibling container stretches.
+-- 2. Multiple Clicked events in a single frame are all preserved in interaction_state().
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/button" as btn
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_recursive_stretched_sibling_subtree = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+
+  row_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fit_size()).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+  side_style = types::LayoutStyle().with_size(types::fixed_size(50.0), types::grow_size(1.0))
+  inner_col_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0))
+  grandchild_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0))
+  wrap_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fit_size()).with_wrap(types::FlexWrap::Wrap)
+  chip_style = types::LayoutStyle().with_size(types::fixed_size(60.0), types::fixed_size(40.0))
+
+  ctx.open_row(row_style, "outer_row")
+  ctx.open_column(side_style, "sidebar")
+  ctx.open_column(inner_col_style, "inner_col")
+  ctx.add_box(grandchild_style, "grandchild")
+  ctx.close_container()
+  ctx.close_container()
+  ctx.open_row(wrap_style, "wrap_panel")
+  ctx.add_box(chip_style)
+  ctx.add_box(chip_style)
+  ctx.close_container()
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_near(ctx.node_rect("grandchild").value().height, 80.0, "grandchild inside stretched sibling re-resolved to 80px")
+
+test_multiple_clicks_in_same_frame = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.set_focus("b1")
+
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Enter, false, false))
+  keys.push(types::KeyEvent(types::KeyCode::Tab, false, false))
+  keys.push(types::KeyEvent(types::KeyCode::Enter, false, false))
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(), false, false, false, types::Point(), keys))
+  ctx.open_row(types::LayoutStyle().with_gap(10.0), "row")
+  btn::button( mut ctx, "b1", "One")
+  btn::button( mut ctx, "b2", "Two")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.interaction_state("b1").clicked, "b1 clicked preserved")
+  test::is_true(ctx.interaction_state("b2").clicked, "b2 clicked preserved")
+
+main = -> void
+  test_recursive_stretched_sibling_subtree()
+  test_multiple_clicks_in_same_frame()

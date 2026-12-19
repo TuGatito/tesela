@@ -15,14 +15,14 @@ rune InteractionRuntime
   hovered_id: string
   active_id: string
   focused_id: string
-  last_clicked_id: string
+  clicked_ids: vector<string>
   last_pressed_id: string
 
   constructor()
     @hovered_id = ""
     @active_id = ""
     @focused_id = ""
-    @last_clicked_id = ""
+    @clicked_ids = []
     @last_pressed_id = ""
 
 enchanting InteractionRuntime
@@ -30,7 +30,7 @@ enchanting InteractionRuntime
   state_for = (id: string) -> types::InteractionState
     if id.is_empty()
       return types::InteractionState()
-    types::InteractionState(id == @hovered_id, id == @active_id, id == @focused_id, id == @last_clicked_id, id == @last_pressed_id)
+    types::InteractionState(id == @hovered_id, id == @active_id, id == @focused_id, @clicked_ids.contains(id), id == @last_pressed_id)
 
   -- Clears focus if the focused node no longer exists or manually reset.
   mut set_focus = (id: string) -> void
@@ -40,7 +40,7 @@ enchanting InteractionRuntime
 -- scroll-wheel chaining for the current laid-out tree and input snapshot.
 process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutNode>, input: types::FrameInput, mut scroll_offsets: map<string, types::Dimensions>) -> vector<types::UiEvent>
   mut events: vector<types::UiEvent> = []
-  rt.last_clicked_id = ""
+  rt.clicked_ids.clear()
   rt.last_pressed_id = ""
 
   if #nodes == 0
@@ -78,7 +78,7 @@ process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutN
 
   if input.pointer_just_released
     if not rt.active_id.is_empty() and raw_hover_id == rt.active_id
-      rt.last_clicked_id = rt.active_id
+      rt.clicked_ids.push(rt.active_id)
       events.push(types::UiEvent(types::EventKind::Clicked, rt.active_id))
     rt.active_id = ""
 
@@ -88,7 +88,7 @@ process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutN
     if kev.key.is_tab()
       advance_focus( mut rt, nodes, kev.shift, mut events)
     else if kev.key.is_activate() and not rt.focused_id.is_empty()
-      rt.last_clicked_id = rt.focused_id
+      rt.clicked_ids.push(rt.focused_id)
       events.push(types::UiEvent(types::EventKind::Clicked, rt.focused_id))
     k += 1
 

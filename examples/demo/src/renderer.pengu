@@ -94,8 +94,13 @@ measure_text_raylib = (req: types::TextMeasureRequest) -> types::TextLayout
         max_line_w = max_line_w.max(tw)
         current_line = ""
         break
-      lines.push(types::TextLine(current_line, current_w, line_h, baseline))
-      max_line_w = max_line_w.max(current_w)
+      mut line_txt = current_line
+      mut line_w = current_w
+      if req.ellipsis and line_w > req.max_width
+        line_txt = ellipsize_raylib(current_line, font_size_i, req.max_width)
+        line_w = (penguray::measure_text(line_txt, font_size_i)) as double
+      lines.push(types::TextLine(line_txt, line_w, line_h, baseline))
+      max_line_w = max_line_w.max(line_w)
       current_line = word
       current_w = word_w
     i += 1

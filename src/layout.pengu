@@ -280,13 +280,7 @@ private propagate_fit_up = ( mut nodes: vector<types::LayoutNode>, start_idx: si
             sib.resolved_height = resolve_child_cross(sib.style.height, sib.fit_height, new_inner_h, eff_align)
             nodes[c_idx] = sib
             if sib.is_container and #sib.children > 0 and(sib.resolved_height - prev_h).abs() > EPSILON
-              if sib.direction.is_grid()
-                _ = resolve_grid_children( mut nodes, c_idx)
-              else if sib.style.wrap.is_wrap()
-                _ = resolve_wrapped_children( mut nodes, c_idx)
-              else
-                resolve_single_line_children( mut nodes, c_idx)
-              resolve_absolute_children( mut nodes, c_idx)
+              resolve_subtree_sizes( mut nodes, c_idx)
           c += 1
     else if not node.direction.is_row() and not node.direction.is_grid() and not node.style.wrap.is_wrap()
       mut sum_h: double = 0.0
@@ -309,6 +303,24 @@ private propagate_fit_up = ( mut nodes: vector<types::LayoutNode>, start_idx: si
       break
     cur_idx = node.parent_index
     guard += 1
+
+-- Re-resolves a container subtree top-down after its own size was updated.
+private resolve_subtree_sizes = ( mut nodes: vector<types::LayoutNode>, node_idx: size_t) -> void
+  node = nodes[node_idx]
+  if not node.is_container or #node.children == 0
+    return
+  if node.direction.is_grid()
+    _ = resolve_grid_children( mut nodes, node_idx)
+  else if node.style.wrap.is_wrap()
+    _ = resolve_wrapped_children( mut nodes, node_idx)
+  else
+    resolve_single_line_children( mut nodes, node_idx)
+  resolve_absolute_children( mut nodes, node_idx)
+
+  mut c: size_t = 0
+  while c < #node.children
+    resolve_subtree_sizes( mut nodes, node.children[c])
+    c += 1
 
 -- Resolves sizes for PositionType::Absolute children against the parent's inner box.
 private resolve_absolute_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> void
