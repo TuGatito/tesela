@@ -527,7 +527,7 @@ enchanting TextMeasurer
     char_width = request.font_size * 0.6
     line_height = request.font_size * 1.25
     baseline = request.font_size * 0.8
-    full_w = ((#request.text) as double) * char_width
+    full_w = ((request.text.char_count()) as double) * char_width
 
     if request.wrap and request.max_width < 500000000.0 and request.max_width > 0.0
       words = request.text.split(" ")
@@ -539,7 +539,7 @@ enchanting TextMeasurer
       mut w_idx: size_t = 0
       while w_idx < #words
         word = words[w_idx]
-        ww = ((#word) as double) * char_width
+        ww = ((word.char_count()) as double) * char_width
         min_word_w = min_word_w.max(ww)
         if cur.is_empty()
           cur = word
@@ -557,10 +557,9 @@ enchanting TextMeasurer
               combined = "#{cur} #{word}"
               trunc = "..."
               if fit_c > 3
-                keep = size_t::from(fit_c - 3)
-                if keep <= #combined
-                  trunc = "#{combined.substring(0, keep)}..."
-            tw = ((#trunc) as double) * char_width
+                keep_chars = size_t::from(fit_c - 3)
+                trunc = "#{@utf8_prefix_chars(combined, keep_chars)}..."
+            tw = ((trunc.char_count()) as double) * char_width
             lines.push(TextLine(trunc, tw, line_height, baseline))
             max_line_w = max_line_w.max(tw)
             cur = ""
@@ -573,10 +572,9 @@ enchanting TextMeasurer
               fit_c = 0
             line_txt = "..."
             if fit_c > 3
-              keep = size_t::from(fit_c - 3)
-              if keep <= #cur
-                line_txt = "#{cur.substring(0, keep)}..."
-            line_w = ((#line_txt) as double) * char_width
+              keep_chars = size_t::from(fit_c - 3)
+              line_txt = "#{@utf8_prefix_chars(cur, keep_chars)}..."
+            line_w = ((line_txt.char_count()) as double) * char_width
           lines.push(TextLine(line_txt, line_w, line_height, baseline))
           max_line_w = max_line_w.max(line_w)
           cur = word
@@ -591,10 +589,9 @@ enchanting TextMeasurer
             fit_c = 0
           final_txt = "..."
           if fit_c > 3
-            keep = size_t::from(fit_c - 3)
-            if keep <= #cur
-              final_txt = "#{cur.substring(0, keep)}..."
-          final_w = ((#final_txt) as double) * char_width
+            keep_chars = size_t::from(fit_c - 3)
+            final_txt = "#{@utf8_prefix_chars(cur, keep_chars)}..."
+          final_w = ((final_txt.char_count()) as double) * char_width
         lines.push(TextLine(final_txt, final_w, line_height, baseline))
         max_line_w = max_line_w.max(final_w)
       total_h = ((#lines) as double) * line_height
@@ -607,10 +604,10 @@ enchanting TextMeasurer
       ellipsis_str = "..."
       mut out_text = ellipsis_str
       if fit_chars > 3
-        keep = size_t::from(fit_chars - 3)
-        if keep <= #request.text
-          out_text = "#{request.text.substring(0, keep)}#{ellipsis_str}"
-      w = ((#out_text) as double) * char_width
+        keep_chars = size_t::from(fit_chars - 3)
+        if keep_chars <= request.text.char_count()
+          out_text = "#{@utf8_prefix_chars(request.text, keep_chars)}#{ellipsis_str}"
+      w = ((out_text.char_count()) as double) * char_width
       mut lines: vector<TextLine> = []
       lines.push(TextLine(out_text, w, line_height, baseline))
       return TextLayout(lines, w, line_height, (3.0 * char_width).min(full_w), baseline)
@@ -618,6 +615,22 @@ enchanting TextMeasurer
     mut lines: vector<TextLine> = []
     lines.push(TextLine(request.text, full_w, line_height, baseline))
     TextLayout(lines, full_w, line_height, full_w, baseline)
+
+  -- Returns a UTF-8 safe prefix containing at most `max_chars` Unicode codepoints.
+  private utf8_prefix_chars = (text: string, max_chars: size_t) -> string
+    if max_chars == 0
+      return ""
+    raw_bytes = text.bytes()
+    mut count: size_t = 0
+    mut b_idx: size_t = 0
+    while b_idx < #raw_bytes
+      b = raw_bytes[b_idx]
+      if b < uint8_t::from(128) or b >= uint8_t::from(192)
+        if count >= max_chars
+          break
+        count += 1
+      b_idx += 1
+    text.substring(0, b_idx)
 
 -- Returns a default monospace TextMeasurer for headless tests and prototyping.
 default_text_measurer = -> TextMeasurer

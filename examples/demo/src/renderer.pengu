@@ -34,16 +34,19 @@ compute_roundness = (radius: double, rect: types::Rect) -> float
   normalized = ((radius * 2.0) / min_dim).clamp(0.0, 1.0)
   float::from(normalized)
 
--- Truncates a string to fit within `max_width` with a trailing "...".
+-- Truncates a string on UTF-8 codepoint boundaries to fit within `max_width` with "...".
 private ellipsize_raylib = (text: string, font_size_i: int, max_width: double) -> string
   if(penguray::measure_text(text, font_size_i)) as double <= max_width
     return text
-  mut end_idx: size_t = #text
+  raw_bytes = text.bytes()
+  mut end_idx: size_t = #raw_bytes
   while end_idx > 0
+    end_idx -= 1
+    while end_idx > 0 and raw_bytes[end_idx] >= uint8_t::from(128) and raw_bytes[end_idx] < uint8_t::from(192)
+      end_idx -= 1
     candidate = "#{text.substring(0, end_idx)}..."
     if(penguray::measure_text(candidate, font_size_i)) as double <= max_width
       return candidate
-    end_idx -= 1
   "..."
 
 -- Measures and wraps text using Raylib's default font metrics.

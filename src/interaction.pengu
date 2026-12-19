@@ -251,14 +251,15 @@ private apply_wheel_scroll = (nodes: vector<types::LayoutNode>, point: types::Po
     guard += 1
 
 private collect_focusable_ids = (nodes: vector<types::LayoutNode>) -> vector<string>
-  -- If an overlay has focusable nodes, trap focus inside the topmost overlay.
+  -- If the topmost overlay has focusable nodes or a blocking scrim, trap
+  -- Tab focus inside that overlay instead of falling through to background.
   roots = sorted_roots_ascending(nodes)
   if #roots > 0
     top_root = roots[#roots - 1]
     if nodes[top_root].is_overlay
       mut overlay_ids: vector<string> = []
       collect_focusable_in_subtree(nodes, top_root, mut overlay_ids)
-      if #overlay_ids > 0
+      if #overlay_ids > 0 or nodes[top_root].overlay_placement.scrim_color.is_some()
         return overlay_ids
 
   mut all_ids: vector<string> = []

@@ -1,0 +1,84 @@
+-- Regression tests for the 4 bugs found in the second full audit:
+-- 1. Absolute child percent height inside Fit wrapped container.
+-- 2. Modal scrim focus trap even when overlay has 0 focusable children.
+-- 3. propagate_fit_up re-resolving stretched container sibling's children.
+-- 4. UTF-8 safe ellipsis truncation (multi-byte characters like ñ / —).
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/button" as btn
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+test_absolute_percent_in_fit_wrap_and_sibling_container_stretch = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+
+  -- Row(Fit height, Stretch) has [sidebar(Column, height: Grow -> child fill(height: Grow)), wrap_panel(width: 100, Wrap, 2x60x40 chips + abs highlight(height: 100%))].
+  row_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fit_size()).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+  side_style = types::LayoutStyle().with_size(types::fixed_size(50.0), types::grow_size(1.0))
+  side_fill = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0))
+  wrap_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fit_size()).with_wrap(types::FlexWrap::Wrap)
+  chip_style = types::LayoutStyle().with_size(types::fixed_size(60.0), types::fixed_size(40.0))
+  abs_bg = types::LayoutStyle().with_size(types::percent_size(1.0), types::percent_size(1.0)).with_position(types::PositionType::Absolute)
+
+  ctx.open_row(row_style, "outer_row")
+  ctx.open_column(side_style, "sidebar")
+  ctx.add_box(side_fill, "side_child")
+  ctx.close_container()
+  ctx.open_row(wrap_style, "wrap_panel")
+  ctx.add_box(abs_bg, "wrap_abs_bg")
+  ctx.add_box(chip_style)
+  ctx.add_box(chip_style)
+  ctx.close_container()
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- wrap_panel wrapped to 80px -> wrap_abs_bg must be 80px tall, and side_child inside sidebar must also be 80px tall!
+  assert_near(ctx.node_rect("wrap_abs_bg").value().height, 80.0, "abs child resolved against wrapped 80px height")
+  assert_near(ctx.node_rect("side_child").value().height, 80.0, "stretched sibling container re-resolved its child to 80px")
+
+test_scrim_traps_tab_even_with_zero_focusables = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  mut tab_keys: vector<types::KeyEvent> = []
+  tab_keys.push(types::KeyEvent(types::KeyCode::Tab, false, false))
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(), false, false, false, types::Point(), tab_keys))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  btn::button( mut ctx, "bg_btn", "Background")
+  ctx.close_container()
+
+  -- Blocking modal overlay with scrim and NO focusable children.
+  ctx.open_overlay(types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)), "alert", types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center, "", types::OverlaySide::Bottom, 0.0, 0.0, color::Color(0.0, 0.0, 0.0, 0.5)))
+  ctx.add_text("Loading...")
+  ctx.close_overlay()
+  ctx.finish_frame()
+
+  test::equal(ctx.focused_id(), "", "Tab trapped by modal scrim; background button not focused")
+
+test_utf8_safe_ellipsis = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+
+  -- "Año—Nuevo" has multi-byte UTF-8 chars ('ñ' = 2 bytes, '—' = 3 bytes).
+  -- At font_size 16 (char_w = 9.6), max_width = 60 -> 6 chars -> 3 chars + "..." = "Año...".
+  t_cfg = types::TextStyle("", 16.0, false, types::TextAlignment::Left, 0, none, true)
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(60.0), types::fit_size()), "col")
+  ctx.add_text("Año—Nuevo", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), t_cfg, "utf8_lbl")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  info = ctx.node_text_layout("utf8_lbl").value()
+  test::equal(info.lines[0].text, "Año...", "UTF-8 codepoint-safe ellipsis")
+
+main = -> void
+  test_absolute_percent_in_fit_wrap_and_sibling_container_stretch()
+  test_scrim_traps_tab_even_with_zero_focusables()
+  test_utf8_safe_ellipsis()
