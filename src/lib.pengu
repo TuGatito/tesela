@@ -50,19 +50,31 @@ enchanting InterfaceContext
 
   -- Opens a horizontal container whose children are arranged left to right.
   mut open_row = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Row, true, style, false, "", types::TextStyle())
+    @push_node(id, types::Direction::Row, true, style, false, "", types::TextStyle(), types::GridConfig(), false)
 
   -- Opens a vertical container whose children are arranged top to bottom.
   mut open_column = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle())
+    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), false)
+
+  -- Opens a grid container with fixed columns or auto-fit minimum tracks.
+  mut open_grid = (style: types::LayoutStyle = types::LayoutStyle(), grid_config: types::GridConfig = types::GridConfig(), id: string = "") -> void
+    @push_node(id, types::Direction::Grid, true, style, false, "", types::TextStyle(), grid_config, false)
+
+  -- Opens an independent root-level overlay tree that escapes parent clips.
+  mut open_overlay = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
+    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle(), types::GridConfig(), true)
+
+  -- Closes the most recently opened overlay container.
+  mut close_overlay = -> void
+    @close_container()
 
   -- Adds a leaf box node to the current container (or as root if none is open).
   mut add_box = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, false, style, false, "", types::TextStyle())
+    @push_node(id, types::Direction::Column, false, style, false, "", types::TextStyle(), types::GridConfig(), false)
 
   -- Adds a text leaf node measured by the context's TextMeasurer.
   mut add_text = (text: string, style: types::LayoutStyle = types::LayoutStyle(), text_style: types::TextStyle = types::TextStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, false, style, true, text, text_style)
+    @push_node(id, types::Direction::Column, false, style, true, text, text_style, types::GridConfig(), false)
 
   -- Closes the most recently opened container.
   mut close_container = -> void
@@ -159,13 +171,13 @@ enchanting InterfaceContext
       assert::fail("node_at() index out of bounds")
     @nodes[index]
 
-  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle, is_text: bool, text: string, text_style: types::TextStyle) -> void
+  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle, is_text: bool, text: string, text_style: types::TextStyle, grid_config: types::GridConfig, is_overlay: bool) -> void
     if not @frame_active
       assert::fail("UI nodes can only be declared between begin_frame() and finish_frame()")
 
-    has_parent = #@open_stack > 0
-    if not has_parent and #@nodes > 0
-      assert::fail("Only one root node may be declared per frame")
+    has_parent = ( not is_overlay) and #@open_stack > 0
+    if not is_overlay and not has_parent and #@nodes > 0
+      assert::fail("Only one main root node may be declared per frame (use open_overlay for additional roots)")
 
     parent_idx: size_t = if has_parent then @open_stack[#@open_stack - 1] else 0
     node_idx: size_t = #@nodes
@@ -173,9 +185,9 @@ enchanting InterfaceContext
     if not id.is_empty()
       if @id_index.contains(id)
         assert::fail("Duplicate node id: #{id}")
-      @id_index.insert(id, node_idx)
+      _ = @id_index.insert(id, node_idx)
 
-    node = types::LayoutNode(id, direction, is_container, style, has_parent, parent_idx, is_text, text, text_style)
+    node = types::LayoutNode(id, direction, is_container, style, has_parent, parent_idx, is_text, text, text_style, grid_config, is_overlay)
     @nodes.push(node)
 
     if has_parent

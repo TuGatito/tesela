@@ -1,13 +1,14 @@
--- Core layout types, text contracts, and style primitives for Tesela.
+-- Core layout types, text contracts, grid/overlay specs, and style builders.
 --
 -- This module defines the value types used to describe UI sizing, spacing,
--- alignment, wrapping, text measurement, overflow/clipping, and layout nodes.
--- It has no windowing, rendering, or FFI dependencies.
+-- alignment, wrapping, grids, positioning, text measurement, overflow/clipping,
+-- and layout nodes. It has no windowing, rendering, or FFI dependencies.
 
 realm types
 
 invoke "std/color"
 invoke "std/double"
+invoke "std/string"
 
 -- Unbounded maximum dimension used as the default upper bound for flexible sizes.
 const UNBOUNDED: double = 1000000000.0
@@ -81,6 +82,19 @@ uniform_padding = (pixels: double) -> Padding
 -- Creates symmetric padding for horizontal and vertical edges.
 symmetric_padding = (horizontal: double, vertical: double) -> Padding
   Padding(horizontal, horizontal, vertical, vertical)
+
+-- Optional inset offsets for absolute or sticky positioning.
+rune InsetEdges
+  left: double?
+  right: double?
+  top: double?
+  bottom: double?
+
+  constructor(left: double? = none, right: double? = none, top: double? = none, bottom: double? = none)
+    @left = left
+    @right = right
+    @top = top
+    @bottom = bottom
 
 -- Sizing strategy for a layout axis.
 omen SizeMode
@@ -166,12 +180,58 @@ percent_size = (ratio: double) -> Size
 omen Direction
   Row
   Column
+  Grid
 
 enchanting Direction
   is_row = -> bool
     match @
       when Direction::Row then true
       when Direction::Column then false
+      when Direction::Grid then false
+
+  is_grid = -> bool
+    match @
+      when Direction::Row then false
+      when Direction::Column then false
+      when Direction::Grid then true
+
+-- Grid track configuration for Direction::Grid containers.
+-- When `columns > 0`, uses a fixed number of equal-width columns.
+-- Otherwise, auto-fits as many columns of at least `min_column_width` as fit.
+rune GridConfig
+  columns: size_t
+  min_column_width: double
+  max_columns: size_t
+
+  constructor(columns: size_t = 1, min_column_width: double = 120.0, max_columns: size_t = 0)
+    @columns = columns
+    @min_column_width = min_column_width
+    @max_columns = max_columns
+
+-- Positioning mode for a node inside its parent or scrollport.
+omen PositionType
+  Flow
+  Absolute
+  Sticky
+
+enchanting PositionType
+  is_flow = -> bool
+    match @
+      when PositionType::Flow then true
+      when PositionType::Absolute then false
+      when PositionType::Sticky then false
+
+  is_absolute = -> bool
+    match @
+      when PositionType::Flow then false
+      when PositionType::Absolute then true
+      when PositionType::Sticky then false
+
+  is_sticky = -> bool
+    match @
+      when PositionType::Flow then false
+      when PositionType::Absolute then false
+      when PositionType::Sticky then true
 
 -- Distribution of children along the container's main axis.
 omen MainAxisAlignment
@@ -215,6 +275,7 @@ omen CrossAxisAlignment
   Center
   End
   Stretch
+  Baseline
 
 enchanting CrossAxisAlignment
   is_center = -> bool
@@ -223,6 +284,7 @@ enchanting CrossAxisAlignment
       when CrossAxisAlignment::Center then true
       when CrossAxisAlignment::End then false
       when CrossAxisAlignment::Stretch then false
+      when CrossAxisAlignment::Baseline then false
 
   is_end = -> bool
     match @
@@ -230,6 +292,7 @@ enchanting CrossAxisAlignment
       when CrossAxisAlignment::Center then false
       when CrossAxisAlignment::End then true
       when CrossAxisAlignment::Stretch then false
+      when CrossAxisAlignment::Baseline then false
 
   is_stretch = -> bool
     match @
@@ -237,6 +300,15 @@ enchanting CrossAxisAlignment
       when CrossAxisAlignment::Center then false
       when CrossAxisAlignment::End then false
       when CrossAxisAlignment::Stretch then true
+      when CrossAxisAlignment::Baseline then false
+
+  is_baseline = -> bool
+    match @
+      when CrossAxisAlignment::Start then false
+      when CrossAxisAlignment::Center then false
+      when CrossAxisAlignment::End then false
+      when CrossAxisAlignment::Stretch then false
+      when CrossAxisAlignment::Baseline then true
 
 -- Wrapping behavior when children exceed the container's main axis.
 omen FlexWrap
@@ -297,6 +369,7 @@ omen AlignSelf
   Center
   End
   Stretch
+  Baseline
 
 enchanting AlignSelf
   is_auto = -> bool
@@ -306,6 +379,7 @@ enchanting AlignSelf
       when AlignSelf::Center then false
       when AlignSelf::End then false
       when AlignSelf::Stretch then false
+      when AlignSelf::Baseline then false
 
   to_cross_alignment = (parent_alignment: CrossAxisAlignment) -> CrossAxisAlignment
     match @
@@ -314,6 +388,7 @@ enchanting AlignSelf
       when AlignSelf::Center then CrossAxisAlignment::Center
       when AlignSelf::End then CrossAxisAlignment::End
       when AlignSelf::Stretch then CrossAxisAlignment::Stretch
+      when AlignSelf::Baseline then CrossAxisAlignment::Baseline
 
 -- Overflow and clipping behavior per axis.
 omen Overflow
@@ -363,14 +438,16 @@ rune TextStyle
   wrap: bool
   alignment: TextAlignment
   max_lines: size_t
+  ellipsis: bool
   color: color::Color?
 
-  constructor(font_id: string = "", font_size: double = 16.0, wrap: bool = true, alignment: TextAlignment = TextAlignment::Left, max_lines: size_t = 0, text_color: color::Color? = none)
+  constructor(font_id: string = "", font_size: double = 16.0, wrap: bool = true, alignment: TextAlignment = TextAlignment::Left, max_lines: size_t = 0, text_color: color::Color? = none, ellipsis: bool = false)
     @font_id = font_id
     @font_size = font_size
     @wrap = wrap
     @alignment = alignment
     @max_lines = max_lines
+    @ellipsis = ellipsis
     @color = text_color
 
 -- Input parameters passed to a renderer-provided text measurer.
@@ -381,25 +458,29 @@ rune TextMeasureRequest
   max_width: double
   wrap: bool
   max_lines: size_t
+  ellipsis: bool
 
-  constructor(text: string = "", font_id: string = "", font_size: double = 16.0, max_width: double = 1000000000.0, wrap: bool = true, max_lines: size_t = 0)
+  constructor(text: string = "", font_id: string = "", font_size: double = 16.0, max_width: double = 1000000000.0, wrap: bool = true, max_lines: size_t = 0, ellipsis: bool = false)
     @text = text
     @font_id = font_id
     @font_size = font_size
     @max_width = max_width
     @wrap = wrap
     @max_lines = max_lines
+    @ellipsis = ellipsis
 
 -- A single positioned/measured line of text.
 rune TextLine
   text: string
   width: double
   height: double
+  baseline: double
 
-  constructor(text: string = "", width: double = 0.0, height: double = 0.0)
+  constructor(text: string = "", width: double = 0.0, height: double = 0.0, baseline: double = 0.0)
     @text = text
     @width = width
     @height = height
+    @baseline = baseline
 
 -- Result of measuring and optionally wrapping a text block.
 rune TextLayout
@@ -407,12 +488,14 @@ rune TextLayout
   total_width: double
   total_height: double
   min_width: double
+  baseline: double
 
-  constructor(lines: vector<TextLine> = [], total_width: double = 0.0, total_height: double = 0.0, min_width: double = 0.0)
+  constructor(lines: vector<TextLine> = [], total_width: double = 0.0, total_height: double = 0.0, min_width: double = 0.0, baseline: double = 0.0)
     @lines = lines
     @total_width = total_width
     @total_height = total_height
     @min_width = min_width
+    @baseline = baseline
 
 -- Renderer-agnostic text measurement contract injected into InterfaceContext.
 rune TextMeasurer
@@ -428,23 +511,31 @@ enchanting TextMeasurer
       return fn(request)
     char_width = request.font_size * 0.6
     line_height = request.font_size * 1.25
-    width = ((#request.text) as double) * char_width
-    mut lines: vector<TextLine> = []
-    lines.push(TextLine(request.text, width, line_height))
-    TextLayout(lines, width, line_height, width)
+    baseline = request.font_size * 0.8
+    full_w = ((#request.text) as double) * char_width
 
--- Monospace fallback measurer used when no backend measurer is provided.
-default_measure_text = (request: TextMeasureRequest) -> TextLayout
-  char_width = request.font_size * 0.6
-  line_height = request.font_size * 1.25
-  width = ((#request.text) as double) * char_width
-  mut lines: vector<TextLine> = []
-  lines.push(TextLine(request.text, width, line_height))
-  TextLayout(lines, width, line_height, width)
+    if request.ellipsis and request.max_width < full_w and request.max_width > 0.0
+      mut fit_chars = (request.max_width / char_width).floor().to_int().value()
+      if fit_chars < 0
+        fit_chars = 0
+      ellipsis_str = "..."
+      mut out_text = ellipsis_str
+      if fit_chars > 3
+        keep = size_t::from(fit_chars - 3)
+        if keep <= #request.text
+          out_text = "#{request.text.substring(0, keep)}#{ellipsis_str}"
+      w = ((#out_text) as double) * char_width
+      mut lines: vector<TextLine> = []
+      lines.push(TextLine(out_text, w, line_height, baseline))
+      return TextLayout(lines, w, line_height, (3.0 * char_width).min(full_w), baseline)
+
+    mut lines: vector<TextLine> = []
+    lines.push(TextLine(request.text, full_w, line_height, baseline))
+    TextLayout(lines, full_w, line_height, full_w, baseline)
 
 -- Returns a default monospace TextMeasurer for headless tests and prototyping.
 default_text_measurer = -> TextMeasurer
-  TextMeasurer(default_measure_text)
+  TextMeasurer()
 
 -- Scrollbar and overflow metrics for a scrollable container.
 rune ScrollMetrics
@@ -482,6 +573,11 @@ rune LayoutStyle
   overflow_x: Overflow
   overflow_y: Overflow
   shrink_weight: double
+  position_type: PositionType
+  insets: InsetEdges
+  sticky_inset: double
+  z_index: int
+  aspect_ratio: double
   background_color: color::Color?
   border_color: color::Color?
   border_width: double
@@ -502,17 +598,113 @@ rune LayoutStyle
     @overflow_x = Overflow::Visible
     @overflow_y = Overflow::Visible
     @shrink_weight = 1.0
+    @position_type = PositionType::Flow
+    @insets = InsetEdges()
+    @sticky_inset = 0.0
+    @z_index = 0
+    @aspect_ratio = 0.0
     @background_color = none
     @border_color = none
     @border_width = 0.0
     @corner_radius = 0.0
     @opacity = 1.0
 
+enchanting LayoutStyle
+  -- Returns the effective single-side border inset (0.0 if no border is set).
+  effective_border_inset = -> double
+    if @border_color.is_some() and @border_width > 0.0 then @border_width else 0.0
+
+  -- Returns a copy with updated width and height.
+  with_size = (w: Size, h: Size) -> LayoutStyle
+    mut next = @
+    next.width = w
+    next.height = h
+    next
+
+  -- Returns a copy with updated padding.
+  with_padding = (p: Padding) -> LayoutStyle
+    mut next = @
+    next.padding = p
+    next
+
+  -- Returns a copy with updated main and cross gaps.
+  with_gap = (main_gap: double, cross_g: double = 0.0) -> LayoutStyle
+    mut next = @
+    next.gap = main_gap
+    next.cross_gap = cross_g
+    next
+
+  -- Returns a copy with updated background color.
+  with_bg = (bg: color::Color) -> LayoutStyle
+    mut next = @
+    next.background_color = bg
+    next
+
+  -- Returns a copy with updated border color and width.
+  with_border = (bc: color::Color, width: double) -> LayoutStyle
+    mut next = @
+    next.border_color = bc
+    next.border_width = width
+    next
+
+  -- Returns a copy with updated corner radius.
+  with_radius = (radius: double) -> LayoutStyle
+    mut next = @
+    next.corner_radius = radius
+    next
+
+  -- Returns a copy with updated opacity.
+  with_opacity = (alpha: double) -> LayoutStyle
+    mut next = @
+    next.opacity = alpha
+    next
+
+  -- Returns a copy with updated z_index.
+  with_z = (z: int) -> LayoutStyle
+    mut next = @
+    next.z_index = z
+    next
+
+  -- Returns a copy with updated aspect ratio (width / height).
+  with_aspect = (ratio: double) -> LayoutStyle
+    mut next = @
+    next.aspect_ratio = ratio
+    next
+
+  -- Returns a copy with updated overflow modes.
+  with_overflow = (ox: Overflow, oy: Overflow) -> LayoutStyle
+    mut next = @
+    next.overflow_x = ox
+    next.overflow_y = oy
+    next
+
+  -- Returns a copy with updated main and cross alignments.
+  with_alignment = (main_align: MainAxisAlignment, cross_align: CrossAxisAlignment) -> LayoutStyle
+    mut next = @
+    next.main_alignment = main_align
+    next.cross_alignment = cross_align
+    next
+
+  -- Returns a copy with updated flex wrapping.
+  with_wrap = (w: FlexWrap) -> LayoutStyle
+    mut next = @
+    next.wrap = w
+    next
+
+  -- Returns a copy with updated positioning mode and insets.
+  with_position = (pos: PositionType, edges: InsetEdges = InsetEdges()) -> LayoutStyle
+    mut next = @
+    next.position_type = pos
+    next.insets = edges
+    next
+
 -- Internal node stored in the per-frame layout arena.
 rune LayoutNode
   id: string
   direction: Direction
   is_container: bool
+  is_overlay: bool
+  grid_config: GridConfig
   is_text: bool
   text: string
   text_style: TextStyle
@@ -522,11 +714,12 @@ rune LayoutNode
   parent_index: size_t
   children: vector<size_t>
 
-  -- Intrinsic sizes computed during the bottom-up pass.
+  -- Intrinsic sizes and baseline computed during the bottom-up pass.
   min_width: double
   min_height: double
   fit_width: double
   fit_height: double
+  baseline: double
 
   -- Final sizes, coordinates, and effective clip rectangle.
   resolved_width: double
@@ -536,10 +729,12 @@ rune LayoutNode
   clip_rect: Rect
   scroll_metrics: ScrollMetrics
 
-  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = 0, is_text: bool = false, text: string = "", text_style: TextStyle = TextStyle())
+  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = 0, is_text: bool = false, text: string = "", text_style: TextStyle = TextStyle(), grid_config: GridConfig = GridConfig(), is_overlay: bool = false)
     @id = id
     @direction = direction
     @is_container = is_container
+    @is_overlay = is_overlay
+    @grid_config = grid_config
     @is_text = is_text
     @text = text
     @text_style = text_style
@@ -552,6 +747,7 @@ rune LayoutNode
     @min_height = 0.0
     @fit_width = 0.0
     @fit_height = 0.0
+    @baseline = 0.0
     @resolved_width = 0.0
     @resolved_height = 0.0
     @x = 0.0

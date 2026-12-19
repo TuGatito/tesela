@@ -1,9 +1,9 @@
 -- Clay-style multi-pass layout solver for Tesela.
 --
--- Computes intrinsic content sizes (bottom-up), resolves flexible grow/shrink
--- allocations and flex wrapping (top-down), refines wrapped text heights,
--- and positions every node with alignment, per-axis clipping, and scroll
--- offsets. This module is pure and windowless.
+-- Supports Row, Column, and Grid containers; Fit/Fixed/Grow/Percent sizing;
+-- aspect ratios; border-box subtraction; FlexWrap with ancestor Fit
+-- propagation; Baseline alignment; Absolute and Sticky positioning; per-axis
+-- clipping; retained scroll; and multiple root trees (main + overlays).
 
 realm layout
 
@@ -12,10 +12,10 @@ invoke "std/map"
 invoke "./types" as types
 
 const EPSILON: double = 0.0001
-const MAX_TEXT_REFINE_ITERATIONS: size_t = 3
+const MAX_REFINE_ITERATIONS: size_t = 3
 
--- Computes the full layout for an arena of nodes within the given viewport.
--- Nodes must be stored in pre-order (every parent precedes its children).
+-- Computes the full layout for an arena of nodes (main root and any overlays)
+-- within the given viewport. Nodes must be stored in pre-order.
 compute_layout = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, measurer: types::TextMeasurer, mut scroll_offsets: map<string, types::Dimensions>) -> void
   if #nodes == 0
     return
@@ -24,10 +24,10 @@ compute_layout = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimens
   measure_intrinsic_pass( mut nodes)
   resolve_sizes_pass( mut nodes, viewport)
 
-  -- Refine wrapped text nodes against their resolved widths and propagate
-  -- any resulting height changes up to Fit-sized containers.
+  -- Refine wrapped text nodes against resolved widths and re-propagate Fit
+  -- container sizes when text heights change.
   mut iter: size_t = 0
-  while iter < MAX_TEXT_REFINE_ITERATIONS
+  while iter < MAX_REFINE_ITERATIONS
     changed = refine_wrapped_text( mut nodes, measurer)
     if not changed
       break
@@ -38,27 +38,26 @@ compute_layout = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimens
   position_pass( mut nodes, viewport, mut scroll_offsets)
 
 -- Measures all text nodes unconstrained to determine their preferred and
--- minimum (unbreakable) widths before bottom-up container sizing.
+-- minimum widths before bottom-up container sizing.
 private measure_text_initial = ( mut nodes: vector<types::LayoutNode>, measurer: types::TextMeasurer) -> void
   mut i: size_t = 0
   while i < #nodes
     mut node = nodes[i]
     if node.is_text
-      req = types::TextMeasureRequest(node.text, node.text_style.font_id, node.text_style.font_size, types::UNBOUNDED, false, node.text_style.max_lines)
-      measured = measurer.measure(req)
-      node.text_layout = measured
+      req = types::TextMeasureRequest(node.text, node.text_style.font_id, node.text_style.font_size, types::UNBOUNDED, false, node.text_style.max_lines, node.text_style.ellipsis)
+      node.text_layout = measurer.measure(req)
       nodes[i] = node
     i += 1
 
--- Re-measures wrapped text nodes using their resolved width. Returns true if
--- any Fit-sized text node changed its intrinsic height.
+-- Re-measures wrapped or ellipsized text nodes using their resolved width.
+-- Returns true if any text node changed its height.
 private refine_wrapped_text = ( mut nodes: vector<types::LayoutNode>, measurer: types::TextMeasurer) -> bool
   mut any_changed: bool = false
   mut i: size_t = 0
   while i < #nodes
     mut node = nodes[i]
-    if node.is_text and node.text_style.wrap
-      req = types::TextMeasureRequest(node.text, node.text_style.font_id, node.text_style.font_size, node.resolved_width.max(0.0), true, node.text_style.max_lines)
+    if node.is_text and(node.text_style.wrap or node.text_style.ellipsis)
+      req = types::TextMeasureRequest(node.text, node.text_style.font_id, node.text_style.font_size, node.resolved_width.max(0.0), node.text_style.wrap, node.text_style.max_lines, node.text_style.ellipsis)
       measured = measurer.measure(req)
       prev_h = node.text_layout.total_height
       node.text_layout = measured
@@ -68,7 +67,8 @@ private refine_wrapped_text = ( mut nodes: vector<types::LayoutNode>, measurer: 
     i += 1
   any_changed
 
--- Pass 1 (Bottom-Up): computes minimum and preferred (fit) content sizes.
+-- Pass 1 (Bottom-Up): computes minimum, preferred (fit) content sizes, and
+-- baselines. Absolute children do not contribute to flow intrinsics.
 measure_intrinsic_pass = ( mut nodes: vector<types::LayoutNode>) -> void
   mut idx: size_t = #nodes
   while idx > 0
@@ -76,26 +76,94 @@ measure_intrinsic_pass = ( mut nodes: vector<types::LayoutNode>) -> void
     mut node = nodes[idx]
 
     if node.is_text
-      node.fit_width = resolve_container_fit(node.style.width, node.text_layout.total_width)
-      node.fit_height = resolve_container_fit(node.style.height, node.text_layout.total_height)
+      mut fw = resolve_container_fit(node.style.width, node.text_layout.total_width)
+      mut fh = resolve_container_fit(node.style.height, node.text_layout.total_height)
+      dim = apply_intrinsic_aspect(node.style, fw, fh)
+      node.fit_width = dim.width
+      node.fit_height = dim.height
       node.min_width = resolve_container_min(node.style.width, node.text_layout.min_width)
       node.min_height = resolve_container_min(node.style.height, node.text_layout.total_height)
+      node.baseline = node.text_layout.baseline
       nodes[idx] = node
       continue
 
     if not node.is_container
-      node.fit_width = resolve_leaf_fit(node.style.width)
-      node.fit_height = resolve_leaf_fit(node.style.height)
+      mut fw = resolve_leaf_fit(node.style.width)
+      mut fh = resolve_leaf_fit(node.style.height)
+      dim = apply_intrinsic_aspect(node.style, fw, fh)
+      node.fit_width = dim.width
+      node.fit_height = dim.height
       node.min_width = resolve_leaf_min(node.style.width)
       node.min_height = resolve_leaf_min(node.style.height)
+      node.baseline = fh
+      nodes[idx] = node
+      continue
+
+    border_inset = node.style.effective_border_inset()
+    pad_w = node.style.padding.horizontal_sum() + border_inset * 2.0
+    pad_h = node.style.padding.vertical_sum() + border_inset * 2.0
+    gap = node.style.gap.max(0.0)
+    cross_gap = node.style.cross_gap.max(0.0)
+
+    mut flow_indices: vector<size_t> = []
+    mut c: size_t = 0
+    while c < #node.children
+      child_idx = node.children[c]
+      if not nodes[child_idx].style.position_type.is_absolute()
+        flow_indices.push(child_idx)
+      c += 1
+
+    flow_count: size_t = #flow_indices
+
+    if node.direction.is_grid()
+      cols: size_t = if node.grid_config.columns > 0 then node.grid_config.columns else 1
+      mut max_cell_fit_w: double = 0.0
+      mut max_cell_min_w: double = 0.0
+      mut total_row_fit_h: double = 0.0
+      mut total_row_min_h: double = 0.0
+      mut row_fit_h: double = 0.0
+      mut row_min_h: double = 0.0
+      mut col_i: size_t = 0
+      mut row_count: size_t = 0
+
+      c = 0
+      while c < flow_count
+        child = nodes[flow_indices[c]]
+        max_cell_fit_w = max_cell_fit_w.max(child.fit_width)
+        max_cell_min_w = max_cell_min_w.max(child.min_width)
+        row_fit_h = row_fit_h.max(child.fit_height)
+        row_min_h = row_min_h.max(child.min_height)
+        col_i += 1
+        if col_i == cols or c + 1 == flow_count
+          total_row_fit_h += row_fit_h
+          total_row_min_h += row_min_h
+          row_fit_h = 0.0
+          row_min_h = 0.0
+          col_i = 0
+          row_count += 1
+        c += 1
+
+      col_gaps = if cols > 1 then gap * ((cols - 1) as double) else 0.0
+      row_gaps = if row_count > 1 then cross_gap * ((row_count - 1) as double) else 0.0
+      content_fit_w = (max_cell_fit_w * (cols as double)) + col_gaps + pad_w
+      content_min_w = (max_cell_min_w * (cols as double)) + col_gaps + pad_w
+      content_fit_h = total_row_fit_h + row_gaps + pad_h
+      content_min_h = total_row_min_h + row_gaps + pad_h
+
+      mut fw = resolve_container_fit(node.style.width, content_fit_w)
+      mut fh = resolve_container_fit(node.style.height, content_fit_h)
+      dim = apply_intrinsic_aspect(node.style, fw, fh)
+      node.fit_width = dim.width
+      node.fit_height = dim.height
+      node.min_width = resolve_container_min(node.style.width, content_min_w)
+      node.min_height = resolve_container_min(node.style.height, content_min_h)
+      node.baseline = if flow_count > 0 then nodes[flow_indices[0]].baseline + node.style.padding.top + border_inset else fh
       nodes[idx] = node
       continue
 
     is_row = node.direction.is_row()
     is_wrap = node.style.wrap.is_wrap()
-    gap = node.style.gap.max(0.0)
-    child_count: size_t = #node.children
-    total_gap = if child_count > 1 then gap * ((child_count - 1) as double) else 0.0
+    total_gap = if flow_count > 1 then gap * ((flow_count - 1) as double) else 0.0
 
     mut sum_fit_w: double = 0.0
     mut max_fit_w: double = 0.0
@@ -107,9 +175,9 @@ measure_intrinsic_pass = ( mut nodes: vector<types::LayoutNode>) -> void
     mut sum_min_h: double = 0.0
     mut max_min_h: double = 0.0
 
-    mut c: size_t = 0
-    while c < child_count
-      child = nodes[node.children[c]]
+    c = 0
+    while c < flow_count
+      child = nodes[flow_indices[c]]
       sum_fit_w += child.fit_width
       max_fit_w = max_fit_w.max(child.fit_width)
       sum_fit_h += child.fit_height
@@ -121,58 +189,156 @@ measure_intrinsic_pass = ( mut nodes: vector<types::LayoutNode>) -> void
       max_min_h = max_min_h.max(child.min_height)
       c += 1
 
-    pad_w = node.style.padding.horizontal_sum()
-    pad_h = node.style.padding.vertical_sum()
-
     content_fit_w = ( if is_row then sum_fit_w + total_gap else max_fit_w) + pad_w
     content_fit_h = ( if is_row then max_fit_h else sum_fit_h + total_gap) + pad_h
-
-    -- Wrapped containers can break lines, so their minimum main extent is
-    -- bounded by the widest/tallest single child rather than the sum.
     content_min_w = ( if is_row then( if is_wrap then max_min_w else sum_min_w + total_gap) else max_min_w) + pad_w
     content_min_h = ( if is_row then max_min_h else( if is_wrap then max_min_h else sum_min_h + total_gap)) + pad_h
 
-    node.fit_width = resolve_container_fit(node.style.width, content_fit_w)
-    node.fit_height = resolve_container_fit(node.style.height, content_fit_h)
+    mut fw = resolve_container_fit(node.style.width, content_fit_w)
+    mut fh = resolve_container_fit(node.style.height, content_fit_h)
+    dim = apply_intrinsic_aspect(node.style, fw, fh)
+    node.fit_width = dim.width
+    node.fit_height = dim.height
     node.min_width = resolve_container_min(node.style.width, content_min_w)
     node.min_height = resolve_container_min(node.style.height, content_min_h)
+    node.baseline = if flow_count > 0 then nodes[flow_indices[0]].baseline + node.style.padding.top + border_inset else fh
     nodes[idx] = node
 
--- Pass 2 (Top-Down): resolves final widths and heights, distributing grow
--- surplus, shrink deficits, and flex-wrapped lines.
+-- Pass 2 (Top-Down): resolves final widths and heights for main root and all
+-- overlays, distributing grow surplus, shrink deficits, grids, and flex wrap.
 resolve_sizes_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions) -> void
-  mut root = nodes[0]
-  root.resolved_width = resolve_root_axis(root.style.width, root.fit_width, viewport.width)
-  root.resolved_height = resolve_root_axis(root.style.height, root.fit_height, viewport.height)
-  nodes[0] = root
-
   mut i: size_t = 0
   while i < #nodes
     mut parent_node = nodes[i]
-    child_count: size_t = #parent_node.children
-    if child_count == 0
+    if not parent_node.has_parent
+      mut rw = resolve_root_axis(parent_node.style.width, parent_node.fit_width, viewport.width)
+      mut rh = resolve_root_axis(parent_node.style.height, parent_node.fit_height, viewport.height)
+      dim = apply_resolved_aspect(parent_node.style, rw, rh)
+      parent_node.resolved_width = dim.width
+      parent_node.resolved_height = dim.height
+      nodes[i] = parent_node
+
+    if #parent_node.children == 0
       i += 1
       continue
 
-    if parent_node.style.wrap.is_wrap()
-      resolve_wrapped_children( mut nodes, i)
+    resolve_absolute_children( mut nodes, i)
+
+    if parent_node.direction.is_grid()
+      changed = resolve_grid_children( mut nodes, i)
+      if changed and parent_node.has_parent
+        propagate_fit_up( mut nodes, parent_node.parent_index)
+    else if parent_node.style.wrap.is_wrap()
+      changed = resolve_wrapped_children( mut nodes, i)
+      if changed and parent_node.has_parent
+        propagate_fit_up( mut nodes, parent_node.parent_index)
     else
       resolve_single_line_children( mut nodes, i)
 
     i += 1
 
--- Resolves children for a non-wrapping container along a single line.
+-- Propagates updated child fit/resolved cross sizes up to Fit ancestors when
+-- a wrapped or grid container changes its height after line/row wrapping.
+private propagate_fit_up = ( mut nodes: vector<types::LayoutNode>, start_idx: size_t) -> void
+  mut cur_idx = start_idx
+  mut guard: size_t = 0
+  while guard < #nodes
+    mut node = nodes[cur_idx]
+    border_inset = node.style.effective_border_inset()
+    pad_w = node.style.padding.horizontal_sum() + border_inset * 2.0
+    pad_h = node.style.padding.vertical_sum() + border_inset * 2.0
+    gap = node.style.gap.max(0.0)
+
+    if node.direction.is_row() and not node.style.wrap.is_wrap()
+      mut max_h: double = 0.0
+      mut c: size_t = 0
+      while c < #node.children
+        child = nodes[node.children[c]]
+        if not child.style.position_type.is_absolute()
+          max_h = max_h.max(child.resolved_height)
+        c += 1
+      if node.style.height.mode.is_fit()
+        new_h = node.style.height.clamp_pixels(max_h + pad_h)
+        node.fit_height = new_h
+        node.resolved_height = new_h
+        nodes[cur_idx] = node
+    else if not node.direction.is_row() and not node.direction.is_grid() and not node.style.wrap.is_wrap()
+      mut sum_h: double = 0.0
+      mut flow_c: size_t = 0
+      mut c: size_t = 0
+      while c < #node.children
+        child = nodes[node.children[c]]
+        if not child.style.position_type.is_absolute()
+          sum_h += child.resolved_height
+          flow_c += 1
+        c += 1
+      total_gap = if flow_c > 1 then gap * ((flow_c - 1) as double) else 0.0
+      if node.style.height.mode.is_fit()
+        new_h = node.style.height.clamp_pixels(sum_h + total_gap + pad_h)
+        node.fit_height = new_h
+        node.resolved_height = new_h
+        nodes[cur_idx] = node
+
+    if not node.has_parent
+      break
+    cur_idx = node.parent_index
+    guard += 1
+
+-- Resolves sizes for PositionType::Absolute children against the parent's inner box.
+private resolve_absolute_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> void
+  parent_node = nodes[parent_idx]
+  border_inset = parent_node.style.effective_border_inset()
+  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum() - border_inset * 2.0).max(0.0)
+  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum() - border_inset * 2.0).max(0.0)
+
+  mut c: size_t = 0
+  while c < #parent_node.children
+    child_idx = parent_node.children[c]
+    mut child = nodes[child_idx]
+    if child.style.position_type.is_absolute()
+      mut rw = resolve_absolute_axis(child.style.width, child.fit_width, inner_w, child.style.insets.left, child.style.insets.right)
+      mut rh = resolve_absolute_axis(child.style.height, child.fit_height, inner_h, child.style.insets.top, child.style.insets.bottom)
+      dim = apply_resolved_aspect(child.style, rw, rh)
+      child.resolved_width = dim.width
+      child.resolved_height = dim.height
+      nodes[child_idx] = child
+    c += 1
+
+private resolve_absolute_axis = (spec: types::Size, fit_extent: double, parent_inner: double, start_inset: double?, end_inset: double?) -> double
+  if spec.mode.is_fixed()
+    return spec.value
+  if spec.mode.is_percent()
+    return spec.clamp_pixels(parent_inner * spec.value)
+  if spec.mode.is_grow()
+    return spec.clamp_pixels(parent_inner)
+  if start_inset.is_some() and end_inset.is_some()
+    return spec.clamp_pixels((parent_inner - start_inset.value() - end_inset.value()).max(0.0))
+  fit_extent
+
+-- Resolves children for a non-wrapping Row or Column container.
 private resolve_single_line_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> void
   parent_node = nodes[parent_idx]
-  child_count: size_t = #parent_node.children
   is_row = parent_node.direction.is_row()
-  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum()).max(0.0)
-  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum()).max(0.0)
+  border_inset = parent_node.style.effective_border_inset()
+  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum() - border_inset * 2.0).max(0.0)
+  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum() - border_inset * 2.0).max(0.0)
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
 
+  mut flow_indices: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #parent_node.children
+    child_idx = parent_node.children[c]
+    if not nodes[child_idx].style.position_type.is_absolute()
+      flow_indices.push(child_idx)
+    c += 1
+
+  flow_count: size_t = #flow_indices
+  if flow_count == 0
+    return
+
   gap = parent_node.style.gap.max(0.0)
-  total_gap = if child_count > 1 then gap * ((child_count - 1) as double) else 0.0
+  total_gap = if flow_count > 1 then gap * ((flow_count - 1) as double) else 0.0
 
   mut main_sizes: vector<double> = []
   mut min_mains: vector<double> = []
@@ -182,9 +348,9 @@ private resolve_single_line_children = ( mut nodes: vector<types::LayoutNode>, p
   mut cross_sizes: vector<double> = []
 
   mut used_main: double = total_gap
-  mut c: size_t = 0
-  while c < child_count
-    child = nodes[parent_node.children[c]]
+  c = 0
+  while c < flow_count
+    child = nodes[flow_indices[c]]
     main_spec = if is_row then child.style.width else child.style.height
     cross_spec = if is_row then child.style.height else child.style.width
     child_fit_main = if is_row then child.fit_width else child.fit_height
@@ -216,28 +382,140 @@ private resolve_single_line_children = ( mut nodes: vector<types::LayoutNode>, p
     distribute_shrink( mut main_sizes, min_mains, shrink_weights, -remaining)
 
   c = 0
-  while c < child_count
-    child_idx = parent_node.children[c]
+  while c < flow_count
+    child_idx = flow_indices[c]
     mut child = nodes[child_idx]
-    if is_row
-      child.resolved_width = main_sizes[c]
-      child.resolved_height = cross_sizes[c]
-    else
-      child.resolved_width = cross_sizes[c]
-      child.resolved_height = main_sizes[c]
+    mut rw = if is_row then main_sizes[c] else cross_sizes[c]
+    mut rh = if is_row then cross_sizes[c] else main_sizes[c]
+    dim = apply_resolved_aspect(child.style, rw, rh)
+    child.resolved_width = dim.width
+    child.resolved_height = dim.height
     nodes[child_idx] = child
     c += 1
 
--- Resolves children for a wrapping container by partitioning them into lines
--- that fit within `inner_main`, then distributing grow/shrink per line.
-private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> void
+-- Resolves children for a Direction::Grid container (fixed columns or auto-fit).
+-- Returns true if a Fit-height grid updated its height.
+private resolve_grid_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> bool
   mut parent_node = nodes[parent_idx]
-  child_count: size_t = #parent_node.children
+  border_inset = parent_node.style.effective_border_inset()
+  pad_w = parent_node.style.padding.horizontal_sum() + border_inset * 2.0
+  pad_h = parent_node.style.padding.vertical_sum() + border_inset * 2.0
+  inner_w = (parent_node.resolved_width - pad_w).max(0.0)
+  inner_h = (parent_node.resolved_height - pad_h).max(0.0)
+  gap = parent_node.style.gap.max(0.0)
+  cross_gap = parent_node.style.cross_gap.max(0.0)
+
+  mut flow_indices: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #parent_node.children
+    child_idx = parent_node.children[c]
+    if not nodes[child_idx].style.position_type.is_absolute()
+      flow_indices.push(child_idx)
+    c += 1
+
+  flow_count: size_t = #flow_indices
+  if flow_count == 0
+    return false
+
+  cols = compute_grid_columns(parent_node.grid_config, inner_w, gap)
+  col_gaps = if cols > 1 then gap * ((cols - 1) as double) else 0.0
+  track_w = ((inner_w - col_gaps) / (cols as double)).max(0.0)
+
+  mut cell_widths: vector<double> = []
+  mut cell_heights: vector<double> = []
+  mut row_heights: vector<double> = []
+  mut row_max_h: double = 0.0
+  mut col_i: size_t = 0
+
+  c = 0
+  while c < flow_count
+    child = nodes[flow_indices[c]]
+    mut cw = resolve_grid_cell_width(child.style.width, child.fit_width, track_w)
+    mut ch = resolve_child_cross(child.style.height, child.fit_height, inner_h, types::CrossAxisAlignment::Start)
+    dim = apply_resolved_aspect(child.style, cw, ch)
+    cw = dim.width
+    ch = dim.height
+    cell_widths.push(cw)
+    cell_heights.push(ch)
+    row_max_h = row_max_h.max(ch)
+    col_i += 1
+    if col_i == cols or c + 1 == flow_count
+      row_heights.push(row_max_h)
+      row_max_h = 0.0
+      col_i = 0
+    c += 1
+
+  num_rows: size_t = #row_heights
+  mut total_rows_h: double = 0.0
+  mut r: size_t = 0
+  while r < num_rows
+    total_rows_h += row_heights[r]
+    r += 1
+  row_gaps = if num_rows > 1 then cross_gap * ((num_rows - 1) as double) else 0.0
+  content_h = total_rows_h + row_gaps
+
+  mut height_changed: bool = false
+  mut final_inner_h = inner_h
+  if parent_node.style.height.mode.is_fit()
+    new_h = parent_node.style.height.clamp_pixels(content_h + pad_h)
+    if(new_h - parent_node.resolved_height).abs() > EPSILON
+      height_changed = true
+    parent_node.resolved_height = new_h
+    parent_node.fit_height = new_h
+    nodes[parent_idx] = parent_node
+    final_inner_h = (new_h - pad_h).max(0.0)
+
+  if parent_node.style.align_content.is_stretch() and num_rows > 0
+    free_h = (final_inner_h - content_h).max(0.0)
+    if free_h > EPSILON
+      extra = free_h / (num_rows as double)
+      r = 0
+      while r < num_rows
+        row_heights[r] += extra
+        r += 1
+
+  c = 0
+  while c < flow_count
+    child_idx = flow_indices[c]
+    mut child = nodes[child_idx]
+    row_idx = c / cols
+    row_h = row_heights[row_idx]
+    eff_align = child.style.align_self.to_cross_alignment(parent_node.style.cross_alignment)
+    final_h = resolve_child_cross(child.style.height, cell_heights[c], row_h, eff_align)
+    mut fw = cell_widths[c]
+    mut fh = final_h
+    dim = apply_resolved_aspect(child.style, fw, fh)
+    child.resolved_width = dim.width
+    child.resolved_height = dim.height
+    nodes[child_idx] = child
+    c += 1
+
+  height_changed
+
+-- Resolves children for a wrapping Row or Column container.
+-- Returns true if a Fit-sized wrapped container updated its cross dimension.
+private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> bool
+  mut parent_node = nodes[parent_idx]
   is_row = parent_node.direction.is_row()
-  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum()).max(0.0)
-  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum()).max(0.0)
+  border_inset = parent_node.style.effective_border_inset()
+  pad_w = parent_node.style.padding.horizontal_sum() + border_inset * 2.0
+  pad_h = parent_node.style.padding.vertical_sum() + border_inset * 2.0
+  inner_w = (parent_node.resolved_width - pad_w).max(0.0)
+  inner_h = (parent_node.resolved_height - pad_h).max(0.0)
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
+
+  mut flow_indices: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #parent_node.children
+    child_idx = parent_node.children[c]
+    if not nodes[child_idx].style.position_type.is_absolute()
+      flow_indices.push(child_idx)
+    c += 1
+
+  flow_count: size_t = #flow_indices
+  if flow_count == 0
+    return false
 
   gap = parent_node.style.gap.max(0.0)
   cross_gap = parent_node.style.cross_gap.max(0.0)
@@ -249,9 +527,9 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
   mut shrink_weights: vector<double> = []
   mut base_cross_sizes: vector<double> = []
 
-  mut c: size_t = 0
-  while c < child_count
-    child = nodes[parent_node.children[c]]
+  c = 0
+  while c < flow_count
+    child = nodes[flow_indices[c]]
     main_spec = if is_row then child.style.width else child.style.height
     cross_spec = if is_row then child.style.height else child.style.width
     child_fit_main = if is_row then child.fit_width else child.fit_height
@@ -263,8 +541,6 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
     max_m = main_spec.max_value.max(min_m)
     grow_w = if main_spec.mode.is_grow() then main_spec.value.max(0.0) else 0.0
     shrink_w = if main_spec.mode.is_fixed() then 0.0 else child.style.shrink_weight.max(0.0)
-
-    -- Measure each child's intrinsic cross extent before line-local stretching.
     base_cross = resolve_child_cross(cross_spec, child_fit_cross, inner_cross, types::CrossAxisAlignment::Start)
 
     main_sizes.push(base_main)
@@ -275,7 +551,6 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
     base_cross_sizes.push(base_cross)
     c += 1
 
-  -- Partition children into wrapped lines.
   mut line_starts: vector<size_t> = []
   mut line_ends: vector<size_t> = []
   mut line_crosses: vector<double> = []
@@ -284,7 +559,7 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
   mut line_main: double = 0.0
   mut line_max_cross: double = 0.0
   c = 0
-  while c < child_count
+  while c < flow_count
     item_main = main_sizes[c]
     needed = if c == start then item_main else line_main + gap + item_main
     if c > start and needed > inner_main + EPSILON
@@ -300,7 +575,7 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
     c += 1
 
   line_starts.push(start)
-  line_ends.push(child_count)
+  line_ends.push(flow_count)
   line_crosses.push(line_max_cross)
 
   num_lines: size_t = #line_starts
@@ -348,12 +623,15 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
   total_cross_gaps = if num_lines > 1 then cross_gap * ((num_lines - 1) as double) else 0.0
   content_cross_total = total_lines_cross + total_cross_gaps
 
-  -- Update Fit-sized wrapped containers to match their wrapped line cross extent.
+  mut cross_changed: bool = false
   cross_parent_spec = if is_row then parent_node.style.height else parent_node.style.width
   mut final_inner_cross = inner_cross
   if cross_parent_spec.mode.is_fit()
-    pad_cross = if is_row then parent_node.style.padding.vertical_sum() else parent_node.style.padding.horizontal_sum()
+    pad_cross = if is_row then pad_h else pad_w
     new_resolved_cross = cross_parent_spec.clamp_pixels(content_cross_total + pad_cross)
+    prev_cross = if is_row then parent_node.resolved_height else parent_node.resolved_width
+    if(new_resolved_cross - prev_cross).abs() > EPSILON
+      cross_changed = true
     if is_row
       parent_node.resolved_height = new_resolved_cross
       parent_node.fit_height = new_resolved_cross
@@ -363,7 +641,6 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
     nodes[parent_idx] = parent_node
     final_inner_cross = (new_resolved_cross - pad_cross).max(0.0)
 
-  -- Distribute free cross space across lines when AlignContent is Stretch.
   if parent_node.style.align_content.is_stretch() and num_lines > 0
     free_cross = (final_inner_cross - content_cross_total).max(0.0)
     if free_cross > EPSILON
@@ -373,7 +650,6 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
         line_crosses[l] += extra_per_line
         l += 1
 
-  -- Finalize each child's resolved width and height using line-local stretch.
   l = 0
   while l < num_lines
     l_start = line_starts[l]
@@ -381,49 +657,52 @@ private resolve_wrapped_children = ( mut nodes: vector<types::LayoutNode>, paren
     l_cross = line_crosses[l]
     mut k = l_start
     while k < l_end
-      child_idx = parent_node.children[k]
+      child_idx = flow_indices[k]
       mut child = nodes[child_idx]
       cross_spec = if is_row then child.style.height else child.style.width
       eff_align = child.style.align_self.to_cross_alignment(parent_node.style.cross_alignment)
       final_cross = resolve_child_cross(cross_spec, base_cross_sizes[k], l_cross, eff_align)
 
-      if is_row
-        child.resolved_width = main_sizes[k]
-        child.resolved_height = final_cross
-      else
-        child.resolved_width = final_cross
-        child.resolved_height = main_sizes[k]
+      mut rw = if is_row then main_sizes[k] else final_cross
+      mut rh = if is_row then final_cross else main_sizes[k]
+      dim = apply_resolved_aspect(child.style, rw, rh)
+      child.resolved_width = dim.width
+      child.resolved_height = dim.height
       nodes[child_idx] = child
       k += 1
     l += 1
 
--- Pass 3 (Top-Down): assigns final (x, y) coordinates, computes per-axis
--- clip rectangles, and applies retained scroll offsets.
-position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>) -> void
-  mut root = nodes[0]
-  root.x = 0.0
-  root.y = 0.0
-  root.clip_rect = types::Rect(0.0, 0.0, viewport.width, viewport.height)
-  nodes[0] = root
+  cross_changed
 
+-- Pass 3 (Top-Down): assigns final (x, y) coordinates, computes per-axis
+-- clip rectangles, applies retained scroll offsets, and resolves Sticky/Absolute.
+position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensions, mut scroll_offsets: map<string, types::Dimensions>) -> void
   mut i: size_t = 0
   while i < #nodes
     mut parent_node = nodes[i]
+    if not parent_node.has_parent
+      parent_node.x = 0.0
+      parent_node.y = 0.0
+      parent_node.clip_rect = types::Rect(0.0, 0.0, viewport.width, viewport.height)
+      nodes[i] = parent_node
+
     child_count: size_t = #parent_node.children
     if child_count == 0
       i += 1
       continue
 
-    if parent_node.style.wrap.is_wrap()
+    if parent_node.direction.is_grid()
+      position_grid_children( mut nodes, i)
+    else if parent_node.style.wrap.is_wrap()
       position_wrapped_children( mut nodes, i)
     else
       position_single_line_children( mut nodes, i)
 
-    -- Compute inner box, clip rectangle, scroll bounds, and apply scroll shift.
-    inner_x = parent_node.x + parent_node.style.padding.left
-    inner_y = parent_node.y + parent_node.style.padding.top
-    inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum()).max(0.0)
-    inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum()).max(0.0)
+    border_inset = parent_node.style.effective_border_inset()
+    inner_x = parent_node.x + parent_node.style.padding.left + border_inset
+    inner_y = parent_node.y + parent_node.style.padding.top + border_inset
+    inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum() - border_inset * 2.0).max(0.0)
+    inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum() - border_inset * 2.0).max(0.0)
     inner_box = types::Rect(inner_x, inner_y, inner_w, inner_h)
 
     child_clip = compute_child_clip(parent_node.clip_rect, inner_box, parent_node.style.overflow_x, parent_node.style.overflow_y)
@@ -433,10 +712,11 @@ position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensi
     mut c: size_t = 0
     while c < child_count
       child = nodes[parent_node.children[c]]
-      rel_right = (child.x + child.resolved_width) - inner_x
-      rel_bottom = (child.y + child.resolved_height) - inner_y
-      max_right = max_right.max(rel_right)
-      max_bottom = max_bottom.max(rel_bottom)
+      if not child.style.position_type.is_absolute()
+        rel_right = (child.x + child.resolved_width) - inner_x
+        rel_bottom = (child.y + child.resolved_height) - inner_y
+        max_right = max_right.max(rel_right)
+        max_bottom = max_bottom.max(rel_bottom)
       c += 1
 
     content_w = max_right.max(0.0)
@@ -465,34 +745,82 @@ position_pass = ( mut nodes: vector<types::LayoutNode>, viewport: types::Dimensi
     while c < child_count
       child_idx = parent_node.children[c]
       mut child = nodes[child_idx]
-      child.x -= scroll_x
-      child.y -= scroll_y
+      if child.style.position_type.is_absolute()
+        child.x = resolve_absolute_coord(inner_x, inner_w, child.resolved_width, child.style.insets.left, child.style.insets.right)
+        child.y = resolve_absolute_coord(inner_y, inner_h, child.resolved_height, child.style.insets.top, child.style.insets.bottom)
+      else
+        child.x -= scroll_x
+        child.y -= scroll_y
+        if child.style.position_type.is_sticky()
+          child.y = clamp_sticky_y(nodes, i, child.y, child.resolved_height, child.style.sticky_inset)
       child.clip_rect = child_clip
       nodes[child_idx] = child
       c += 1
 
     i += 1
 
--- Positions children for a non-wrapping container.
+private resolve_absolute_coord = (origin: double, parent_inner: double, child_size: double, start_inset: double?, end_inset: double?) -> double
+  if start_inset.is_some()
+    return origin + start_inset.value()
+  if end_inset.is_some()
+    return origin + parent_inner - child_size - end_inset.value()
+  origin
+
+-- Clamps a Sticky child's Y coordinate inside its nearest scrollable ancestor.
+private clamp_sticky_y = (nodes: vector<types::LayoutNode>, parent_idx: size_t, child_y: double, child_h: double, sticky_inset: double) -> double
+  mut cur = parent_idx
+  mut guard: size_t = 0
+  while guard < #nodes
+    ancestor = nodes[cur]
+    if ancestor.style.overflow_y.scrolls()
+      b = ancestor.style.effective_border_inset()
+      scrollport_top = ancestor.y + ancestor.style.padding.top + b + sticky_inset
+      scrollport_bottom = ancestor.y + ancestor.resolved_height - ancestor.style.padding.bottom - b - sticky_inset - child_h
+      if scrollport_bottom >= scrollport_top
+        return child_y.clamp(scrollport_top, scrollport_bottom)
+      return scrollport_top
+    if not ancestor.has_parent
+      break
+    cur = ancestor.parent_index
+    guard += 1
+  child_y
+
+-- Positions children for a non-wrapping Row or Column container.
 private position_single_line_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> void
   parent_node = nodes[parent_idx]
-  child_count: size_t = #parent_node.children
   is_row = parent_node.direction.is_row()
-  inner_x = parent_node.x + parent_node.style.padding.left
-  inner_y = parent_node.y + parent_node.style.padding.top
-  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum()).max(0.0)
-  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum()).max(0.0)
+  border_inset = parent_node.style.effective_border_inset()
+  inner_x = parent_node.x + parent_node.style.padding.left + border_inset
+  inner_y = parent_node.y + parent_node.style.padding.top + border_inset
+  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum() - border_inset * 2.0).max(0.0)
+  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum() - border_inset * 2.0).max(0.0)
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
 
+  mut flow_indices: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #parent_node.children
+    child_idx = parent_node.children[c]
+    if not nodes[child_idx].style.position_type.is_absolute()
+      flow_indices.push(child_idx)
+    c += 1
+
+  flow_count: size_t = #flow_indices
+  if flow_count == 0
+    return
+
   gap = parent_node.style.gap.max(0.0)
-  total_gap = if child_count > 1 then gap * ((child_count - 1) as double) else 0.0
+  total_gap = if flow_count > 1 then gap * ((flow_count - 1) as double) else 0.0
 
   mut used_main: double = total_gap
-  mut c: size_t = 0
-  while c < child_count
-    child = nodes[parent_node.children[c]]
+  mut max_baseline: double = 0.0
+  c = 0
+  while c < flow_count
+    child = nodes[flow_indices[c]]
     used_main += ( if is_row then child.resolved_width else child.resolved_height)
+    eff_align = child.style.align_self.to_cross_alignment(parent_node.style.cross_alignment)
+    if is_row and eff_align.is_baseline()
+      max_baseline = max_baseline.max(child.baseline)
     c += 1
 
   free_main = (inner_main - used_main).max(0.0)
@@ -503,18 +831,20 @@ private position_single_line_children = ( mut nodes: vector<types::LayoutNode>, 
     cursor = free_main * 0.5
   else if parent_node.style.main_alignment.is_end()
     cursor = free_main
-  else if parent_node.style.main_alignment.is_space_between() and child_count > 1
-    extra_gap = free_main / ((child_count - 1) as double)
+  else if parent_node.style.main_alignment.is_space_between() and flow_count > 1
+    extra_gap = free_main / ((flow_count - 1) as double)
 
   c = 0
-  while c < child_count
-    child_idx = parent_node.children[c]
+  while c < flow_count
+    child_idx = flow_indices[c]
     mut child = nodes[child_idx]
     child_main = if is_row then child.resolved_width else child.resolved_height
     child_cross = if is_row then child.resolved_height else child.resolved_width
 
     eff_align = child.style.align_self.to_cross_alignment(parent_node.style.cross_alignment)
-    cross_offset = compute_cross_offset(eff_align, inner_cross, child_cross)
+    mut cross_offset = compute_cross_offset(eff_align, inner_cross, child_cross)
+    if is_row and eff_align.is_baseline()
+      cross_offset = (max_baseline - child.baseline).max(0.0)
 
     if is_row
       child.x = inner_x + cursor
@@ -527,22 +857,117 @@ private position_single_line_children = ( mut nodes: vector<types::LayoutNode>, 
     cursor += child_main + gap + extra_gap
     c += 1
 
--- Positions children for a wrapping container across multiple lines.
+-- Positions children for a Direction::Grid container.
+private position_grid_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> void
+  parent_node = nodes[parent_idx]
+  border_inset = parent_node.style.effective_border_inset()
+  inner_x = parent_node.x + parent_node.style.padding.left + border_inset
+  inner_y = parent_node.y + parent_node.style.padding.top + border_inset
+  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum() - border_inset * 2.0).max(0.0)
+  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum() - border_inset * 2.0).max(0.0)
+  gap = parent_node.style.gap.max(0.0)
+  cross_gap = parent_node.style.cross_gap.max(0.0)
+
+  mut flow_indices: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #parent_node.children
+    child_idx = parent_node.children[c]
+    if not nodes[child_idx].style.position_type.is_absolute()
+      flow_indices.push(child_idx)
+    c += 1
+
+  flow_count: size_t = #flow_indices
+  if flow_count == 0
+    return
+
+  cols = compute_grid_columns(parent_node.grid_config, inner_w, gap)
+  col_gaps = if cols > 1 then gap * ((cols - 1) as double) else 0.0
+  track_w = ((inner_w - col_gaps) / (cols as double)).max(0.0)
+
+  mut row_heights: vector<double> = []
+  mut row_max_h: double = 0.0
+  mut col_i: size_t = 0
+  c = 0
+  while c < flow_count
+    child = nodes[flow_indices[c]]
+    row_max_h = row_max_h.max(child.resolved_height)
+    col_i += 1
+    if col_i == cols or c + 1 == flow_count
+      row_heights.push(row_max_h)
+      row_max_h = 0.0
+      col_i = 0
+    c += 1
+
+  num_rows: size_t = #row_heights
+  mut total_rows_h: double = 0.0
+  mut r: size_t = 0
+  while r < num_rows
+    total_rows_h += row_heights[r]
+    r += 1
+  row_gaps = if num_rows > 1 then cross_gap * ((num_rows - 1) as double) else 0.0
+  free_h = (inner_h - (total_rows_h + row_gaps)).max(0.0)
+
+  mut y_cursor: double = 0.0
+  mut extra_row_gap: double = 0.0
+  if parent_node.style.align_content.is_center()
+    y_cursor = free_h * 0.5
+  else if parent_node.style.align_content.is_end()
+    y_cursor = free_h
+  else if parent_node.style.align_content.is_space_between() and num_rows > 1
+    extra_row_gap = free_h / ((num_rows - 1) as double)
+
+  mut row_ys: vector<double> = []
+  r = 0
+  while r < num_rows
+    row_ys.push(y_cursor)
+    y_cursor += row_heights[r] + cross_gap + extra_row_gap
+    r += 1
+
+  c = 0
+  while c < flow_count
+    child_idx = flow_indices[c]
+    mut child = nodes[child_idx]
+    row_idx = c / cols
+    col_idx = c % cols
+    cell_x = inner_x + ((col_idx as double) * (track_w + gap))
+    cell_y = inner_y + row_ys[row_idx]
+
+    eff_align = child.style.align_self.to_cross_alignment(parent_node.style.cross_alignment)
+    y_off = compute_cross_offset(eff_align, row_heights[row_idx], child.resolved_height)
+    x_off = compute_cross_offset(eff_align, track_w, child.resolved_width)
+
+    child.x = cell_x + x_off
+    child.y = cell_y + y_off
+    nodes[child_idx] = child
+    c += 1
+
+-- Positions children for a wrapping Row or Column container across multiple lines.
 private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, parent_idx: size_t) -> void
   parent_node = nodes[parent_idx]
-  child_count: size_t = #parent_node.children
   is_row = parent_node.direction.is_row()
-  inner_x = parent_node.x + parent_node.style.padding.left
-  inner_y = parent_node.y + parent_node.style.padding.top
-  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum()).max(0.0)
-  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum()).max(0.0)
+  border_inset = parent_node.style.effective_border_inset()
+  inner_x = parent_node.x + parent_node.style.padding.left + border_inset
+  inner_y = parent_node.y + parent_node.style.padding.top + border_inset
+  inner_w = (parent_node.resolved_width - parent_node.style.padding.horizontal_sum() - border_inset * 2.0).max(0.0)
+  inner_h = (parent_node.resolved_height - parent_node.style.padding.vertical_sum() - border_inset * 2.0).max(0.0)
   inner_main = if is_row then inner_w else inner_h
   inner_cross = if is_row then inner_h else inner_w
+
+  mut flow_indices: vector<size_t> = []
+  mut c: size_t = 0
+  while c < #parent_node.children
+    child_idx = parent_node.children[c]
+    if not nodes[child_idx].style.position_type.is_absolute()
+      flow_indices.push(child_idx)
+    c += 1
+
+  flow_count: size_t = #flow_indices
+  if flow_count == 0
+    return
 
   gap = parent_node.style.gap.max(0.0)
   cross_gap = parent_node.style.cross_gap.max(0.0)
 
-  -- Reconstruct lines from resolved main sizes.
   mut line_starts: vector<size_t> = []
   mut line_ends: vector<size_t> = []
   mut line_crosses: vector<double> = []
@@ -551,9 +976,9 @@ private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, pare
   mut start: size_t = 0
   mut line_main: double = 0.0
   mut line_max_cross: double = 0.0
-  mut c: size_t = 0
-  while c < child_count
-    child = nodes[parent_node.children[c]]
+  c = 0
+  while c < flow_count
+    child = nodes[flow_indices[c]]
     item_main = if is_row then child.resolved_width else child.resolved_height
     item_cross = if is_row then child.resolved_height else child.resolved_width
     needed = if c == start then item_main else line_main + gap + item_main
@@ -571,7 +996,7 @@ private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, pare
     c += 1
 
   line_starts.push(start)
-  line_ends.push(child_count)
+  line_ends.push(flow_count)
   line_crosses.push(line_max_cross)
   line_used_mains.push(line_main)
 
@@ -613,7 +1038,7 @@ private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, pare
 
     mut k = l_start
     while k < l_end
-      child_idx = parent_node.children[k]
+      child_idx = flow_indices[k]
       mut child = nodes[child_idx]
       child_main = if is_row then child.resolved_width else child.resolved_height
       child_cross = if is_row then child.resolved_height else child.resolved_width
@@ -634,6 +1059,45 @@ private position_wrapped_children = ( mut nodes: vector<types::LayoutNode>, pare
 
     cross_cursor += l_cross + cross_gap + extra_cross_gap
     l += 1
+
+private compute_grid_columns = (cfg: types::GridConfig, inner_w: double, gap: double) -> size_t
+  if cfg.columns > 0
+    return cfg.columns
+  min_col = cfg.min_column_width.max(1.0)
+  mut cols = ((inner_w + gap) / (min_col + gap)).floor().to_int().value()
+  if cols < 1
+    cols = 1
+  mut cols_sz = size_t::from(cols)
+  if cfg.max_columns > 0 and cols_sz > cfg.max_columns
+    cols_sz = cfg.max_columns
+  cols_sz
+
+private resolve_grid_cell_width = (spec: types::Size, fit_w: double, track_w: double) -> double
+  if spec.mode.is_fixed()
+    return spec.value
+  if spec.mode.is_percent()
+    return spec.clamp_pixels(track_w * spec.value)
+  if spec.mode.is_grow()
+    return spec.clamp_pixels(track_w)
+  fit_w.min(track_w)
+
+private apply_intrinsic_aspect = (style: types::LayoutStyle, w: double, h: double) -> types::Dimensions
+  if style.aspect_ratio <= 0.0
+    return types::Dimensions(w, h)
+  if style.width.mode.is_fixed() and not style.height.mode.is_fixed()
+    return types::Dimensions(w, style.height.clamp_pixels(w / style.aspect_ratio))
+  if style.height.mode.is_fixed() and not style.width.mode.is_fixed()
+    return types::Dimensions(style.width.clamp_pixels(h * style.aspect_ratio), h)
+  types::Dimensions(w, h)
+
+private apply_resolved_aspect = (style: types::LayoutStyle, w: double, h: double) -> types::Dimensions
+  if style.aspect_ratio <= 0.0
+    return types::Dimensions(w, h)
+  if not style.width.mode.is_fit() and style.height.mode.is_fit()
+    return types::Dimensions(w, style.height.clamp_pixels(w / style.aspect_ratio))
+  if not style.height.mode.is_fit() and style.width.mode.is_fit()
+    return types::Dimensions(style.width.clamp_pixels(h * style.aspect_ratio), h)
+  types::Dimensions(w, h)
 
 -- Intersects the parent clip rectangle with the container's inner box on
 -- axes where overflow clipping is enabled.

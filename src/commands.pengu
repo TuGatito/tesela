@@ -165,12 +165,49 @@ enchanting RenderCommand
     DrawCustomCommand(@custom_id, @rect, @custom_payload, @clip_rect, @opacity)
 
 -- Builds an ordered list of render commands from a laid-out node arena.
+-- Root trees (main and overlays) and sibling nodes are emitted in stable
+-- ascending z_index order.
 build_render_commands = (nodes: vector<types::LayoutNode>) -> vector<RenderCommand>
   mut out: vector<RenderCommand> = []
   if #nodes == 0
     return out
-  emit_subtree(nodes, 0, 1.0, mut out)
+
+  mut roots: vector<size_t> = []
+  mut i: size_t = 0
+  while i < #nodes
+    if not nodes[i].has_parent
+      roots.push(i)
+    i += 1
+
+  sort_indices_by_z(nodes, mut roots)
+  mut r: size_t = 0
+  while r < #roots
+    emit_subtree(nodes, roots[r], 1.0, mut out)
+    r += 1
   out
+
+-- Insertion sort preserving declaration order on z_index ties (and placing
+-- non-overlay roots before overlays when z_index is equal).
+private sort_indices_by_z = (nodes: vector<types::LayoutNode>, mut indices: vector<size_t>) -> void
+  mut i: size_t = 1
+  while i < #indices
+    key = indices[i]
+    key_node = nodes[key]
+    mut j = i
+    while j > 0
+      prev = indices[j - 1]
+      prev_node = nodes[prev]
+      mut swap_needed: bool = false
+      if prev_node.style.z_index > key_node.style.z_index
+        swap_needed = true
+      else if prev_node.style.z_index == key_node.style.z_index and prev_node.is_overlay and not key_node.is_overlay
+        swap_needed = true
+      if not swap_needed
+        break
+      indices[j] = prev
+      j -= 1
+    indices[j] = key
+    i += 1
 
 private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, parent_opacity: double, mut out: vector<RenderCommand>) -> void
   node = nodes[node_idx]
@@ -201,9 +238,16 @@ private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, pare
       line_y += line.height
       l += 1
 
+  mut sorted_children: vector<size_t> = []
   mut c: size_t = 0
   while c < #node.children
-    emit_subtree(nodes, node.children[c], effective_opacity, mut out)
+    sorted_children.push(node.children[c])
+    c += 1
+  sort_indices_by_z(nodes, mut sorted_children)
+
+  c = 0
+  while c < #sorted_children
+    emit_subtree(nodes, sorted_children[c], effective_opacity, mut out)
     c += 1
 
   if node.style.border_color.is_some() and node.style.border_width > 0.0 and rect.width > 0.0 and rect.height > 0.0

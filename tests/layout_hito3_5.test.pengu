@@ -1,0 +1,158 @@
+-- Unit tests for Tesela layout audit improvements: border-box subtraction,
+-- wrapped container height propagation, Grid, Absolute/Sticky, Overlays,
+-- z_index ordering, Baseline alignment, aspect_ratio, and ellipsis.
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+assert_rect = (actual: types::Rect, x: double, y: double, w: double, h: double, label: string) -> void
+  assert_near(actual.x, x, "#{label}.x")
+  assert_near(actual.y, y, "#{label}.y")
+  assert_near(actual.width, w, "#{label}.width")
+  assert_near(actual.height, h, "#{label}.height")
+
+test_border_box_and_clip = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+
+  card_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)).with_padding(types::uniform_padding(10.0)).with_border(color::Color(1.0, 1.0, 1.0, 1.0), 5.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  child_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(30.0))
+
+  ctx.open_column(card_style, "card")
+  ctx.add_box(child_style, "child")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Inner box starts at 10 + 5 = 15; inner_w = 200 - 20 - 10 = 170; inner_h = 100 - 20 - 10 = 70.
+  assert_rect(ctx.node_rect("child").value(), 15.0, 15.0, 170.0, 30.0, "border.child")
+  assert_rect(ctx.node_clip("child").value(), 15.0, 15.0, 170.0, 70.0, "border.clip")
+
+test_wrap_propagates_to_fit_ancestor = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  outer_style = types::LayoutStyle().with_size(types::fixed_size(220.0), types::fit_size()).with_padding(types::uniform_padding(10.0))
+  row_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_gap(10.0, 8.0).with_wrap(types::FlexWrap::Wrap)
+  chip_style = types::LayoutStyle().with_size(types::fixed_size(90.0), types::fixed_size(30.0))
+
+  ctx.open_column(outer_style, "outer")
+  ctx.open_row(row_style, "wrap_row")
+  ctx.add_box(chip_style, "c1")
+  ctx.add_box(chip_style, "c2")
+  ctx.add_box(chip_style, "c3")
+  ctx.close_container()
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Wrap row width = 200 -> c1+c2 on line 1, c3 on line 2 -> row height = 30 + 8 + 30 = 68.
+  -- Outer Fit column height = 68 + 20 = 88.
+  assert_rect(ctx.node_rect("wrap_row").value(), 10.0, 10.0, 200.0, 68.0, "wrap_prop.row")
+  assert_rect(ctx.node_rect("outer").value(), 0.0, 0.0, 220.0, 88.0, "wrap_prop.outer")
+
+test_grid_fixed_and_autofit = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  grid_style = types::LayoutStyle().with_size(types::fixed_size(220.0), types::fit_size()).with_padding(types::uniform_padding(10.0)).with_gap(10.0, 8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+  cell_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(40.0))
+
+  ctx.open_grid(grid_style, types::GridConfig(2, 0.0, 0), "grid")
+  ctx.add_box(cell_style, "g0")
+  ctx.add_box(cell_style, "g1")
+  ctx.add_box(cell_style, "g2")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Track width = (200 - 10) / 2 = 95. Row 1 at y=10, Row 2 at y=10+40+8=58. Total h = 10+40+8+40+10 = 108.
+  assert_rect(ctx.node_rect("grid").value(), 0.0, 0.0, 220.0, 108.0, "grid.container")
+  assert_rect(ctx.node_rect("g0").value(), 10.0, 10.0, 95.0, 40.0, "grid.g0")
+  assert_rect(ctx.node_rect("g1").value(), 115.0, 10.0, 95.0, 40.0, "grid.g1")
+  assert_rect(ctx.node_rect("g2").value(), 10.0, 58.0, 95.0, 40.0, "grid.g2")
+
+test_absolute_overlay_and_z_order = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+
+  root_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(200.0)).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_bg(color::Color(0.1, 0.1, 0.1, 1.0))
+  flow_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fixed_size(40.0))
+  badge_style = types::LayoutStyle().with_size(types::fixed_size(24.0), types::fixed_size(16.0)).with_position(types::PositionType::Absolute, types::InsetEdges( none, 8.0, 6.0, none)).with_bg(color::Color(1.0, 0.0, 0.0, 1.0))
+  overlay_style = types::LayoutStyle().with_size(types::fixed_size(120.0), types::fixed_size(60.0)).with_z(10).with_bg(color::Color(0.0, 1.0, 0.0, 1.0))
+
+  ctx.open_column(root_style, "root")
+  ctx.add_box(badge_style, "badge")
+  ctx.add_box(flow_style, "flow_item")
+  ctx.close_container()
+
+  ctx.open_overlay(overlay_style, "overlay")
+  ctx.close_overlay()
+  ctx.finish_frame()
+
+  -- Absolute badge does not push flow_item; badge placed at (200 - 24 - 8, 6) = (168, 6).
+  assert_rect(ctx.node_rect("flow_item").value(), 0.0, 0.0, 100.0, 40.0, "abs.flow")
+  assert_rect(ctx.node_rect("badge").value(), 168.0, 6.0, 24.0, 16.0, "abs.badge")
+  -- Overlay escapes parent 200x200 clip and has full 500x400 viewport clip.
+  assert_rect(ctx.node_clip("overlay").value(), 0.0, 0.0, 500.0, 400.0, "overlay.clip")
+
+  cmds = ctx.render_commands()
+  test::equal(#cmds, size_t::from(3), "z-ordered command count (root, badge, overlay)")
+  last_bg = cmds[2].as_rectangle().value()
+  assert_near(last_bg.color.g, 1.0, "overlay emits last due to z_index 10")
+
+test_sticky_baseline_aspect_and_ellipsis = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  scroll_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(100.0)).with_overflow(types::Overflow::Visible, types::Overflow::Scroll)
+  sticky_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(20.0)).with_position(types::PositionType::Sticky)
+  tall_style = types::LayoutStyle().with_size(types::fixed_size(200.0), types::fixed_size(200.0))
+
+  ctx.scroll_node("scroller", 0.0, 50.0)
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+  ctx.open_column(scroll_style, "scroller")
+  ctx.add_box(sticky_style, "header")
+  ctx.add_box(tall_style, "body")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Scrolled down by 50px, but sticky header stays pinned at y=0.0.
+  assert_rect(ctx.node_rect("header").value(), 0.0, 0.0, 200.0, 20.0, "sticky.header")
+  assert_rect(ctx.node_rect("body").value(), 0.0, -30.0, 200.0, 200.0, "sticky.body")
+
+  -- Baseline + Aspect Ratio + Ellipsis frame.
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+  row_style = types::LayoutStyle().with_size(types::fixed_size(300.0), types::fit_size()).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Baseline)
+  aspect_style = types::LayoutStyle().with_size(types::fixed_size(100.0), types::fit_size()).with_aspect(2.0)
+  small_t = types::TextStyle("", 16.0, false, types::TextAlignment::Left, 0, none, true)
+  big_t = types::TextStyle("", 32.0, false, types::TextAlignment::Left, 0, none, false)
+
+  ctx.open_row(row_style, "base_row")
+  ctx.add_text("HelloWorldLongText", types::LayoutStyle().with_size(types::fixed_size(60.0), types::fit_size()), small_t, "ell")
+  ctx.add_text("Big", types::LayoutStyle(), big_t, "big")
+  ctx.add_box(aspect_style, "aspect")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Small text baseline = 12.8, big text baseline = 25.6 -> small text y = 12.8.
+  assert_near(ctx.node_rect("ell").value().y, 12.8, "baseline.small_y")
+  assert_near(ctx.node_rect("big").value().y, 0.0, "baseline.big_y")
+  assert_near(ctx.node_rect("aspect").value().x, 117.6, "aspect.x")
+  assert_near(ctx.node_rect("aspect").value().width, 100.0, "aspect.w")
+  assert_near(ctx.node_rect("aspect").value().height, 50.0, "aspect.h")
+
+  ell_layout = ctx.node_text_layout("ell").value()
+  test::equal(ell_layout.lines[0].text, "Hel...", "ellipsis truncation")
+
+main = -> void
+  test_border_box_and_clip()
+  test_wrap_propagates_to_fit_ancestor()
+  test_grid_fixed_and_autofit()
+  test_absolute_overlay_and_z_order()
+  test_sticky_baseline_aspect_and_ellipsis()

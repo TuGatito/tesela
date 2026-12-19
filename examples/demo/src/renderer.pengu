@@ -34,17 +34,33 @@ compute_roundness = (radius: double, rect: types::Rect) -> float
   normalized = ((radius * 2.0) / min_dim).clamp(0.0, 1.0)
   float::from(normalized)
 
+-- Truncates a string to fit within `max_width` with a trailing "...".
+private ellipsize_raylib = (text: string, font_size_i: int, max_width: double) -> string
+  if(penguray::measure_text(text, font_size_i)) as double <= max_width
+    return text
+  mut end_idx: size_t = #text
+  while end_idx > 0
+    candidate = "#{text.substring(0, end_idx)}..."
+    if(penguray::measure_text(candidate, font_size_i)) as double <= max_width
+      return candidate
+    end_idx -= 1
+  "..."
+
 -- Measures and wraps text using Raylib's default font metrics.
 measure_text_raylib = (req: types::TextMeasureRequest) -> types::TextLayout
   font_size_i = math::round(req.font_size.max(1.0)).to_int().value()
   line_h = req.font_size * 1.3
+  baseline = req.font_size * 0.8
   space_w = (penguray::measure_text(" ", font_size_i)) as double
 
   if not req.wrap or req.max_width >= types::UNBOUNDED * 0.5
-    full_w = (penguray::measure_text(req.text, font_size_i)) as double
+    mut line_text = req.text
+    if req.ellipsis and req.max_width < types::UNBOUNDED * 0.5
+      line_text = ellipsize_raylib(req.text, font_size_i, req.max_width)
+    full_w = (penguray::measure_text(line_text, font_size_i)) as double
     mut lines: vector<types::TextLine> = []
-    lines.push(types::TextLine(req.text, full_w, line_h))
-    return types::TextLayout(lines, full_w, line_h, full_w)
+    lines.push(types::TextLine(line_text, full_w, line_h, baseline))
+    return types::TextLayout(lines, full_w, line_h, full_w, baseline)
 
   words = req.text.split(" ")
   mut lines: vector<types::TextLine> = []
@@ -66,18 +82,32 @@ measure_text_raylib = (req: types::TextMeasureRequest) -> types::TextLayout
       current_line = "#{current_line} #{word}"
       current_w += space_w + word_w
     else
-      lines.push(types::TextLine(current_line, current_w, line_h))
+      if req.max_lines > 0 and #lines + 1 >= req.max_lines
+        mut truncated = current_line
+        if req.ellipsis
+          truncated = ellipsize_raylib("#{current_line} #{word}", font_size_i, req.max_width)
+        tw = (penguray::measure_text(truncated, font_size_i)) as double
+        lines.push(types::TextLine(truncated, tw, line_h, baseline))
+        max_line_w = max_line_w.max(tw)
+        current_line = ""
+        break
+      lines.push(types::TextLine(current_line, current_w, line_h, baseline))
       max_line_w = max_line_w.max(current_w)
       current_line = word
       current_w = word_w
     i += 1
 
   if not current_line.is_empty() or #lines == 0
-    lines.push(types::TextLine(current_line, current_w, line_h))
-    max_line_w = max_line_w.max(current_w)
+    mut final_text = current_line
+    mut final_w = current_w
+    if req.ellipsis and final_w > req.max_width
+      final_text = ellipsize_raylib(current_line, font_size_i, req.max_width)
+      final_w = (penguray::measure_text(final_text, font_size_i)) as double
+    lines.push(types::TextLine(final_text, final_w, line_h, baseline))
+    max_line_w = max_line_w.max(final_w)
 
   total_h = ((#lines) as double) * line_h
-  types::TextLayout(lines, max_line_w, total_h, min_word_w)
+  types::TextLayout(lines, max_line_w, total_h, min_word_w, baseline)
 
 -- Executes a list of Tesela render commands against an active penguray FrameGuard.
 render_commands = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::RenderCommand>) -> void
