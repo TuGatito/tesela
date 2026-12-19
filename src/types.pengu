@@ -1,8 +1,8 @@
--- Core layout types and style primitives for Tesela.
+-- Core layout types, text contracts, and style primitives for Tesela.
 --
 -- This module defines the value types used to describe UI sizing, spacing,
--- alignment, and layout nodes. It has no windowing, rendering, or FFI
--- dependencies.
+-- alignment, wrapping, text measurement, overflow/clipping, and layout nodes.
+-- It has no windowing, rendering, or FFI dependencies.
 
 realm types
 
@@ -32,6 +32,15 @@ rune Rect
     @y = y
     @width = width
     @height = height
+
+enchanting Rect
+  -- Returns the intersection of this rectangle with `other`, clamped to zero size.
+  intersect = (other: Rect) -> Rect
+    left = @x.max(other.x)
+    top = @y.max(other.y)
+    right = (@x + @width).min(other.x + other.width)
+    bottom = (@y + @height).min(other.y + other.height)
+    Rect(left, top, (right - left).max(0.0), (bottom - top).max(0.0))
 
 -- Inner spacing around a container's children in logical pixels.
 rune Padding
@@ -219,14 +228,247 @@ enchanting CrossAxisAlignment
       when CrossAxisAlignment::End then false
       when CrossAxisAlignment::Stretch then true
 
+-- Wrapping behavior when children exceed the container's main axis.
+omen FlexWrap
+  NoWrap
+  Wrap
+
+enchanting FlexWrap
+  is_wrap = -> bool
+    match @
+      when FlexWrap::NoWrap then false
+      when FlexWrap::Wrap then true
+
+-- Distribution of wrapped lines along the container's cross axis.
+omen AlignContent
+  Start
+  Center
+  End
+  Stretch
+  SpaceBetween
+
+enchanting AlignContent
+  is_center = -> bool
+    match @
+      when AlignContent::Start then false
+      when AlignContent::Center then true
+      when AlignContent::End then false
+      when AlignContent::Stretch then false
+      when AlignContent::SpaceBetween then false
+
+  is_end = -> bool
+    match @
+      when AlignContent::Start then false
+      when AlignContent::Center then false
+      when AlignContent::End then true
+      when AlignContent::Stretch then false
+      when AlignContent::SpaceBetween then false
+
+  is_stretch = -> bool
+    match @
+      when AlignContent::Start then false
+      when AlignContent::Center then false
+      when AlignContent::End then false
+      when AlignContent::Stretch then true
+      when AlignContent::SpaceBetween then false
+
+  is_space_between = -> bool
+    match @
+      when AlignContent::Start then false
+      when AlignContent::Center then false
+      when AlignContent::End then false
+      when AlignContent::Stretch then false
+      when AlignContent::SpaceBetween then true
+
+-- Per-child override for cross-axis alignment inside its parent or wrapped line.
+omen AlignSelf
+  Auto
+  Start
+  Center
+  End
+  Stretch
+
+enchanting AlignSelf
+  is_auto = -> bool
+    match @
+      when AlignSelf::Auto then true
+      when AlignSelf::Start then false
+      when AlignSelf::Center then false
+      when AlignSelf::End then false
+      when AlignSelf::Stretch then false
+
+  to_cross_alignment = (parent_alignment: CrossAxisAlignment) -> CrossAxisAlignment
+    match @
+      when AlignSelf::Auto then parent_alignment
+      when AlignSelf::Start then CrossAxisAlignment::Start
+      when AlignSelf::Center then CrossAxisAlignment::Center
+      when AlignSelf::End then CrossAxisAlignment::End
+      when AlignSelf::Stretch then CrossAxisAlignment::Stretch
+
+-- Overflow and clipping behavior per axis.
+omen Overflow
+  -- Content overflows outside the container bounds without clipping.
+  Visible
+  -- Content is clipped to the container's inner content box.
+  Hidden
+  -- Content is clipped and scrollable along this axis.
+  Scroll
+
+enchanting Overflow
+  clips = -> bool
+    match @
+      when Overflow::Visible then false
+      when Overflow::Hidden then true
+      when Overflow::Scroll then true
+
+  scrolls = -> bool
+    match @
+      when Overflow::Visible then false
+      when Overflow::Hidden then false
+      when Overflow::Scroll then true
+
+-- Horizontal alignment of wrapped text lines inside a text node.
+omen TextAlignment
+  Left
+  Center
+  Right
+
+enchanting TextAlignment
+  is_center = -> bool
+    match @
+      when TextAlignment::Left then false
+      when TextAlignment::Center then true
+      when TextAlignment::Right then false
+
+  is_right = -> bool
+    match @
+      when TextAlignment::Left then false
+      when TextAlignment::Center then false
+      when TextAlignment::Right then true
+
+-- Typography and wrapping configuration for text nodes.
+rune TextStyle
+  font_id: string
+  font_size: double
+  wrap: bool
+  alignment: TextAlignment
+  max_lines: size_t
+
+  constructor(font_id: string = "", font_size: double = 16.0, wrap: bool = true, alignment: TextAlignment = TextAlignment::Left, max_lines: size_t = 0)
+    @font_id = font_id
+    @font_size = font_size
+    @wrap = wrap
+    @alignment = alignment
+    @max_lines = max_lines
+
+-- Input parameters passed to a renderer-provided text measurer.
+rune TextMeasureRequest
+  text: string
+  font_id: string
+  font_size: double
+  max_width: double
+  wrap: bool
+  max_lines: size_t
+
+  constructor(text: string = "", font_id: string = "", font_size: double = 16.0, max_width: double = 1000000000.0, wrap: bool = true, max_lines: size_t = 0)
+    @text = text
+    @font_id = font_id
+    @font_size = font_size
+    @max_width = max_width
+    @wrap = wrap
+    @max_lines = max_lines
+
+-- A single positioned/measured line of text.
+rune TextLine
+  text: string
+  width: double
+  height: double
+
+  constructor(text: string = "", width: double = 0.0, height: double = 0.0)
+    @text = text
+    @width = width
+    @height = height
+
+-- Result of measuring and optionally wrapping a text block.
+rune TextLayout
+  lines: vector<TextLine>
+  total_width: double
+  total_height: double
+  min_width: double
+
+  constructor(lines: vector<TextLine> = [], total_width: double = 0.0, total_height: double = 0.0, min_width: double = 0.0)
+    @lines = lines
+    @total_width = total_width
+    @total_height = total_height
+    @min_width = min_width
+
+-- Renderer-agnostic text measurement contract injected into InterfaceContext.
+rune TextMeasurer
+  measure_fn: function<(TextMeasureRequest) -> TextLayout>?
+
+  constructor(measure_fn: function<(TextMeasureRequest) -> TextLayout>? = none)
+    @measure_fn = measure_fn
+
+enchanting TextMeasurer
+  measure = (request: TextMeasureRequest) -> TextLayout
+    if @measure_fn.is_some()
+      fn = @measure_fn.value()
+      return fn(request)
+    char_width = request.font_size * 0.6
+    line_height = request.font_size * 1.25
+    width = ((#request.text) as double) * char_width
+    mut lines: vector<TextLine> = []
+    lines.push(TextLine(request.text, width, line_height))
+    TextLayout(lines, width, line_height, width)
+
+-- Monospace fallback measurer used when no backend measurer is provided.
+default_measure_text = (request: TextMeasureRequest) -> TextLayout
+  char_width = request.font_size * 0.6
+  line_height = request.font_size * 1.25
+  width = ((#request.text) as double) * char_width
+  mut lines: vector<TextLine> = []
+  lines.push(TextLine(request.text, width, line_height))
+  TextLayout(lines, width, line_height, width)
+
+-- Returns a default monospace TextMeasurer for headless tests and prototyping.
+default_text_measurer = -> TextMeasurer
+  TextMeasurer(default_measure_text)
+
+-- Scrollbar and overflow metrics for a scrollable container.
+rune ScrollMetrics
+  offset_x: double
+  offset_y: double
+  content_width: double
+  content_height: double
+  viewport_width: double
+  viewport_height: double
+  max_scroll_x: double
+  max_scroll_y: double
+
+  constructor(offset_x: double = 0.0, offset_y: double = 0.0, content_width: double = 0.0, content_height: double = 0.0, viewport_width: double = 0.0, viewport_height: double = 0.0, max_scroll_x: double = 0.0, max_scroll_y: double = 0.0)
+    @offset_x = offset_x
+    @offset_y = offset_y
+    @content_width = content_width
+    @content_height = content_height
+    @viewport_width = viewport_width
+    @viewport_height = viewport_height
+    @max_scroll_x = max_scroll_x
+    @max_scroll_y = max_scroll_y
+
 -- Visual and layout configuration for a UI node.
 rune LayoutStyle
   width: Size
   height: Size
   padding: Padding
   gap: double
+  cross_gap: double
   main_alignment: MainAxisAlignment
   cross_alignment: CrossAxisAlignment
+  align_content: AlignContent
+  align_self: AlignSelf
+  wrap: FlexWrap
+  overflow_x: Overflow
+  overflow_y: Overflow
   shrink_weight: double
 
   constructor()
@@ -234,8 +476,14 @@ rune LayoutStyle
     @height = Size()
     @padding = Padding()
     @gap = 0.0
+    @cross_gap = 0.0
     @main_alignment = MainAxisAlignment::Start
     @cross_alignment = CrossAxisAlignment::Start
+    @align_content = AlignContent::Start
+    @align_self = AlignSelf::Auto
+    @wrap = FlexWrap::NoWrap
+    @overflow_x = Overflow::Visible
+    @overflow_y = Overflow::Visible
     @shrink_weight = 1.0
 
 -- Internal node stored in the per-frame layout arena.
@@ -243,6 +491,10 @@ rune LayoutNode
   id: string
   direction: Direction
   is_container: bool
+  is_text: bool
+  text: string
+  text_style: TextStyle
+  text_layout: TextLayout
   style: LayoutStyle
   has_parent: bool
   parent_index: size_t
@@ -254,16 +506,22 @@ rune LayoutNode
   fit_width: double
   fit_height: double
 
-  -- Final sizes and coordinates computed during top-down and positioning passes.
+  -- Final sizes, coordinates, and effective clip rectangle.
   resolved_width: double
   resolved_height: double
   x: double
   y: double
+  clip_rect: Rect
+  scroll_metrics: ScrollMetrics
 
-  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = size_t::from(0))
+  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = 0, is_text: bool = false, text: string = "", text_style: TextStyle = TextStyle())
     @id = id
     @direction = direction
     @is_container = is_container
+    @is_text = is_text
+    @text = text
+    @text_style = text_style
+    @text_layout = TextLayout()
     @style = style
     @has_parent = has_parent
     @parent_index = parent_index
@@ -276,6 +534,8 @@ rune LayoutNode
     @resolved_height = 0.0
     @x = 0.0
     @y = 0.0
+    @clip_rect = Rect()
+    @scroll_metrics = ScrollMetrics()
 
 enchanting LayoutNode
   -- Returns the final resolved bounding rectangle in logical pixels.

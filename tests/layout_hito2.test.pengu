@@ -1,0 +1,169 @@
+-- Unit tests for Tesela Milestone 2: text measurement/wrapping, flex wrap,
+-- align_self / align_content, per-axis clipping, and retained scroll.
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+assert_rect = (actual: types::Rect, x: double, y: double, w: double, h: double, label: string) -> void
+  assert_near(actual.x, x, "#{label}.x")
+  assert_near(actual.y, y, "#{label}.y")
+  assert_near(actual.width, w, "#{label}.width")
+  assert_near(actual.height, h, "#{label}.height")
+
+-- Deterministic fake text measurer: 10px per character, 20px line height.
+-- Wraps onto multiple lines when unconstrained width exceeds max_width.
+fake_measure = (req: types::TextMeasureRequest) -> types::TextLayout
+  char_w = 10.0
+  line_h = 20.0
+  full_w = ((#req.text) as double) * char_w
+  min_w = 60.0.min(full_w)
+
+  if not req.wrap or full_w <= req.max_width or req.max_width <= 0.0
+    mut lines: vector<types::TextLine> = []
+    lines.push(types::TextLine(req.text, full_w, line_h))
+    return types::TextLayout(lines, full_w, line_h, min_w)
+
+  mut max_chars = (req.max_width / char_w).floor()
+  if max_chars < 1.0
+    max_chars = 1.0
+  line_count = (full_w / (max_chars * char_w)).ceil()
+  mut lines: vector<types::TextLine> = []
+  mut i: double = 0.0
+  while i < line_count
+    lines.push(types::TextLine(req.text, req.max_width.min(full_w), line_h))
+    i += 1.0
+
+  total_h = line_count * line_h
+  types::TextLayout(lines, req.max_width.min(full_w), total_h, min_w)
+
+test_text_wrap_propagates_to_fit_container = -> void
+  mut ctx = tesela::InterfaceContext(types::TextMeasurer(fake_measure))
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+
+  mut col_style = types::LayoutStyle()
+  col_style.width = types::fixed_size(200.0)
+  col_style.padding = types::uniform_padding(10.0)
+
+  mut text_style = types::LayoutStyle()
+  text_style.width = types::grow_size(1.0)
+
+  -- 24 chars * 10px = 240px unwrapped; inner width is 180px -> 2 lines (40px high).
+  ctx.open_column(col_style, "card")
+  ctx.add_text("Hello Tesela layout text", text_style, types::TextStyle(), "label")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_rect(ctx.node_rect("label").value(), 10.0, 10.0, 180.0, 40.0, "text.label")
+  assert_rect(ctx.node_rect("card").value(), 0.0, 0.0, 200.0, 60.0, "text.card")
+  layout_info = ctx.node_text_layout("label").value()
+  test::equal(#layout_info.lines, size_t::from(2), "wrapped line count")
+
+test_flex_wrap_and_align_self = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  mut row_style = types::LayoutStyle()
+  row_style.width = types::fixed_size(220.0)
+  row_style.padding = types::uniform_padding(10.0)
+  row_style.gap = 10.0
+  row_style.cross_gap = 8.0
+  row_style.wrap = types::FlexWrap::Wrap
+
+  mut box_a = types::LayoutStyle()
+  box_a.width = types::fixed_size(90.0)
+  box_a.height = types::fixed_size(40.0)
+
+  mut box_b = types::LayoutStyle()
+  box_b.width = types::fixed_size(90.0)
+  box_b.height = types::fixed_size(20.0)
+  box_b.align_self = types::AlignSelf::End
+
+  mut box_c = types::LayoutStyle()
+  box_c.width = types::fixed_size(90.0)
+  box_c.height = types::fixed_size(30.0)
+
+  ctx.open_row(row_style, "wrap_row")
+  ctx.add_box(box_a, "a")
+  ctx.add_box(box_b, "b")
+  ctx.add_box(box_c, "c")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Inner width is 200: a(90) + gap(10) + b(90) = 190 fits on line 1; c wraps to line 2.
+  -- Line 1 height is 40, b has AlignSelf::End so y = 10 + (40 - 20) = 30.
+  -- Line 2 starts at y = 10 + 40 + 8 = 58.
+  -- Fit container height = 10 + 40 + 8 + 30 + 10 = 98.
+  assert_rect(ctx.node_rect("wrap_row").value(), 0.0, 0.0, 220.0, 98.0, "wrap.row")
+  assert_rect(ctx.node_rect("a").value(), 10.0, 10.0, 90.0, 40.0, "wrap.a")
+  assert_rect(ctx.node_rect("b").value(), 110.0, 30.0, 90.0, 20.0, "wrap.b")
+  assert_rect(ctx.node_rect("c").value(), 10.0, 58.0, 90.0, 30.0, "wrap.c")
+
+test_per_axis_clip_and_retained_scroll = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  mut list_style = types::LayoutStyle()
+  list_style.width = types::fixed_size(200.0)
+  list_style.height = types::fixed_size(100.0)
+  list_style.padding = types::uniform_padding(10.0)
+  list_style.gap = 10.0
+  list_style.overflow_x = types::Overflow::Visible
+  list_style.overflow_y = types::Overflow::Scroll
+
+  mut item_style = types::LayoutStyle()
+  item_style.width = types::fixed_size(180.0)
+  item_style.height = types::fixed_size(50.0)
+
+  -- Frame 1: no scroll yet. Content height = 50 + 10 + 50 + 10 + 50 = 170; inner_h = 80 -> max_scroll_y = 90.
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  ctx.open_column(list_style, "list")
+  ctx.add_box(item_style, "i1")
+  ctx.add_box(item_style, "i2")
+  ctx.add_box(item_style, "i3")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  clip = ctx.node_clip("i1").value()
+  assert_rect(clip, 0.0, 10.0, 800.0, 80.0, "scroll.clip")
+
+  metrics1 = ctx.scroll_metrics("list").value()
+  assert_near(metrics1.content_height, 170.0, "scroll.content_height")
+  assert_near(metrics1.max_scroll_y, 90.0, "scroll.max_scroll_y")
+  assert_rect(ctx.node_rect("i1").value(), 10.0, 10.0, 180.0, 50.0, "scroll.i1_frame1")
+
+  -- Frame 2: scroll down by 40px.
+  ctx.scroll_node("list", 0.0, 40.0)
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  ctx.open_column(list_style, "list")
+  ctx.add_box(item_style, "i1")
+  ctx.add_box(item_style, "i2")
+  ctx.add_box(item_style, "i3")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_rect(ctx.node_rect("i1").value(), 10.0, -30.0, 180.0, 50.0, "scroll.i1_frame2")
+  assert_near(ctx.scroll_metrics("list").value().offset_y, 40.0, "scroll.offset_y_40")
+
+  -- Frame 3: overscroll clamps to max_scroll_y (90px).
+  ctx.scroll_node("list", 0.0, 500.0)
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  ctx.open_column(list_style, "list")
+  ctx.add_box(item_style, "i1")
+  ctx.add_box(item_style, "i2")
+  ctx.add_box(item_style, "i3")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_near(ctx.scroll_metrics("list").value().offset_y, 90.0, "scroll.offset_y_clamped")
+  assert_rect(ctx.node_rect("i3").value(), 10.0, 40.0, 180.0, 50.0, "scroll.i3_frame3")
+
+main = -> void
+  test_text_wrap_propagates_to_fit_container()
+  test_flex_wrap_and_align_self()
+  test_per_axis_clip_and_retained_scroll()

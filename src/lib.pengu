@@ -1,32 +1,38 @@
 -- Public Tesela interface context: immediate-mode tree declaration and layout.
 --
 -- This module owns the reusable per-frame node arena, tracks open container
--- nesting, and invokes the pure layout solver on finish_frame(). It has no
--- windowing, rendering, or FFI dependencies.
+-- nesting, retains per-node scroll offsets across frames, and invokes the pure
+-- layout solver on finish_frame(). It has no windowing, rendering, or FFI
+-- dependencies.
 
 realm tesela
 
 invoke "std/assert"
+invoke "std/double"
 invoke "std/map"
 invoke "./types" as types
 invoke "./layout" as layout
 
 -- Immediate-mode UI layout context.
 --
--- Call begin_frame(viewport) at the start of each frame, declare containers
--- and leaf boxes, close every opened container, and call finish_frame() to
--- compute all node rectangles.
+-- Call begin_frame(viewport) at the start of each frame, declare containers,
+-- boxes, and text nodes, close every opened container, and call finish_frame()
+-- to compute all node rectangles, text wraps, clips, and scroll metrics.
 rune InterfaceContext
   private nodes: vector<types::LayoutNode>
   private open_stack: vector<size_t>
   private id_index: map<string, size_t>
+  private scroll_offsets: map<string, types::Dimensions>
+  private text_measurer: types::TextMeasurer
   private viewport: types::Dimensions
   private frame_active: bool
 
-  constructor()
+  constructor(text_measurer: types::TextMeasurer = types::TextMeasurer())
     @nodes = []
     @open_stack = []
     @id_index = map<string, size_t>{}
+    @scroll_offsets = map<string, types::Dimensions>{}
+    @text_measurer = text_measurer
     @viewport = types::Dimensions()
     @frame_active = false
 
@@ -43,15 +49,19 @@ enchanting InterfaceContext
 
   -- Opens a horizontal container whose children are arranged left to right.
   mut open_row = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Row, true, style)
+    @push_node(id, types::Direction::Row, true, style, false, "", types::TextStyle())
 
   -- Opens a vertical container whose children are arranged top to bottom.
   mut open_column = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, true, style)
+    @push_node(id, types::Direction::Column, true, style, false, "", types::TextStyle())
 
   -- Adds a leaf box node to the current container (or as root if none is open).
   mut add_box = (style: types::LayoutStyle = types::LayoutStyle(), id: string = "") -> void
-    @push_node(id, types::Direction::Column, false, style)
+    @push_node(id, types::Direction::Column, false, style, false, "", types::TextStyle())
+
+  -- Adds a text leaf node measured by the context's TextMeasurer.
+  mut add_text = (text: string, style: types::LayoutStyle = types::LayoutStyle(), text_style: types::TextStyle = types::TextStyle(), id: string = "") -> void
+    @push_node(id, types::Direction::Column, false, style, true, text, text_style)
 
   -- Closes the most recently opened container.
   mut close_container = -> void
@@ -68,7 +78,30 @@ enchanting InterfaceContext
     if #@open_stack > 0
       assert::fail("finish_frame() called with unclosed containers")
     @frame_active = false
-    layout::compute_layout( mut @nodes, @viewport)
+    layout::compute_layout( mut @nodes, @viewport, @text_measurer, mut @scroll_offsets)
+
+  -- Adds a scroll delta (in logical pixels) to the retained offset of `id`.
+  -- Offsets are clamped to valid scroll bounds on the next finish_frame().
+  mut scroll_node = (id: string, delta_x: double, delta_y: double) -> void
+    if id.is_empty()
+      return
+    existing = @scroll_offsets.get(id)
+    prev = if existing.is_some() then existing.value() else types::Dimensions(0.0, 0.0)
+    next_offset = types::Dimensions((prev.width + delta_x).max(0.0), (prev.height + delta_y).max(0.0))
+    if id in @scroll_offsets
+      @scroll_offsets[id] = next_offset
+    else
+      _ = @scroll_offsets.insert(id, next_offset)
+
+  -- Sets the absolute scroll offset (in logical pixels) for `id`.
+  mut set_scroll = (id: string, offset_x: double, offset_y: double) -> void
+    if id.is_empty()
+      return
+    next_offset = types::Dimensions(offset_x.max(0.0), offset_y.max(0.0))
+    if id in @scroll_offsets
+      @scroll_offsets[id] = next_offset
+    else
+      _ = @scroll_offsets.insert(id, next_offset)
 
   -- Returns the resolved bounding rectangle for a node declared with `id`.
   node_rect = (id: string) -> types::Rect?
@@ -77,8 +110,37 @@ enchanting InterfaceContext
     found = @id_index.get(id)
     if found.is_none()
       return none
-    idx = found.value()
-    @nodes[idx].final_rect()
+    @nodes[found.value()].final_rect()
+
+  -- Returns the effective clip rectangle for a node declared with `id`.
+  node_clip = (id: string) -> types::Rect?
+    if id.is_empty()
+      return none
+    found = @id_index.get(id)
+    if found.is_none()
+      return none
+    @nodes[found.value()].clip_rect
+
+  -- Returns the scroll metrics for a container declared with `id`.
+  scroll_metrics = (id: string) -> types::ScrollMetrics?
+    if id.is_empty()
+      return none
+    found = @id_index.get(id)
+    if found.is_none()
+      return none
+    @nodes[found.value()].scroll_metrics
+
+  -- Returns the measured and wrapped text layout for a text node declared with `id`.
+  node_text_layout = (id: string) -> types::TextLayout?
+    if id.is_empty()
+      return none
+    found = @id_index.get(id)
+    if found.is_none()
+      return none
+    node = @nodes[found.value()]
+    if not node.is_text
+      return none
+    node.text_layout
 
   -- Returns the number of nodes declared in the current or last finished frame.
   node_count = -> size_t
@@ -90,7 +152,7 @@ enchanting InterfaceContext
       assert::fail("node_at() index out of bounds")
     @nodes[index]
 
-  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle) -> void
+  private mut push_node = (id: string, direction: types::Direction, is_container: bool, style: types::LayoutStyle, is_text: bool, text: string, text_style: types::TextStyle) -> void
     if not @frame_active
       assert::fail("UI nodes can only be declared between begin_frame() and finish_frame()")
 
@@ -106,7 +168,7 @@ enchanting InterfaceContext
         assert::fail("Duplicate node id: #{id}")
       @id_index.insert(id, node_idx)
 
-    node = types::LayoutNode(id, direction, is_container, style, has_parent, parent_idx)
+    node = types::LayoutNode(id, direction, is_container, style, has_parent, parent_idx, is_text, text, text_style)
     @nodes.push(node)
 
     if has_parent
