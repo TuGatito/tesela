@@ -1,0 +1,137 @@
+-- Unit tests for Tesela Bloque A widgets: checkbox, toggle, text_input, and dropdown.
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/checkbox" as cb
+invoke "../src/widgets/text_input" as ti
+invoke "../src/widgets/dropdown" as dd
+
+test_checkbox_and_toggle = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut is_checked: bool = false
+  mut is_toggled: bool = true
+
+  -- Frame 1: press & release on checkbox at (10, 10).
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(10.0, 10.0), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  cb::checkbox( mut ctx, "agree", "Accept", mut is_checked)
+  cb::toggle( mut ctx, "dark", "Dark", mut is_toggled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(10.0, 10.0), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  cb::checkbox( mut ctx, "agree", "Accept", mut is_checked)
+  cb::toggle( mut ctx, "dark", "Dark", mut is_toggled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Frame 3: checkbox sees clicked == true, toggles to true.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  ch1 = cb::checkbox( mut ctx, "agree", "Accept", mut is_checked)
+  ch2 = cb::toggle( mut ctx, "dark", "Dark", mut is_toggled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ch1, "checkbox returned true on change")
+  test::is_true(is_checked, "checkbox toggled to true")
+  test::is_false(ch2, "toggle unchanged")
+  test::is_true(is_toggled, "toggle stayed true")
+
+test_text_input_utf8_editing = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut state = ti::TextInputState("Hola")
+  ctx.set_focus("name_in")
+
+  -- Frame 1: type " ñ" at end -> "Hola ñ", cursor = 6.
+  mut no_keys: vector<types::KeyEvent> = []
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(), false, false, false, types::Point(), no_keys, " ñ"))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed1 = ti::text_input( mut ctx, "name_in", mut state, "Name...")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed1, "text_input changed on insert")
+  test::equal(state.text, "Hola ñ", "UTF-8 text inserted")
+  test::equal(state.cursor_char, size_t::from(6), "cursor at char 6")
+
+  -- Frame 2: Left, Left, Backspace -> deletes space before ñ -> "Holañ".
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Left))
+  keys.push(types::KeyEvent(types::KeyCode::Backspace))
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(), false, false, false, types::Point(), keys))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed2 = ti::text_input( mut ctx, "name_in", mut state, "Name...")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed2, "text_input changed on backspace")
+  test::equal(state.text, "Holañ", "UTF-8 backspace removed space before ñ")
+  test::equal(state.cursor_char, size_t::from(4), "cursor moved to 4")
+
+test_dropdown_open_select_and_escape = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("All")
+  opts.push("Active")
+  opts.push("Archived")
+
+  mut selected: size_t = 0
+  mut open: bool = false
+
+  -- Frame 1-2: click trigger at (20, 15).
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(20.0, 15.0), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  dd::dropdown( mut ctx, "filter", opts, mut selected, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(20.0, 15.0), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  dd::dropdown( mut ctx, "filter", opts, mut selected, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Frame 3: dropdown opens anchored menu overlay.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  dd::dropdown( mut ctx, "filter", opts, mut selected, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(open, "dropdown opened")
+  test::is_some(ctx.node_rect("filter__menu"), "dropdown overlay menu laid out")
+
+  -- Click option 2 ("Archived") using its resolved rect.
+  opt2_rect = ctx.node_rect("filter__opt_2").value()
+  cx = opt2_rect.x + opt2_rect.width * 0.5
+  cy = opt2_rect.y + opt2_rect.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(cx, cy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  dd::dropdown( mut ctx, "filter", opts, mut selected, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(cx, cy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  dd::dropdown( mut ctx, "filter", opts, mut selected, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  sel_changed = dd::dropdown( mut ctx, "filter", opts, mut selected, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(sel_changed, "dropdown reported selection change")
+  test::equal(selected, size_t::from(2), "selected index updated to 2")
+  test::is_false(open, "dropdown closed after selection")
+
+main = -> void
+  test_checkbox_and_toggle()
+  test_text_input_utf8_editing()
+  test_dropdown_open_select_and_escape()

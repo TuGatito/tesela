@@ -1,5 +1,5 @@
--- Interactive Raylib demo showcasing Tesela Milestone 4: FrameInput,
--- hit-testing, focus traversal, scroll wheel + scrollbars, and Button widgets.
+-- Interactive Raylib demo showcasing Tesela Bloque A form widgets:
+-- Button, Checkbox, Toggle, TextInput, Dropdown, and Scrollable List.
 
 invoke "std/color"
 invoke "raylib_penguscript/native/raylib.d" as rl
@@ -7,15 +7,27 @@ invoke "raylib_penguscript/src/penguray" as penguray
 invoke "../../../src/lib" as tesela
 invoke "../../../src/types" as types
 invoke "../../../src/widgets/button" as btn
+invoke "../../../src/widgets/checkbox" as cb
+invoke "../../../src/widgets/text_input" as ti
+invoke "../../../src/widgets/dropdown" as dd
 invoke "./input" as input_adapter
 invoke "./renderer" as renderer
 
 main = -> void
-  window = penguray::Window(960, 640, "Tesela - Interactive Demo", uint32_t::from(4))
+  window = penguray::Window(960, 640, "Tesela - Form & Widgets Demo", uint32_t::from(4))
   window.set_target_fps(60)
 
   mut ctx = tesela::InterfaceContext(types::TextMeasurer(renderer::measure_text_raylib))
   mut click_count: int = 0
+  mut active_only: bool = false
+  mut compact_mode: bool = false
+  mut search_input = ti::TextInputState("")
+  mut filter_options: vector<string> = []
+  filter_options.push("All Items")
+  filter_options.push("Favorites")
+  filter_options.push("Archived")
+  mut filter_idx: size_t = 0
+  mut filter_open: bool = false
 
   while not window.should_close()
     viewport = types::Dimensions((window.width()) as double, (window.height()) as double)
@@ -26,11 +38,12 @@ main = -> void
     header_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::symmetric_padding(16.0, 12.0)).with_gap(12.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center).with_bg(color::Color(0.13, 0.16, 0.22, 1.0)).with_border(color::Color(0.24, 0.30, 0.42, 1.0), 1.0).with_radius(10.0)
     actions_style = types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center)
     body_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_gap(12.0)
-    sidebar_style = types::LayoutStyle().with_size(types::percent_size(0.28).with_bounds(180.0, 320.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(8.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0)
+    sidebar_style = types::LayoutStyle().with_size(types::percent_size(0.32).with_bounds(220.0, 340.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(12.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0)
     list_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(18.0)).with_gap(10.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0).with_overflow(types::Overflow::Visible, types::Overflow::Scroll).with_scrollbar(color::Color(0.45, 0.55, 0.72, 0.8), color::Color(0.16, 0.19, 0.26, 0.6), 8.0, 24.0)
 
     title_cfg = types::TextStyle("", 22.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0))
-    body_cfg = types::TextStyle("", 18.0, true, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.94, 1.0))
+    label_cfg = types::TextStyle("", 15.0, false, types::TextAlignment::Left, 0, color::Color(0.75, 0.82, 0.92, 1.0))
+    body_cfg = types::TextStyle("", 17.0, true, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.94, 1.0))
     text_grow = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size())
 
     ctx.open_column(root_style, "root")
@@ -38,27 +51,35 @@ main = -> void
     ctx.open_row(header_style, "header")
     ctx.add_text("Tesela UI — Clicks: #{click_count}", types::LayoutStyle(), title_cfg)
     ctx.open_row(actions_style, "actions")
-    if btn::button( mut ctx, "inc_btn", "Increment")
+    if btn::button( mut ctx, "inc_btn", "Add Row")
       click_count += 1
     if btn::button( mut ctx, "reset_btn", "Reset")
       click_count = 0
+      search_input = ti::TextInputState("")
     ctx.close_container()
     ctx.close_container()
 
     ctx.open_row(body_style, "body")
 
     ctx.open_column(sidebar_style, "sidebar")
-    ctx.add_text("Controls", types::LayoutStyle(), title_cfg)
-    ctx.add_text("Click buttons or use Tab + Enter/Space. Scroll the right panel with your mouse wheel.", text_grow, body_cfg)
+    ctx.add_text("CRUD Filters", types::LayoutStyle(), title_cfg)
+    ctx.add_text("Search", types::LayoutStyle(), label_cfg)
+    ti::text_input( mut ctx, "search_box", mut search_input, "Type to filter...", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
+    ctx.add_text("Category", types::LayoutStyle(), label_cfg)
+    dd::dropdown( mut ctx, "cat_dd", filter_options, mut filter_idx, mut filter_open, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
+    cb::checkbox( mut ctx, "active_cb", "Active only", mut active_only)
+    cb::toggle( mut ctx, "compact_tg", "Compact rows", mut compact_mode)
     ctx.close_container()
 
     ctx.open_column(list_style, "content_list")
-    ctx.add_text("Scrollable Feed", types::LayoutStyle(), title_cfg)
+    ctx.add_text("Records (#{filter_options[filter_idx]})", types::LayoutStyle(), title_cfg)
+    row_pad = if compact_mode then 6.0 else 12.0
+    total_rows = 12 + click_count
     mut idx: int = 1
-    while idx <= 16
-      row_card = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::uniform_padding(12.0)).with_bg(color::Color(0.15, 0.18, 0.25, 1.0)).with_radius(6.0)
+    while idx <= total_rows
+      row_card = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::uniform_padding(row_pad)).with_bg(color::Color(0.15, 0.18, 0.25, 1.0)).with_radius(6.0)
       ctx.open_column(row_card)
-      ctx.add_text("Row item ##{idx} — Tesela scrollable container with automatic scrollbar", text_grow, body_cfg)
+      ctx.add_text("Record ##{idx} | Filter: '#{search_input.text}' | Active=#{active_only}", text_grow, body_cfg)
       ctx.close_container()
       idx += 1
     ctx.close_container()

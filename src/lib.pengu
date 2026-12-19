@@ -135,6 +135,16 @@ enchanting InterfaceContext
   mut set_focus = (id: string) -> void
     @interaction_runtime.set_focus(id)
 
+  -- Returns the FrameInput snapshot supplied to the current frame.
+  current_input = -> types::FrameInput
+    @frame_input
+
+  -- Measures text using the context's TextMeasurer and active text_scale.
+  measure_text = (text: string, text_style: types::TextStyle = types::TextStyle(), max_width: double = types::UNBOUNDED) -> types::TextLayout
+    eff_size = text_style.font_size * @environment.text_scale.max(0.1)
+    req = types::TextMeasureRequest(text, text_style.font_id, eff_size, max_width, text_style.wrap, text_style.max_lines, text_style.ellipsis)
+    @text_measurer.measure(req)
+
   -- Adds a scroll delta (in logical pixels) to the retained offset of `id`.
   -- Offsets are clamped to valid scroll bounds on the next finish_frame().
   mut scroll_node = (id: string, delta_x: double, delta_y: double) -> void

@@ -935,6 +935,42 @@ enchanting KeyCode
       else
         false
 
+  is_left = -> bool
+    match @
+      when KeyCode::Left then true
+      else
+        false
+
+  is_right = -> bool
+    match @
+      when KeyCode::Right then true
+      else
+        false
+
+  is_home = -> bool
+    match @
+      when KeyCode::Home then true
+      else
+        false
+
+  is_end = -> bool
+    match @
+      when KeyCode::End then true
+      else
+        false
+
+  is_backspace = -> bool
+    match @
+      when KeyCode::Backspace then true
+      else
+        false
+
+  is_delete = -> bool
+    match @
+      when KeyCode::Delete then true
+      else
+        false
+
 -- A single key press event with modifier flags.
 rune KeyEvent
   key: KeyCode

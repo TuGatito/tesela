@@ -1,0 +1,159 @@
+-- Reusable single-line TextInput widget with UTF-8 safe cursor editing,
+-- horizontal scroll tracking, and placeholder support.
+
+realm text_input
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Retained text buffer and cursor state owned by the caller.
+rune TextInputState
+  text: string
+  cursor_char: size_t
+  scroll_x: double
+
+  constructor(initial_text: string = "")
+    @text = initial_text
+    @cursor_char = initial_text.char_count()
+    @scroll_x = 0.0
+
+-- Visual theme configuration for TextInput.
+rune TextInputTheme
+  bg: color::Color?
+  focus_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  placeholder_color: color::Color?
+  cursor_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  font_size: double
+
+  constructor(bg: color::Color? = none, focus_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, placeholder_color: color::Color? = none, cursor_color: color::Color? = none, padding: types::Padding = types::Padding(12.0, 12.0, 8.0, 8.0), corner_radius: double = 6.0, border_width: double = 1.0, font_size: double = 16.0)
+    @bg = bg
+    @focus_bg = focus_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @placeholder_color = placeholder_color
+    @cursor_color = cursor_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @font_size = font_size
+
+-- Declares a single-line, focusable text input. Updates `input_state` when
+-- focused and returns true if the text content changed this frame.
+text_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: TextInputState, placeholder: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: TextInputTheme = TextInputTheme()) -> bool
+  state = ctx.interaction_state(id)
+  mut changed: bool = false
+
+  total_chars = input_state.text.char_count()
+  if input_state.cursor_char > total_chars
+    input_state.cursor_char = total_chars
+
+  if state.focused
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_left() and input_state.cursor_char > 0
+        input_state.cursor_char -= 1
+      else if kev.key.is_right() and input_state.cursor_char < input_state.text.char_count()
+        input_state.cursor_char += 1
+      else if kev.key.is_home()
+        input_state.cursor_char = 0
+      else if kev.key.is_end()
+        input_state.cursor_char = input_state.text.char_count()
+      else if kev.key.is_backspace() and input_state.cursor_char > 0
+        b_start = byte_offset_at_char(input_state.text, input_state.cursor_char - 1)
+        b_end = byte_offset_at_char(input_state.text, input_state.cursor_char)
+        input_state.text = "#{input_state.text.substring(0, b_start)}#{input_state.text.substring(b_end, #input_state.text)}"
+        input_state.cursor_char -= 1
+        changed = true
+      else if kev.key.is_delete() and input_state.cursor_char < input_state.text.char_count()
+        b_start = byte_offset_at_char(input_state.text, input_state.cursor_char)
+        b_end = byte_offset_at_char(input_state.text, input_state.cursor_char + 1)
+        input_state.text = "#{input_state.text.substring(0, b_start)}#{input_state.text.substring(b_end, #input_state.text)}"
+        changed = true
+      k += 1
+
+    if not fin.text_input.is_empty()
+      b_pos = byte_offset_at_char(input_state.text, input_state.cursor_char)
+      input_state.text = "#{input_state.text.substring(0, b_pos)}#{fin.text_input}#{input_state.text.substring(b_pos, #input_state.text)}"
+      input_state.cursor_char += fin.text_input.char_count()
+      changed = true
+
+  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
+  default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_focus_border = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_placeholder = color::Color(0.50, 0.56, 0.66, 1.0)
+  default_cursor = color::Color(0.55, 0.80, 1.0, 1.0)
+
+  bg = if state.focused then( if theme.focus_bg.is_some() then theme.focus_bg.value() else default_focus_bg) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
+  bc = if state.focused or state.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus_border) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+  pc = if theme.placeholder_color.is_some() then theme.placeholder_color.value() else default_placeholder
+  cc = if theme.cursor_color.is_some() then theme.cursor_color.value() else default_cursor
+
+  txt_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc)
+  ph_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, pc)
+
+  -- Compute cursor X offset and keep cursor inside the visible inner box.
+  prefix_bytes = byte_offset_at_char(input_state.text, input_state.cursor_char)
+  prefix_text = input_state.text.substring(0, prefix_bytes)
+  cursor_px = ctx.measure_text(prefix_text, txt_cfg).total_width
+  line_h = ctx.measure_text("M", txt_cfg).total_height
+
+  prev_rect_opt = ctx.node_rect(id)
+  if prev_rect_opt.is_some()
+    prev_rect = prev_rect_opt.value()
+    inner_w = (prev_rect.width - theme.padding.horizontal_sum() - theme.border_width * 2.0).max(0.0)
+    if inner_w > 0.0
+      if cursor_px - input_state.scroll_x > inner_w - 2.0
+        input_state.scroll_x = (cursor_px - inner_w + 2.0).max(0.0)
+      else if cursor_px < input_state.scroll_x
+        input_state.scroll_x = cursor_px.max(0.0)
+
+  mut box_style = base_style
+  if box_style.width.mode.is_fit()
+    box_style.width = types::fixed_size(220.0)
+  box_style = box_style.with_padding(theme.padding).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+
+  opts = types::NodeOptions(id, true, true, true)
+  ctx.open_row(box_style, id, opts)
+
+  if input_state.text.is_empty()
+    ctx.add_text(placeholder, types::LayoutStyle(), ph_cfg)
+  else
+    ctx.add_text(input_state.text, types::LayoutStyle().with_offset(-input_state.scroll_x, 0.0), txt_cfg)
+
+  if state.focused
+    caret_x = (cursor_px - input_state.scroll_x).max(0.0)
+    caret_style = types::LayoutStyle().with_size(types::fixed_size(2.0), types::fixed_size(line_h)).with_bg(cc).with_position(types::PositionType::Absolute, types::InsetEdges(caret_x, none, 0.0, none))
+    ctx.add_box(caret_style)
+
+  ctx.close_container()
+  changed
+
+private byte_offset_at_char = (text: string, char_idx: size_t) -> size_t
+  if char_idx == 0
+    return 0
+  raw_bytes = text.bytes()
+  mut count: size_t = 0
+  mut b_idx: size_t = 0
+  while b_idx < #raw_bytes
+    b = raw_bytes[b_idx]
+    if b < uint8_t::from(128) or b >= uint8_t::from(192)
+      if count >= char_idx
+        break
+      count += 1
+    b_idx += 1
+  b_idx

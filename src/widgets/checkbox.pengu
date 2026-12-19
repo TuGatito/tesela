@@ -1,0 +1,112 @@
+-- Reusable immediate-mode Checkbox and Toggle widgets built on Tesela.
+
+realm checkbox
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Checkbox and Toggle widgets.
+rune CheckboxTheme
+  box_bg: color::Color?
+  checked_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  check_color: color::Color?
+  text_color: color::Color?
+  box_size: double
+  corner_radius: double
+  gap: double
+  font_size: double
+
+  constructor(box_bg: color::Color? = none, checked_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, check_color: color::Color? = none, text_color: color::Color? = none, box_size: double = 20.0, corner_radius: double = 4.0, gap: double = 10.0, font_size: double = 16.0)
+    @box_bg = box_bg
+    @checked_bg = checked_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @check_color = check_color
+    @text_color = text_color
+    @box_size = box_size
+    @corner_radius = corner_radius
+    @gap = gap
+    @font_size = font_size
+
+-- Declares an interactive, focusable checkbox. Toggles `checked` and returns
+-- true on the frame it was clicked or keyboard-activated.
+checkbox = ( mut ctx: tesela::InterfaceContext, id: string, label: string, mut checked: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: CheckboxTheme = CheckboxTheme()) -> bool
+  state = ctx.interaction_state(id)
+  mut changed: bool = false
+  if state.clicked
+    checked = not checked
+    changed = true
+
+  default_bg = color::Color(0.14, 0.17, 0.23, 1.0)
+  default_checked = color::Color(0.26, 0.56, 0.96, 1.0)
+  default_border = color::Color(0.36, 0.43, 0.56, 1.0)
+  default_focus = color::Color(0.55, 0.78, 1.0, 1.0)
+  default_check = color::Color(0.98, 0.99, 1.0, 1.0)
+  default_text = color::Color(0.94, 0.96, 0.99, 1.0)
+
+  bg = if checked then( if theme.checked_bg.is_some() then theme.checked_bg.value() else default_checked) else( if theme.box_bg.is_some() then theme.box_bg.value() else default_bg)
+  bc = if state.focused or state.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  cc = if theme.check_color.is_some() then theme.check_color.value() else default_check
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  box_style = types::LayoutStyle().with_size(types::fixed_size(theme.box_size), types::fixed_size(theme.box_size)).with_bg(bg).with_border(bc, 1.5).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  mark_size = (theme.box_size * 0.45).max(4.0)
+  mark_style = types::LayoutStyle().with_size(types::fixed_size(mark_size), types::fixed_size(mark_size)).with_bg(cc).with_radius(2.0)
+  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc)
+
+  opts = types::NodeOptions(id, true, true, true)
+  ctx.open_row(row_style, id, opts)
+  ctx.open_row(box_style)
+  if checked
+    ctx.add_box(mark_style)
+  ctx.close_container()
+  if not label.is_empty()
+    ctx.add_text(label, types::LayoutStyle(), lbl_cfg)
+  ctx.close_container()
+  changed
+
+-- Declares a pill-style boolean toggle switch. Toggles `checked` and returns
+-- true when activated.
+toggle = ( mut ctx: tesela::InterfaceContext, id: string, label: string, mut checked: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: CheckboxTheme = CheckboxTheme()) -> bool
+  state = ctx.interaction_state(id)
+  mut changed: bool = false
+  if state.clicked
+    checked = not checked
+    changed = true
+
+  default_bg = color::Color(0.18, 0.21, 0.28, 1.0)
+  default_checked = color::Color(0.24, 0.68, 0.46, 1.0)
+  default_border = color::Color(0.34, 0.40, 0.52, 1.0)
+  default_focus = color::Color(0.55, 0.78, 1.0, 1.0)
+  default_knob = color::Color(0.98, 0.99, 1.0, 1.0)
+  default_text = color::Color(0.94, 0.96, 0.99, 1.0)
+
+  bg = if checked then( if theme.checked_bg.is_some() then theme.checked_bg.value() else default_checked) else( if theme.box_bg.is_some() then theme.box_bg.value() else default_bg)
+  bc = if state.focused or state.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  kc = if theme.check_color.is_some() then theme.check_color.value() else default_knob
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  track_w = (theme.box_size * 2.0).max(32.0)
+  track_h = theme.box_size.max(18.0)
+  knob_sz = (track_h - 6.0).max(8.0)
+
+  row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  track_align = if checked then types::MainAxisAlignment::End else types::MainAxisAlignment::Start
+  track_style = types::LayoutStyle().with_size(types::fixed_size(track_w), types::fixed_size(track_h)).with_padding(types::uniform_padding(3.0)).with_bg(bg).with_border(bc, 1.0).with_radius(track_h * 0.5).with_alignment(track_align, types::CrossAxisAlignment::Center)
+  knob_style = types::LayoutStyle().with_size(types::fixed_size(knob_sz), types::fixed_size(knob_sz)).with_bg(kc).with_radius(knob_sz * 0.5)
+  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc)
+
+  opts = types::NodeOptions(id, true, true, true)
+  ctx.open_row(row_style, id, opts)
+  ctx.open_row(track_style)
+  ctx.add_box(knob_style)
+  ctx.close_container()
+  if not label.is_empty()
+    ctx.add_text(label, types::LayoutStyle(), lbl_cfg)
+  ctx.close_container()
+  changed
