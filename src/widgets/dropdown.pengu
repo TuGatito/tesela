@@ -104,7 +104,8 @@ dropdown = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<stri
     if prev_trig.is_some()
       menu_w = prev_trig.value().width.max(120.0)
 
-    menu_style = types::LayoutStyle().with_size(types::fixed_size(menu_w), types::fit_size().with_bounds(0.0, 240.0)).with_padding(types::uniform_padding(4.0)).with_gap(2.0).with_bg(m_bg).with_border(t_bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_z(50)
+    menu_z = if base_style.z_index > 200 then base_style.z_index else 200
+    menu_style = types::LayoutStyle().with_size(types::fixed_size(menu_w), types::fit_size().with_bounds(0.0, 240.0)).with_padding(types::uniform_padding(4.0)).with_gap(2.0).with_bg(m_bg).with_border(t_bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_z(menu_z)
     placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, trigger_id, types::OverlaySide::Bottom, 0.0, 4.0)
 
     ctx.open_overlay(menu_style, "#{id}__menu", placement, types::NodeOptions("#{id}__menu", false, false, true))

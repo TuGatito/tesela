@@ -59,7 +59,8 @@ begin_modal = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mu
   mut modal_style = base_style
   if modal_style.width.mode.is_fit()
     modal_style.width = types::fixed_size(420.0)
-  modal_style = modal_style.with_padding(theme.padding).with_gap(12.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_z(100)
+  modal_z = if base_style.z_index != 0 then base_style.z_index else 100
+  modal_style = modal_style.with_padding(theme.padding).with_gap(12.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_z(modal_z)
 
   placement = types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::Center, "", types::OverlaySide::Bottom, 0.0, 0.0, scrim)
   ctx.open_overlay(modal_style, id, placement, types::NodeOptions(id, false, false, true))

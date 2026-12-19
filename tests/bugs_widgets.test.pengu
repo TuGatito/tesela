@@ -12,6 +12,8 @@ invoke "../src/widgets/split_pane" as sp
 invoke "../src/widgets/virtual_list" as vlist
 invoke "../src/widgets/text_input" as ti
 invoke "../src/widgets/dropdown" as dd
+invoke "../src/widgets/modal" as mdl
+invoke "../src/commands" as commands
 
 assert_near = (actual: double, expected: double, message: string) -> void
   diff = (actual - expected).abs()
@@ -114,8 +116,31 @@ test_dropdown_closes_on_outside_click = -> void
 
   test::is_false(open, "dropdown closed on outside click")
 
+test_dropdown_inside_modal_layers_above_modal = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("Alpha")
+  mut sel: size_t = 0
+  mut dd_open: bool = true
+  mut m_open: bool = true
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if mdl::begin_modal( mut ctx, "dlg", "Dialog", mut m_open)
+    dd::dropdown( mut ctx, "m_dd", opts, mut sel, mut dd_open)
+    mdl::end_modal( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  cmds = ctx.render_commands()
+  -- Modal scrim + modal bg + close btn + trigger + menu bg + opt bg + "Alpha" text + menu border (menu emits AFTER modal).
+  test::is_true(cmds[#cmds - 1].as_border().is_some(), "dropdown menu border emitted on top of modal")
+  opt_text = cmds[#cmds - 2].as_text().value()
+  test::is_true(opt_text.text == "Alpha", "dropdown option text emitted on top of modal")
+
 main = -> void
   test_split_pane_with_caller_gap_no_overflow()
   test_virtual_list_shrink_clamps_range()
   test_text_input_newline_sanitize_and_scroll_reset()
   test_dropdown_closes_on_outside_click()
+  test_dropdown_inside_modal_layers_above_modal()
