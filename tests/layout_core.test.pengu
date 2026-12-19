@@ -1,0 +1,160 @@
+-- Unit tests for Tesela Milestone 1: core layout arena, fit/fixed/grow/shrink,
+-- and row/column alignment.
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+
+assert_near = (actual: double, expected: double, message: string) -> void
+  diff = (actual - expected).abs()
+  if diff > 0.01
+    test::is_true( false, "#{message}: expected #{expected}, got #{actual}")
+
+assert_rect = (actual: types::Rect, x: double, y: double, w: double, h: double, label: string) -> void
+  assert_near(actual.x, x, "#{label}.x")
+  assert_near(actual.y, y, "#{label}.y")
+  assert_near(actual.width, w, "#{label}.width")
+  assert_near(actual.height, h, "#{label}.height")
+
+test_fit_content_row = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+
+  mut row_style = types::LayoutStyle()
+  row_style.padding = types::uniform_padding(10.0)
+  row_style.gap = 12.0
+
+  mut left_style = types::LayoutStyle()
+  left_style.width = types::fixed_size(100.0)
+  left_style.height = types::fixed_size(40.0)
+
+  mut right_style = types::LayoutStyle()
+  right_style.width = types::fixed_size(60.0)
+  right_style.height = types::fixed_size(80.0)
+
+  ctx.open_row(row_style, "root")
+  ctx.add_box(left_style, "left")
+  ctx.add_box(right_style, "right")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  root_rect = ctx.node_rect("root").value()
+  left_rect = ctx.node_rect("left").value()
+  right_rect = ctx.node_rect("right").value()
+
+  assert_rect(root_rect, 0.0, 0.0, 192.0, 100.0, "fit_row.root")
+  assert_rect(left_rect, 10.0, 10.0, 100.0, 40.0, "fit_row.left")
+  assert_rect(right_rect, 122.0, 10.0, 60.0, 80.0, "fit_row.right")
+
+test_grow_with_max_freezing = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::grow_size(1.0)
+  root_style.height = types::grow_size(1.0)
+  root_style.padding = types::uniform_padding(20.0)
+  root_style.gap = 10.0
+
+  mut fixed_child = types::LayoutStyle()
+  fixed_child.width = types::fixed_size(100.0)
+  fixed_child.height = types::fixed_size(50.0)
+
+  mut capped_grow = types::LayoutStyle()
+  capped_grow.width = types::grow_size(1.0).with_bounds(0.0, 150.0)
+  capped_grow.height = types::fixed_size(50.0)
+
+  mut free_grow = types::LayoutStyle()
+  free_grow.width = types::grow_size(2.0)
+  free_grow.height = types::fixed_size(50.0)
+
+  ctx.open_row(root_style, "root")
+  ctx.add_box(fixed_child, "fixed")
+  ctx.add_box(capped_grow, "capped")
+  ctx.add_box(free_grow, "free")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_rect(ctx.node_rect("fixed").value(), 20.0, 20.0, 100.0, 50.0, "grow.fixed")
+  assert_rect(ctx.node_rect("capped").value(), 130.0, 20.0, 150.0, 50.0, "grow.capped")
+  assert_rect(ctx.node_rect("free").value(), 290.0, 20.0, 490.0, 50.0, "grow.free")
+
+test_shrink_with_min_floor = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(400.0, 400.0))
+
+  mut root_style = types::LayoutStyle()
+  root_style.width = types::fixed_size(200.0)
+  root_style.height = types::fixed_size(100.0)
+
+  mut child_a = types::LayoutStyle()
+  child_a.width = types::percent_size(0.75).with_bounds(120.0, 300.0)
+  child_a.height = types::fixed_size(40.0)
+
+  mut child_b = types::LayoutStyle()
+  child_b.width = types::percent_size(0.75)
+  child_b.height = types::fixed_size(40.0)
+
+  ctx.open_row(root_style, "root")
+  ctx.add_box(child_a, "a")
+  ctx.add_box(child_b, "b")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_rect(ctx.node_rect("a").value(), 0.0, 0.0, 120.0, 40.0, "shrink.a")
+  assert_rect(ctx.node_rect("b").value(), 120.0, 0.0, 80.0, 40.0, "shrink.b")
+
+test_column_alignment_and_stretch = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(300.0, 300.0))
+
+  mut col_style = types::LayoutStyle()
+  col_style.width = types::fixed_size(200.0)
+  col_style.height = types::fixed_size(300.0)
+  col_style.padding = types::symmetric_padding(10.0, 20.0)
+  col_style.main_alignment = types::MainAxisAlignment::SpaceBetween
+  col_style.cross_alignment = types::CrossAxisAlignment::Stretch
+
+  mut item_style = types::LayoutStyle()
+  item_style.height = types::fixed_size(30.0)
+
+  ctx.open_column(col_style, "col")
+  ctx.add_box(item_style, "top")
+  ctx.add_box(item_style, "bottom")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  assert_rect(ctx.node_rect("top").value(), 10.0, 20.0, 180.0, 30.0, "align.top")
+  assert_rect(ctx.node_rect("bottom").value(), 10.0, 250.0, 180.0, 30.0, "align.bottom")
+
+test_arena_reuse_across_frames = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  mut style_a = types::LayoutStyle()
+  style_a.width = types::fixed_size(50.0)
+  style_a.height = types::fixed_size(50.0)
+
+  ctx.begin_frame(types::Dimensions(500.0, 500.0))
+  ctx.add_box(style_a, "first")
+  ctx.finish_frame()
+  test::equal(ctx.node_count(), size_t::from(1), "frame 1 node count")
+  test::is_some(ctx.node_rect("first"), "first exists in frame 1")
+
+  mut style_b = types::LayoutStyle()
+  style_b.width = types::grow_size(1.0)
+  style_b.height = types::fixed_size(80.0)
+
+  ctx.begin_frame(types::Dimensions(640.0, 480.0))
+  ctx.add_box(style_b, "second")
+  ctx.finish_frame()
+  test::equal(ctx.node_count(), size_t::from(1), "frame 2 node count")
+  test::is_none(ctx.node_rect("first"), "first cleared in frame 2")
+  assert_rect(ctx.node_rect("second").value(), 0.0, 0.0, 640.0, 80.0, "frame 2 second")
+
+main = -> void
+  test_fit_content_row()
+  test_grow_with_max_freezing()
+  test_shrink_with_min_floor()
+  test_column_alignment_and_stretch()
+  test_arena_reuse_across_frames()

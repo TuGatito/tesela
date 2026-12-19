@@ -1,1754 +1,283 @@
--- Core value types, layout environment, sizing, style, nodes, input, and commands.
+-- Core layout types and style primitives for Tesela.
 --
--- This module defines data, small accessors, and exhaustive matches inside the
--- defining realm. It does not arrange nodes, emit commands, validate values, or
--- touch a windowing backend. It depends on std/color and constants. All values
--- are owned by copy; no mutable global state or borrowed storage is retained.
-realm tesela_types
+-- This module defines the value types used to describe UI sizing, spacing,
+-- alignment, and layout nodes. It has no windowing, rendering, or FFI
+-- dependencies.
 
-invoke "std/color"
-invoke "std/math"
-invoke "./constants" as constants
+realm types
 
--- Width and height extent in logical pixels.
+invoke "std/double"
+
+-- Unbounded maximum dimension used as the default upper bound for flexible sizes.
+const UNBOUNDED: double = 1000000000.0
+
+-- Two-dimensional extent in logical pixels.
 rune Dimensions
-  width: double = 0.0
-  height: double = 0.0
+  width: double
+  height: double
+
   constructor(width: double = 0.0, height: double = 0.0)
     @width = width
     @height = height
 
--- Top-left position in logical pixels.
-rune Position
-  x: double = 0.0
-  y: double = 0.0
-  constructor(x: double = 0.0, y: double = 0.0)
-    @x = x
-    @y = y
-
 -- Axis-aligned rectangle in logical pixels.
-rune Rectangle
-  x: double = 0.0
-  y: double = 0.0
-  width: double = 0.0
-  height: double = 0.0
+rune Rect
+  x: double
+  y: double
+  width: double
+  height: double
+
   constructor(x: double = 0.0, y: double = 0.0, width: double = 0.0, height: double = 0.0)
     @x = x
     @y = y
     @width = width
     @height = height
 
--- Four side extents in logical pixels for padding or safe-area insets.
-rune PaddingEdges
-  top: double = 0.0
-  right: double = 0.0
-  bottom: double = 0.0
-  left: double = 0.0
-  constructor(top: double = 0.0, right: double = 0.0, bottom: double = 0.0, left: double = 0.0)
-    @top = top
-    @right = right
-    @bottom = bottom
-    @left = left
+-- Inner spacing around a container's children in logical pixels.
+rune Padding
+  left: double
+  right: double
+  top: double
+  bottom: double
 
-enchanting PaddingEdges
-  -- Returns combined left and right extents.
-  horizontal = -> double
+  constructor(left: double = 0.0, right: double = 0.0, top: double = 0.0, bottom: double = 0.0)
+    @left = left
+    @right = right
+    @top = top
+    @bottom = bottom
+
+enchanting Padding
+  -- Total horizontal padding (left + right).
+  horizontal_sum = -> double
     @left + @right
-  -- Returns combined top and bottom extents.
-  vertical = -> double
+
+  -- Total vertical padding (top + bottom).
+  vertical_sum = -> double
     @top + @bottom
 
--- Returns padding with equal extents on every side.
-uniform_padding = (amount: double) -> PaddingEdges
-  PaddingEdges(amount, amount, amount, amount)
+-- Creates uniform padding on all four edges.
+uniform_padding = (pixels: double) -> Padding
+  Padding(pixels, pixels, pixels, pixels)
 
--- Optional offsets from each side for absolute positioning in logical pixels.
-rune InsetEdges
-  top_pixels: double? = none
-  right_pixels: double? = none
-  bottom_pixels: double? = none
-  left_pixels: double? = none
-  constructor(top_pixels: double? = none, right_pixels: double? = none, bottom_pixels: double? = none, left_pixels: double? = none)
-    @top_pixels = top_pixels
-    @right_pixels = right_pixels
-    @bottom_pixels = bottom_pixels
-    @left_pixels = left_pixels
+-- Creates symmetric padding for horizontal and vertical edges.
+symmetric_padding = (horizontal: double, vertical: double) -> Padding
+  Padding(horizontal, horizontal, vertical, vertical)
 
--- Returns true when a point lies in a half-open rectangle with positive extents.
-point_inside_rectangle = (point: Position, rectangle: Rectangle) -> bool
-  if rectangle.width <= 0.0 or rectangle.height <= 0.0
-    return false
-  point.x >= rectangle.x and point.x < rectangle.x + rectangle.width and point.y >= rectangle.y and point.y < rectangle.y + rectangle.height
+-- Sizing strategy for a layout axis.
+omen SizeMode
+  -- Shrinks or expands to wrap the node's own content.
+  Fit
+  -- Uses an exact logical pixel extent.
+  Fixed
+  -- Expands to share remaining space in the parent container by weight.
+  Grow
+  -- Resolves as a fraction (0.0 to 1.0) of the parent's inner extent.
+  Percent
 
--- Returns the positive-area intersection of two rectangles, or none.
-intersect_rectangles = (first: Rectangle, second: Rectangle) -> Rectangle?
-  mut left = first.x
-  if second.x > left
-    left = second.x
-  mut top = first.y
-  if second.y > top
-    top = second.y
-  mut right = first.x + first.width
-  if second.x + second.width < right
-    right = second.x + second.width
-  mut bottom = first.y + first.height
-  if second.y + second.height < bottom
-    bottom = second.y + second.height
-  if right <= left or bottom <= top
-    return none
-  Rectangle(left, top, right - left, bottom - top)
-
--- Shape used to clip render commands. A zero radius is a rectangular clip.
-rune ClipShape
-  rectangle: Rectangle = Rectangle()
-  corner_radius_pixels: double = 0.0
-  constructor(rectangle: Rectangle = Rectangle(), corner_radius_pixels: double = 0.0)
-    @rectangle = rectangle
-    @corner_radius_pixels = corner_radius_pixels
-
--- Text wrapping mode.
-omen TextWrapping
-  NoWrap
-  Wrap
-enchanting TextWrapping
-  is_wrap = -> bool
+enchanting SizeMode
+  is_fit = -> bool
     match @
-      when NoWrap then false
-      when Wrap then true
+      when SizeMode::Fit then true
+      when SizeMode::Fixed then false
+      when SizeMode::Grow then false
+      when SizeMode::Percent then false
 
--- Text overflow mode.
-omen TextOverflow
-  Clip
-  Ellipsis
-enchanting TextOverflow
-  is_ellipsis = -> bool
+  is_fixed = -> bool
     match @
-      when Clip then false
-      when Ellipsis then true
+      when SizeMode::Fit then false
+      when SizeMode::Fixed then true
+      when SizeMode::Grow then false
+      when SizeMode::Percent then false
 
--- Logical writing direction supplied by the platform.
-omen WritingDirection
-  LeftToRight
-  RightToLeft
-enchanting WritingDirection
-  is_right_to_left = -> bool
+  is_grow = -> bool
     match @
-      when LeftToRight then false
-      when RightToLeft then true
+      when SizeMode::Fit then false
+      when SizeMode::Fixed then false
+      when SizeMode::Grow then true
+      when SizeMode::Percent then false
 
--- Horizontal alignment of text lines inside a node.
-omen TextAlignment
+  is_percent = -> bool
+    match @
+      when SizeMode::Fit then false
+      when SizeMode::Fixed then false
+      when SizeMode::Grow then false
+      when SizeMode::Percent then true
+
+-- Sizing specification for a single axis (width or height).
+rune Size
+  mode: SizeMode
+  value: double
+  min_value: double
+  max_value: double
+
+  constructor(mode: SizeMode = SizeMode::Fit, value: double = 0.0, min_value: double = 0.0, max_value: double = 1000000000.0)
+    @mode = mode
+    @value = value
+    @min_value = min_value
+    @max_value = max_value
+
+enchanting Size
+  -- Returns a copy of this size with explicit minimum and maximum bounds.
+  with_bounds = (min_pixels: double, max_pixels: double) -> Size
+    Size(@mode, @value, min_pixels, max_pixels)
+
+  -- Clamps a resolved pixel extent to this size's [min_value, max_value] bounds.
+  clamp_pixels = (pixels: double) -> double
+    upper = @min_value.max(@max_value)
+    pixels.clamp(@min_value, upper)
+
+-- Creates a size that fits its content.
+fit_size = -> Size
+  Size(SizeMode::Fit, 0.0, 0.0, UNBOUNDED)
+
+-- Creates a fixed pixel size.
+fixed_size = (pixels: double) -> Size
+  clamped = pixels.max(0.0)
+  Size(SizeMode::Fixed, clamped, clamped, clamped)
+
+-- Creates a flexible size that grows to fill available space by weight.
+grow_size = (weight: double = 1.0) -> Size
+  Size(SizeMode::Grow, weight.max(0.0), 0.0, UNBOUNDED)
+
+-- Creates a fractional size relative to the parent's inner extent (0.0 to 1.0).
+percent_size = (ratio: double) -> Size
+  Size(SizeMode::Percent, ratio.clamp(0.0, 1.0), 0.0, UNBOUNDED)
+
+-- Primary layout direction for a container's children.
+omen Direction
+  Row
+  Column
+
+enchanting Direction
+  is_row = -> bool
+    match @
+      when Direction::Row then true
+      when Direction::Column then false
+
+-- Distribution of children along the container's main axis.
+omen MainAxisAlignment
   Start
   Center
   End
-enchanting TextAlignment
-  calculate_offset = (container_width: double, content_width: double) -> double
+  SpaceBetween
+
+enchanting MainAxisAlignment
+  is_start = -> bool
     match @
-      when Start then 0.0
-      when Center then(container_width - content_width) * constants::center_alignment_factor
-      when End then container_width - content_width
-  resolved_for_direction = (direction: WritingDirection) -> TextAlignment
+      when MainAxisAlignment::Start then true
+      when MainAxisAlignment::Center then false
+      when MainAxisAlignment::End then false
+      when MainAxisAlignment::SpaceBetween then false
+
+  is_center = -> bool
     match @
-      when Start then
-        if direction.is_right_to_left()
-          TextAlignment::End
-        else
-          TextAlignment::Start
-      when Center then TextAlignment::Center
-      when End then
-        if direction.is_right_to_left()
-          TextAlignment::Start
-        else
-          TextAlignment::End
+      when MainAxisAlignment::Start then false
+      when MainAxisAlignment::Center then true
+      when MainAxisAlignment::End then false
+      when MainAxisAlignment::SpaceBetween then false
 
--- Renderer text measurement request with optional width and line constraints.
-rune TextLayoutRequest
-  text: string = ""
-  font_size_pixels: double = constants::default_font_size_pixels
-  max_width_pixels: double? = none
-  wrapping: TextWrapping = TextWrapping::NoWrap
-  overflow: TextOverflow = TextOverflow::Clip
-  maximum_line_count: int? = none
-  font_family: string = ""
-  font_weight: int = 400
-  is_italic: bool = false
-  line_height_pixels: double? = none
-  letter_spacing_pixels: double = 0.0
-  writing_direction: WritingDirection = WritingDirection::LeftToRight
-  locale: string = "en"
-  constructor(text: string, font_size_pixels: double, max_width_pixels: double? = none, wrapping: TextWrapping = TextWrapping::NoWrap, overflow: TextOverflow = TextOverflow::Clip, maximum_line_count: int? = none, font_family: string = "", font_weight: int = 400, is_italic: bool = false, line_height_pixels: double? = none, letter_spacing_pixels: double = 0.0, writing_direction: WritingDirection = WritingDirection::LeftToRight, locale: string = "en")
-    @text = text
-    @font_size_pixels = font_size_pixels
-    @max_width_pixels = max_width_pixels
-    @wrapping = wrapping
-    @overflow = overflow
-    @maximum_line_count = maximum_line_count
-    @font_family = font_family
-    @font_weight = font_weight
-    @is_italic = is_italic
-    @line_height_pixels = line_height_pixels
-    @letter_spacing_pixels = letter_spacing_pixels
-    @writing_direction = writing_direction
-    @locale = locale
-
--- One measured line of text in logical pixels.
-rune TextLine
-  text: string = ""
-  width_pixels: double = 0.0
-  height_pixels: double = 0.0
-  baseline_pixels: double = 0.0
-  constructor(text: string, width_pixels: double, height_pixels: double, baseline_pixels: double)
-    @text = text
-    @width_pixels = width_pixels
-    @height_pixels = height_pixels
-    @baseline_pixels = baseline_pixels
-
--- Complete measured text block, first baseline, and minimum content width.
-rune TextLayout
-  lines: vector<TextLine> = []
-  block_size: Dimensions = Dimensions()
-  first_baseline_pixels: double = 0.0
-  minimum_width_pixels: double = 0.0
-  constructor(lines: vector<TextLine> = [], block_size: Dimensions = Dimensions(), first_baseline_pixels: double = 0.0, minimum_width_pixels: double = 0.0)
-    @lines = lines
-    @block_size = block_size
-    @first_baseline_pixels = first_baseline_pixels
-    @minimum_width_pixels = minimum_width_pixels
-
--- Renderer-supplied text measurement callback wrapping a backend font.
-rune TextMeasurer
-  measure_text: function<(TextLayoutRequest) -> TextLayout>
-  constructor(measure_text: function<(TextLayoutRequest) -> TextLayout>)
-    @measure_text = measure_text
-enchanting TextMeasurer
-  measure = (request: TextLayoutRequest) -> TextLayout
-    @measure_text(request)
-
--- Basis sizing policy independent from grow and shrink weights.
-omen SizeBasis
-  FitContent
-  Fixed(double)
-  Percent(double)
-  MinContent
-  ViewportPercent(double)
-enchanting SizeBasis
-  is_fit_content = -> bool
+  is_end = -> bool
     match @
-      when FitContent then true
-      when Fixed(_) then false
-      when Percent(_) then false
-      when MinContent then false
-      when ViewportPercent(_) then false
-  is_min_content = -> bool
-    match @
-      when FitContent then false
-      when Fixed(_) then false
-      when Percent(_) then false
-      when MinContent then true
-      when ViewportPercent(_) then false
-  fixed_extent_pixels = -> double?
-    mut result: double? = none
-    match @
-      when Fixed(pixels) then
-        result = pixels
-      when FitContent then
-        result = none
-      when Percent(_) then
-        result = none
-      when MinContent then
-        result = none
-      when ViewportPercent(_) then
-        result = none
-    result
-  percentage = -> double?
-    mut result: double? = none
-    match @
-      when Percent(percentage_value) then
-        result = percentage_value
-      when FitContent then
-        result = none
-      when Fixed(_) then
-        result = none
-      when MinContent then
-        result = none
-      when ViewportPercent(_) then
-        result = none
-    result
-  viewport_percentage = -> double?
-    mut result: double? = none
-    match @
-      when ViewportPercent(percentage_value) then
-        result = percentage_value
-      when FitContent then
-        result = none
-      when Fixed(_) then
-        result = none
-      when Percent(_) then
-        result = none
-      when MinContent then
-        result = none
-    result
-  resolve_intrinsic_extent = (minimum_content_extent: double, fit_content_extent: double) -> double
-    match @
-      when FitContent then fit_content_extent
-      when Fixed(pixels) then pixels
-      when Percent(_) then fit_content_extent
-      when MinContent then minimum_content_extent
-      when ViewportPercent(_) then fit_content_extent
+      when MainAxisAlignment::Start then false
+      when MainAxisAlignment::Center then false
+      when MainAxisAlignment::End then true
+      when MainAxisAlignment::SpaceBetween then false
 
--- One axis sizing request: basis plus independent grow/shrink weights and limits.
-rune Size
-  basis: SizeBasis = SizeBasis::FitContent
-  grow_weight: double = 0.0
-  shrink_weight: double = constants::default_shrink_weight
-  minimum: double = 0.0
-  maximum: double? = none
-  -- When true, minimum replaces the automatic min-content floor (CSS min-width: 0 behavior).
-  minimum_overrides_intrinsic: bool = false
-  constructor(basis: SizeBasis = SizeBasis::FitContent, grow_weight: double = 0.0, shrink_weight: double = constants::default_shrink_weight, minimum: double = 0.0, maximum: double? = none, minimum_overrides_intrinsic: bool = false)
-    @basis = basis
-    @grow_weight = grow_weight
-    @shrink_weight = shrink_weight
-    @minimum = minimum
-    @maximum = maximum
-    @minimum_overrides_intrinsic = minimum_overrides_intrinsic
-
--- Creates a fit-content size request.
-fit_content_size = -> Size
-  Size()
--- Creates a fixed size request in logical pixels.
-fixed_size = (pixels: double) -> Size
-  Size(SizeBasis::Fixed(pixels))
--- Creates a percentage size request relative to the parent inner extent.
-percent_size = (percentage: double) -> Size
-  Size(SizeBasis::Percent(percentage))
--- Creates a minimum-content size request.
-minimum_content_size = -> Size
-  Size(SizeBasis::MinContent)
--- Creates a percentage size request relative to the usable viewport extent.
-viewport_percent_size = (percentage: double) -> Size
-  Size(SizeBasis::ViewportPercent(percentage))
--- Creates a grow request with weight and fit-content basis.
-grow_size = (weight: double, minimum: double = 0.0, maximum: double? = none) -> Size
-  Size(SizeBasis::FitContent, weight, constants::default_shrink_weight, minimum, maximum)
-
--- Creates a size request whose explicit minimum (including zero) overrides the automatic min-content floor.
-shrinkable_size = (minimum: double = 0.0, maximum: double? = none) -> Size
-  Size(SizeBasis::FitContent, 0.0, 1.0, minimum, maximum, true)
-
--- Creates a fixed size request whose explicit minimum may be smaller than its content floor.
-fixed_shrinkable_size = (pixels: double, minimum: double = 0.0) -> Size
-  Size(SizeBasis::Fixed(pixels), 0.0, constants::default_shrink_weight, minimum, none, true)
-
--- Main-axis direction of a container.
-omen LayoutDirection
-  Row
-  Column
-enchanting LayoutDirection
-  is_horizontal = -> bool
+  is_space_between = -> bool
     match @
-      when Row then true
-      when Column then false
+      when MainAxisAlignment::Start then false
+      when MainAxisAlignment::Center then false
+      when MainAxisAlignment::End then false
+      when MainAxisAlignment::SpaceBetween then true
 
--- Cross-axis placement of children inside a container.
+-- Alignment of children along the container's cross axis.
 omen CrossAxisAlignment
   Start
   Center
   End
   Stretch
-  Baseline
+
 enchanting CrossAxisAlignment
+  is_center = -> bool
+    match @
+      when CrossAxisAlignment::Start then false
+      when CrossAxisAlignment::Center then true
+      when CrossAxisAlignment::End then false
+      when CrossAxisAlignment::Stretch then false
+
+  is_end = -> bool
+    match @
+      when CrossAxisAlignment::Start then false
+      when CrossAxisAlignment::Center then false
+      when CrossAxisAlignment::End then true
+      when CrossAxisAlignment::Stretch then false
+
   is_stretch = -> bool
     match @
-      when Start then false
-      when Center then false
-      when End then false
-      when Stretch then true
-      when Baseline then false
-  is_baseline = -> bool
-    match @
-      when Start then false
-      when Center then false
-      when End then false
-      when Stretch then false
-      when Baseline then true
-  calculate_offset = (inner_cross_extent: double, child_cross_extent: double) -> double
-    match @
-      when Start then 0.0
-      when Center then(inner_cross_extent - child_cross_extent) * constants::center_alignment_factor
-      when End then inner_cross_extent - child_cross_extent
-      when Stretch then 0.0
-      when Baseline then 0.0
+      when CrossAxisAlignment::Start then false
+      when CrossAxisAlignment::Center then false
+      when CrossAxisAlignment::End then false
+      when CrossAxisAlignment::Stretch then true
 
--- Per-child override of the parent's cross-axis alignment.
-omen AlignSelf
-  Auto
-  Start
-  Center
-  End
-  Stretch
-  Baseline
-enchanting AlignSelf
-  resolve_for = (parent_alignment: CrossAxisAlignment) -> CrossAxisAlignment
-    match @
-      when Auto then parent_alignment
-      when Start then CrossAxisAlignment::Start
-      when Center then CrossAxisAlignment::Center
-      when End then CrossAxisAlignment::End
-      when Stretch then CrossAxisAlignment::Stretch
-      when Baseline then CrossAxisAlignment::Baseline
-
--- Whether wrapped lines are allowed.
-omen FlexWrap
-  NoWrap
-  Wrap
-enchanting FlexWrap
-  is_wrap = -> bool
-    match @
-      when NoWrap then false
-      when Wrap then true
-
--- Distribution of wrapped lines along the cross axis.
-omen AlignContent
-  Start
-  Center
-  End
-  SpaceBetween
-  SpaceAround
-  SpaceEvenly
-  Stretch
-enchanting AlignContent
-  is_stretch = -> bool
-    match @
-      when Start then false
-      when Center then false
-      when End then false
-      when SpaceBetween then false
-      when SpaceAround then false
-      when SpaceEvenly then false
-      when Stretch then true
-  calculate_spacing = (remaining_space_pixels: double, line_count: int) -> JustificationSpacing
-    mut spacing = JustificationSpacing()
-    if remaining_space_pixels <= 0.0 or line_count <= 0
-      return spacing
-    match @
-      when Start then
-        spacing = JustificationSpacing()
-      when Center then
-        spacing = JustificationSpacing(remaining_space_pixels * constants::center_alignment_factor, 0.0)
-      when End then
-        spacing = JustificationSpacing(remaining_space_pixels, 0.0)
-      when SpaceBetween then
-        mut extra = 0.0
-        if line_count > 1
-          extra = remaining_space_pixels / ((line_count - 1) as double)
-        spacing = JustificationSpacing(0.0, extra)
-      when SpaceAround then
-        count_value = line_count as double
-        spacing = JustificationSpacing(remaining_space_pixels / (count_value * constants::space_around_edge_divisor), remaining_space_pixels / count_value)
-      when SpaceEvenly then
-        slot = remaining_space_pixels / ((line_count + 1) as double)
-        spacing = JustificationSpacing(slot, slot)
-      when Stretch then
-        spacing = JustificationSpacing()
-    spacing
-
--- Distribution of positive free space along the main axis.
-omen JustifyContent
-  Start
-  Center
-  End
-  SpaceBetween
-  SpaceAround
-  SpaceEvenly
-rune JustificationSpacing
-  leading_offset_pixels: double = 0.0
-  extra_space_between_pixels: double = 0.0
-  constructor(leading_offset_pixels: double = 0.0, extra_space_between_pixels: double = 0.0)
-    @leading_offset_pixels = leading_offset_pixels
-    @extra_space_between_pixels = extra_space_between_pixels
-enchanting JustifyContent
-  calculate_spacing = (remaining_space_pixels: double, child_count: int) -> JustificationSpacing
-    mut spacing = JustificationSpacing()
-    if remaining_space_pixels <= 0.0 or child_count <= 0
-      return spacing
-    match @
-      when Start then
-        spacing = JustificationSpacing()
-      when Center then
-        spacing = JustificationSpacing(remaining_space_pixels * constants::center_alignment_factor, 0.0)
-      when End then
-        spacing = JustificationSpacing(remaining_space_pixels, 0.0)
-      when SpaceBetween then
-        mut extra = 0.0
-        if child_count > 1
-          extra = remaining_space_pixels / ((child_count - 1) as double)
-        spacing = JustificationSpacing(0.0, extra)
-      when SpaceAround then
-        count_value = child_count as double
-        spacing = JustificationSpacing(remaining_space_pixels / (count_value * constants::space_around_edge_divisor), remaining_space_pixels / count_value)
-      when SpaceEvenly then
-        slot = remaining_space_pixels / ((child_count + 1) as double)
-        spacing = JustificationSpacing(slot, slot)
-    spacing
-
--- Per-axis overflow behavior.
-omen OverflowAxis
-  Visible
-  Hidden
-  Scroll
-enchanting OverflowAxis
-  is_visible = -> bool
-    match @
-      when Visible then true
-      when Hidden then false
-      when Scroll then false
-  is_hidden = -> bool
-    match @
-      when Hidden then true
-      when Visible then false
-      when Scroll then false
-  is_scroll = -> bool
-    match @
-      when Scroll then true
-      when Visible then false
-      when Hidden then false
-
--- Flow versus absolute, fixed, and sticky positioning.
-omen PositionType
-  Flow
-  Relative
-  Sticky
-  Absolute
-  Fixed
-enchanting PositionType
-  is_absolute = -> bool
-    match @
-      when Flow then false
-      when Relative then false
-      when Sticky then false
-      when Absolute then true
-      when Fixed then false
-  is_relative = -> bool
-    match @
-      when Flow then false
-      when Relative then true
-      when Sticky then false
-      when Absolute then false
-      when Fixed then false
-  is_sticky = -> bool
-    match @
-      when Flow then false
-      when Relative then false
-      when Sticky then true
-      when Absolute then false
-      when Fixed then false
-  is_fixed = -> bool
-    match @
-      when Flow then false
-      when Relative then false
-      when Sticky then false
-      when Absolute then false
-      when Fixed then true
-  is_out_of_flow = -> bool
-    match @
-      when Flow then false
-      when Relative then false
-      when Sticky then false
-      when Absolute then true
-      when Fixed then true
-
--- Grid column template: fixed count or responsive auto-fit.
-rune GridAutoFit
-  minimum_track_width_pixels: double = 0.0
-  maximum_track_count: int? = none
-  constructor(minimum_track_width_pixels: double, maximum_track_count: int? = none)
-    @minimum_track_width_pixels = minimum_track_width_pixels
-    @maximum_track_count = maximum_track_count
-omen GridColumns
-  FixedCount(int)
-  AutoFit(GridAutoFit)
-enchanting GridColumns
-  fixed_column_count = -> int?
-    mut result: int? = none
-    match @
-      when FixedCount(count) then
-        result = count
-      when AutoFit(_) then
-        result = none
-    result
-  auto_fit_definition = -> GridAutoFit?
-    mut result: GridAutoFit? = none
-    match @
-      when AutoFit(auto_fit) then
-        result = auto_fit
-      when FixedCount(_) then
-        result = none
-    result
-
--- Grid definition used by grid containers.
-rune GridDefinition
-  columns: GridColumns = GridColumns::FixedCount(1)
-  column_gap_pixels: double? = none
-  row_gap_pixels: double? = none
-  constructor(columns: GridColumns = GridColumns::FixedCount(1), column_gap_pixels: double? = none, row_gap_pixels: double? = none)
-    @columns = columns
-    @column_gap_pixels = column_gap_pixels
-    @row_gap_pixels = row_gap_pixels
-
--- How an image is mapped into its arranged rectangle.
-omen ImageFit
-  Fill
-  Contain
-  Cover
-  ScaleDown
-  None
--- Image node payload without decoding pixels in core.
-rune ImageContentData
-  asset_identifier: string = ""
-  intrinsic_size: Dimensions = Dimensions()
-  fit: ImageFit = ImageFit::Contain
-  source_region: Rectangle? = none
-  constructor(asset_identifier: string, intrinsic_size: Dimensions, fit: ImageFit = ImageFit::Contain, source_region: Rectangle? = none)
-    @asset_identifier = asset_identifier
-    @intrinsic_size = intrinsic_size
-    @fit = fit
-    @source_region = source_region
-
--- Logical viewport, safe areas, keyboard insets, display scales, and platform capabilities.
-rune LayoutEnvironment
-  viewport_dimensions: Dimensions = Dimensions()
-  safe_area_insets: PaddingEdges = PaddingEdges()
-  keyboard_insets: PaddingEdges = PaddingEdges()
-  device_pixel_ratio: double = constants::default_device_pixel_ratio
-  text_scale: double = constants::default_text_scale
-  -- Platform interaction and accessibility preferences.
-  has_pointer_input: bool = true
-  has_touch_input: bool = false
-  reduced_motion: bool = false
-  prefers_dark_color_scheme: bool = false
-  locale: string = "en"
-  writing_direction: WritingDirection = WritingDirection::LeftToRight
-  -- Optional container query extent supplied by an embedding panel; zero means unavailable.
-  container_query_width: double = 0.0
-  container_query_height: double = 0.0
-  constructor(viewport_dimensions: Dimensions = Dimensions(), safe_area_insets: PaddingEdges = PaddingEdges(), keyboard_insets: PaddingEdges = PaddingEdges(), device_pixel_ratio: double = constants::default_device_pixel_ratio, text_scale: double = constants::default_text_scale, has_pointer_input: bool = true, has_touch_input: bool = false, reduced_motion: bool = false, prefers_dark_color_scheme: bool = false, locale: string = "en", writing_direction: WritingDirection = WritingDirection::LeftToRight)
-    @viewport_dimensions = viewport_dimensions
-    @safe_area_insets = safe_area_insets
-    @keyboard_insets = keyboard_insets
-    @device_pixel_ratio = device_pixel_ratio
-    @text_scale = text_scale
-    @has_pointer_input = has_pointer_input
-    @has_touch_input = has_touch_input
-    @reduced_motion = reduced_motion
-    @prefers_dark_color_scheme = prefers_dark_color_scheme
-    @locale = locale
-    @writing_direction = writing_direction
-enchanting LayoutEnvironment
-  -- Returns true when the viewport is taller than it is wide.
-  is_portrait = -> bool
-    @viewport_dimensions.height > @viewport_dimensions.width
-  -- Evaluates a min-width and min-height container query against the supplied container query extents.
-  matches_container_query = (minimum_width_pixels: double, minimum_height_pixels: double = 0.0) -> bool
-    @container_query_width + constants::minimum_size_extent_pixels >= minimum_width_pixels and @container_query_height + constants::minimum_size_extent_pixels >= minimum_height_pixels
-  -- Returns the zero-clamped usable viewport rectangle after safe-area and keyboard insets.
-  usable_viewport_rectangle = -> Rectangle
-    mut width = @viewport_dimensions.width - @safe_area_insets.horizontal() - @keyboard_insets.horizontal()
-    mut height = @viewport_dimensions.height - @safe_area_insets.vertical() - @keyboard_insets.vertical()
-    if width < constants::minimum_size_extent_pixels
-      width = constants::minimum_size_extent_pixels
-    if height < constants::minimum_size_extent_pixels
-      height = constants::minimum_size_extent_pixels
-    Rectangle(@safe_area_insets.left + @keyboard_insets.left, @safe_area_insets.top + @keyboard_insets.top, width, height)
-
--- Creates a layout environment with zero insets from a viewport.
-layout_environment_from_viewport = (viewport: Dimensions, text_scale: double = constants::default_text_scale) -> LayoutEnvironment
-  LayoutEnvironment(viewport, PaddingEdges(), PaddingEdges(), constants::default_device_pixel_ratio, text_scale)
-
--- Stable node identifier string, nonempty and unique within a frame.
-rune NodeId
-  value: string = ""
-  constructor(value: string)
-    @value = value
-
--- Preferred side of an anchored overlay relative to its anchor rectangle.
-omen OverlaySide
-  Below
-  Above
-  Right
-  Left
-enchanting OverlaySide
-  is_horizontal = -> bool
-    match @
-      when Below then false
-      when Above then false
-      when Right then true
-      when Left then true
-  is_after = -> bool
-    match @
-      when Below then true
-      when Above then false
-      when Right then true
-      when Left then false
-
--- Placement of an independent overlay root within the usable viewport or against an anchor node.
-rune OverlayPlacement
-  -- Horizontal alignment of the overlay root; Auto behaves as Start.
-  horizontal_alignment: AlignSelf = AlignSelf::Auto
-  -- Vertical alignment of the overlay root; Auto behaves as Start.
-  vertical_alignment: AlignSelf = AlignSelf::Auto
-  -- Optional anchor node; when present the overlay follows that node's arranged rectangle.
-  anchor_node_id: NodeId? = none
-  -- Preferred side of the anchor.
-  side: OverlaySide = OverlaySide::Below
-  -- Additional position offset applied after side placement.
-  offset_x_pixels: double = 0.0
-  offset_y_pixels: double = 0.0
-  -- When true, the overlay root is measured against the full physical viewport, including safe areas.
-  uses_full_viewport: bool = false
-  -- Optional translucent backdrop painted beneath this overlay root.
-  scrim_color: color::Color? = none
-
-  -- Creates overlay placement with optional alignment, anchor, side, and offsets.
-  constructor(horizontal_alignment: AlignSelf = AlignSelf::Auto, vertical_alignment: AlignSelf = AlignSelf::Auto, anchor_node_id: NodeId? = none, side: OverlaySide = OverlaySide::Below, offset_x_pixels: double = 0.0, offset_y_pixels: double = 0.0)
-    @horizontal_alignment = horizontal_alignment
-    @vertical_alignment = vertical_alignment
-    @anchor_node_id = anchor_node_id
-    @side = side
-    @offset_x_pixels = offset_x_pixels
-    @offset_y_pixels = offset_y_pixels
-
--- Full explicit visual and layout style for one node.
+-- Visual and layout configuration for a UI node.
 rune LayoutStyle
-  width: Size = Size()
-  height: Size = Size()
-  padding: PaddingEdges = PaddingEdges()
-  gap: double = constants::default_gap_pixels
-  row_gap_pixels: double? = none
-  column_gap_pixels: double? = none
-  cross_axis_alignment: CrossAxisAlignment = CrossAxisAlignment::Start
-  justify_content: JustifyContent = JustifyContent::Start
-  align_self: AlignSelf = AlignSelf::Auto
-  -- Horizontal alignment inside a grid cell; Auto behaves as Start.
-  justify_self: AlignSelf = AlignSelf::Auto
-  align_content: AlignContent = AlignContent::Start
-  flex_wrap: FlexWrap = FlexWrap::NoWrap
-  -- Reverses main-axis flow direction and item order within each flex line.
-  flex_reverse: bool = false
-  overflow_horizontal: OverflowAxis = OverflowAxis::Visible
-  overflow_vertical: OverflowAxis = OverflowAxis::Visible
-  position_type: PositionType = PositionType::Flow
-  insets: InsetEdges = InsetEdges()
-  z_index: int = constants::default_z_index
-  -- Flex and grid flow ordering; lower values are placed first while declaration order breaks ties.
-  order: int = 0
-  opacity: double = constants::maximum_opacity
-  background_color: color::Color? = none
-  text_color: color::Color = color::black()
-  border_color: color::Color? = none
-  border_width_pixels: double = constants::default_border_width_pixels
-  font_size: double = constants::default_font_size_pixels
-  corner_radius: double = constants::default_corner_radius_pixels
-  text_alignment: TextAlignment = TextAlignment::Start
-  text_wrapping: TextWrapping = TextWrapping::NoWrap
-  text_overflow: TextOverflow = TextOverflow::Clip
-  maximum_line_count: int? = none
-  aspect_ratio: double? = none
-  -- Text typography forwarded to the TextMeasurer contract.
-  font_family: string = ""
-  font_weight: int = 400
-  italic: bool = false
-  line_height: double? = none
-  letter_spacing: double = 0.0
-  -- Scrollbar presentation. A missing thumb color disables scrollbar commands.
-  scrollbar_width_pixels: double = constants::default_scrollbar_width_pixels
-  scrollbar_minimum_thumb_pixels: double = constants::default_scrollbar_minimum_thumb_pixels
-  scrollbar_track_color: color::Color? = none
-  scrollbar_thumb_color: color::Color? = none
-  -- Optional step in pixels used to snap programmatic and input scrolling.
-  scroll_snap_step_x_pixels: double? = none
-  scroll_snap_step_y_pixels: double? = none
-  -- Sticky children offset within the scrollport by this inset on their sticky edge.
-  sticky_inset_pixels: double = 0.0
-enchanting LayoutStyle
-  -- Resolves a grid span-friendly column gap default.
-  has_scrollbar_vertical = -> bool
-    @overflow_vertical.is_scroll() and @scrollbar_thumb_color.is_some()
-  has_scrollbar_horizontal = -> bool
-    @overflow_horizontal.is_scroll() and @scrollbar_thumb_color.is_some()
+  width: Size
+  height: Size
+  padding: Padding
+  gap: double
+  main_alignment: MainAxisAlignment
+  cross_alignment: CrossAxisAlignment
+  shrink_weight: double
 
-  -- Snaps a scroll value to the nearest configured step, omitting snap when no step is set.
-  snap_scroll_value = (value: double, step_pixels: double?) -> double
-    if step_pixels.is_none()
-      return value
-    step = step_pixels.value()
-    if step <= constants::minimum_size_extent_pixels
-      return value
-    math::round(value / step) * step
-  has_background_color = -> bool
-    @background_color.is_some()
-  has_border = -> bool
-    @border_color.is_some() and @border_width_pixels > 0.0
-  main_axis_gap = (main_axis_is_horizontal: bool) -> double
-    if main_axis_is_horizontal
-      if @column_gap_pixels.is_some()
-        return @column_gap_pixels.value()
-    else
-      if @row_gap_pixels.is_some()
-        return @row_gap_pixels.value()
-    @gap
-  cross_axis_gap = (main_axis_is_horizontal: bool) -> double
-    if main_axis_is_horizontal
-      if @row_gap_pixels.is_some()
-        return @row_gap_pixels.value()
-    else
-      if @column_gap_pixels.is_some()
-        return @column_gap_pixels.value()
-    @gap
+  constructor()
+    @width = Size()
+    @height = Size()
+    @padding = Padding()
+    @gap = 0.0
+    @main_alignment = MainAxisAlignment::Start
+    @cross_alignment = CrossAxisAlignment::Start
+    @shrink_weight = 1.0
 
--- Retained generic state for a node across frames.
-rune InteractionState
-  is_hovered: bool = false
-  is_pointer_pressed: bool = false
-  is_pointer_down: bool = false
-  is_focused: bool = false
-  is_keyboard_pressed: bool = false
-  is_active: bool = false
-  constructor(is_hovered: bool = false, is_pointer_pressed: bool = false, is_pointer_down: bool = false, is_focused: bool = false, is_keyboard_pressed: bool = false, is_active: bool = false)
-    @is_hovered = is_hovered
-    @is_pointer_pressed = is_pointer_pressed
-    @is_pointer_down = is_pointer_down
-    @is_focused = is_focused
-    @is_keyboard_pressed = is_keyboard_pressed
-    @is_active = is_active
-
--- Generic interaction flags for a node.
-rune NodeInteraction
-  accepts_pointer: bool = false
-  accepts_focus: bool = false
-  accepts_activation: bool = false
-  blocks_pointer_below: bool = false
-  blocks_wheel_below: bool = false
-  traps_focus: bool = false
-  constructor(accepts_pointer: bool = false, accepts_focus: bool = false, accepts_activation: bool = false, blocks_pointer_below: bool = false, blocks_wheel_below: bool = false, traps_focus: bool = false)
-    @accepts_pointer = accepts_pointer
-    @accepts_focus = accepts_focus
-    @accepts_activation = accepts_activation
-    @blocks_pointer_below = blocks_pointer_below
-    @blocks_wheel_below = blocks_wheel_below
-    @traps_focus = traps_focus
-
--- Optional visual overrides returned by a visual style resolver.
-rune VisualStyle
-  background_color: color::Color? = none
-  text_color: color::Color? = none
-  corner_radius: double? = none
-  border_color: color::Color? = none
-  border_width_pixels: double? = none
-  opacity: double? = none
-  constructor(background_color: color::Color? = none, text_color: color::Color? = none, corner_radius: double? = none, border_color: color::Color? = none, border_width_pixels: double? = none, opacity: double? = none)
-    @background_color = background_color
-    @text_color = text_color
-    @corner_radius = corner_radius
-    @border_color = border_color
-    @border_width_pixels = border_width_pixels
-    @opacity = opacity
-rune VisualResolver
-  resolve_visual: function<(InteractionState) -> VisualStyle>
-  constructor(resolve_visual: function<(InteractionState) -> VisualStyle>)
-    @resolve_visual = resolve_visual
-enchanting VisualResolver
-  resolve = (state: InteractionState) -> VisualStyle
-    @resolve_visual(state)
-rune NodeOptions
-  node_id: NodeId? = none
-  interaction: NodeInteraction = NodeInteraction()
-  visual_resolver: VisualResolver? = none
-  constructor(node_id: NodeId? = none, interaction: NodeInteraction = NodeInteraction(), visual_resolver: VisualResolver? = none)
-    @node_id = node_id
-    @interaction = interaction
-    @visual_resolver = visual_resolver
-
--- Content carried by a layout node.
-rune LineContentData
-  start_offset: Position = Position()
-  end_offset: Position = Position()
-  thickness_pixels: double = 0.0
-  color: color::Color = color::black()
-  constructor(start_offset: Position, end_offset: Position, thickness_pixels: double, color: color::Color)
-    @start_offset = start_offset
-    @end_offset = end_offset
-    @thickness_pixels = thickness_pixels
-    @color = color
-rune CustomContentData
-  identifier: string = ""
-  intrinsic_size: Dimensions = Dimensions()
-  payload: string = ""
-  constructor(identifier: string, intrinsic_size: Dimensions, payload: string)
-    @identifier = identifier
-    @intrinsic_size = intrinsic_size
-    @payload = payload
-omen NodeContent
-  Container(LayoutDirection)
-  Grid(GridDefinition)
-  Box
-  Text(string)
-  Line(Position, Position, double, color::Color)
-  Circle(color::Color)
-  Custom(string, Dimensions, string)
-  Image(ImageContentData)
-enchanting NodeContent
-  is_container = -> bool
-    match @
-      when Container(_) then true
-      when Grid(_) then true
-      when Box then false
-      when Text(_) then false
-      when Line(_, _, _, _) then false
-      when Circle(_) then false
-      when Custom(_, _, _) then false
-      when Image(_) then false
-  container_direction = -> LayoutDirection?
-    mut result: LayoutDirection? = none
-    match @
-      when Container(direction) then
-        result = direction
-      when Grid(_) then
-        result = none
-      when Box then
-        result = none
-      when Text(_) then
-        result = none
-      when Line(_, _, _, _) then
-        result = none
-      when Circle(_) then
-        result = none
-      when Custom(_, _, _) then
-        result = none
-      when Image(_) then
-        result = none
-    result
-  grid_definition = -> GridDefinition?
-    mut result: GridDefinition? = none
-    match @
-      when Grid(definition) then
-        result = definition
-      when Container(_) then
-        result = none
-      when Box then
-        result = none
-      when Text(_) then
-        result = none
-      when Line(_, _, _, _) then
-        result = none
-      when Circle(_) then
-        result = none
-      when Custom(_, _, _) then
-        result = none
-      when Image(_) then
-        result = none
-    result
-  text_content = -> string?
-    mut result: string? = none
-    match @
-      when Text(text) then
-        result = text
-      when Container(_) then
-        result = none
-      when Grid(_) then
-        result = none
-      when Box then
-        result = none
-      when Line(_, _, _, _) then
-        result = none
-      when Circle(_) then
-        result = none
-      when Custom(_, _, _) then
-        result = none
-      when Image(_) then
-        result = none
-    result
-  as_line = -> LineContentData?
-    mut result: LineContentData? = none
-    match @
-      when Line(start_offset, end_offset, thickness_pixels, line_color) then
-        result = LineContentData(start_offset, end_offset, thickness_pixels, line_color)
-      when Container(_) then
-        result = none
-      when Grid(_) then
-        result = none
-      when Box then
-        result = none
-      when Text(_) then
-        result = none
-      when Circle(_) then
-        result = none
-      when Custom(_, _, _) then
-        result = none
-      when Image(_) then
-        result = none
-    result
-  as_circle_color = -> color::Color?
-    mut result: color::Color? = none
-    match @
-      when Circle(circle_color) then
-        result = circle_color
-      when Container(_) then
-        result = none
-      when Grid(_) then
-        result = none
-      when Box then
-        result = none
-      when Text(_) then
-        result = none
-      when Line(_, _, _, _) then
-        result = none
-      when Custom(_, _, _) then
-        result = none
-      when Image(_) then
-        result = none
-    result
-  as_custom = -> CustomContentData?
-    mut result: CustomContentData? = none
-    match @
-      when Custom(identifier, intrinsic_size, payload) then
-        result = CustomContentData(identifier, intrinsic_size, payload)
-      when Container(_) then
-        result = none
-      when Grid(_) then
-        result = none
-      when Box then
-        result = none
-      when Text(_) then
-        result = none
-      when Line(_, _, _, _) then
-        result = none
-      when Circle(_) then
-        result = none
-      when Image(_) then
-        result = none
-    result
-  as_image = -> ImageContentData?
-    mut result: ImageContentData? = none
-    match @
-      when Image(image_content) then
-        result = image_content
-      when Container(_) then
-        result = none
-      when Grid(_) then
-        result = none
-      when Box then
-        result = none
-      when Text(_) then
-        result = none
-      when Line(_, _, _, _) then
-        result = none
-      when Circle(_) then
-        result = none
-      when Custom(_, _, _) then
-        result = none
-    result
-
--- One entry in the per-frame node arena with measurement and layout results.
+-- Internal node stored in the per-frame layout arena.
 rune LayoutNode
-  style: LayoutStyle = LayoutStyle()
-  content: NodeContent = NodeContent::Box
-  children: vector<size_t> = []
-  desired_size: Dimensions = Dimensions()
-  minimum_content_size: Dimensions = Dimensions()
-  arranged_rectangle: Rectangle = Rectangle()
-  node_id: NodeId? = none
-  options: NodeOptions = NodeOptions()
-  clip_rectangle: ClipShape? = none
-  scroll_offset: Position = Position()
-  scroll_content_size: Dimensions = Dimensions()
-  scroll_viewport_size: Dimensions = Dimensions()
-  -- Content extending above/left of the scroll origin, reachable with positive offsets.
-  scroll_leading_overflow: Dimensions = Dimensions()
-  text_layout: TextLayout = TextLayout()
-  available_text_width_pixels: double? = none
-  line_baseline_pixels: double = 0.0
-  effective_font_size_pixels: double = constants::default_font_size_pixels
-  writing_direction: WritingDirection = WritingDirection::LeftToRight
+  id: string
+  direction: Direction
+  is_container: bool
+  style: LayoutStyle
+  has_parent: bool
+  parent_index: size_t
+  children: vector<size_t>
 
--- Flat rendering command with optional logical clip shape and inherited opacity.
-omen RenderCommand
-  BackgroundRectangle(Rectangle, color::Color, double, ClipShape?, double)
-  Border(Rectangle, double, color::Color, double, ClipShape?, double)
-  PositionedTextLabel(string, Position, color::Color, double, ClipShape?, double)
-  Line(Position, Position, double, color::Color, ClipShape?, double)
-  Circle(Position, double, color::Color, ClipShape?, double)
-  Custom(string, Rectangle, string, ClipShape?, double)
-  Image(Rectangle, string, ImageFit, Rectangle?, ClipShape?, double)
+  -- Intrinsic sizes computed during the bottom-up pass.
+  min_width: double
+  min_height: double
+  fit_width: double
+  fit_height: double
 
-rune BackgroundRectangleData
-  rectangle: Rectangle = Rectangle()
-  color: color::Color = color::black()
-  corner_radius: double = 0.0
-  clip_shape: ClipShape? = none
-  opacity: double = 1.0
-  constructor(rectangle: Rectangle, color: color::Color, corner_radius: double, clip_shape: ClipShape? = none, opacity: double = 1.0)
-    @rectangle = rectangle
-    @color = color
-    @corner_radius = corner_radius
-    @clip_shape = clip_shape
-    @opacity = opacity
-rune BorderData
-  rectangle: Rectangle = Rectangle()
-  border_width_pixels: double = 0.0
-  color: color::Color = color::black()
-  corner_radius_pixels: double = 0.0
-  clip_shape: ClipShape? = none
-  opacity: double = 1.0
-  constructor(rectangle: Rectangle, border_width_pixels: double, color: color::Color, corner_radius_pixels: double = 0.0, clip_shape: ClipShape? = none, opacity: double = 1.0)
-    @rectangle = rectangle
-    @border_width_pixels = border_width_pixels
-    @color = color
-    @corner_radius_pixels = corner_radius_pixels
-    @clip_shape = clip_shape
-    @opacity = opacity
-rune TextLabelData
-  text: string = ""
-  position: Position = Position()
-  color: color::Color = color::black()
-  font_size: double = 16.0
-  clip_shape: ClipShape? = none
-  opacity: double = 1.0
-  constructor(text: string, position: Position, color: color::Color, font_size: double, clip_shape: ClipShape? = none, opacity: double = 1.0)
-    @text = text
-    @position = position
-    @color = color
-    @font_size = font_size
-    @clip_shape = clip_shape
-    @opacity = opacity
-rune LineCommandData
-  start: Position = Position()
-  end: Position = Position()
-  thickness_pixels: double = 0.0
-  color: color::Color = color::black()
-  clip_shape: ClipShape? = none
-  opacity: double = 1.0
-  constructor(start: Position, end: Position, thickness_pixels: double, color: color::Color, clip_shape: ClipShape? = none, opacity: double = 1.0)
-    @start = start
-    @end = end
-    @thickness_pixels = thickness_pixels
-    @color = color
-    @clip_shape = clip_shape
-    @opacity = opacity
-rune CircleCommandData
-  center: Position = Position()
-  radius_pixels: double = 0.0
-  color: color::Color = color::black()
-  clip_shape: ClipShape? = none
-  opacity: double = 1.0
-  constructor(center: Position, radius_pixels: double, color: color::Color, clip_shape: ClipShape? = none, opacity: double = 1.0)
-    @center = center
-    @radius_pixels = radius_pixels
-    @color = color
-    @clip_shape = clip_shape
-    @opacity = opacity
-rune CustomCommandData
-  identifier: string = ""
-  bounds: Rectangle = Rectangle()
-  payload: string = ""
-  clip_shape: ClipShape? = none
-  opacity: double = 1.0
-  constructor(identifier: string, bounds: Rectangle, payload: string, clip_shape: ClipShape? = none, opacity: double = 1.0)
-    @identifier = identifier
-    @bounds = bounds
-    @payload = payload
-    @clip_shape = clip_shape
-    @opacity = opacity
-rune ImageCommandData
-  rectangle: Rectangle = Rectangle()
-  asset_identifier: string = ""
-  fit: ImageFit = ImageFit::Contain
-  source_region: Rectangle? = none
-  clip_shape: ClipShape? = none
-  opacity: double = 1.0
-  constructor(rectangle: Rectangle, asset_identifier: string, fit: ImageFit = ImageFit::Contain, source_region: Rectangle? = none, clip_shape: ClipShape? = none, opacity: double = 1.0)
-    @rectangle = rectangle
-    @asset_identifier = asset_identifier
-    @fit = fit
-    @source_region = source_region
-    @clip_shape = clip_shape
-    @opacity = opacity
+  -- Final sizes and coordinates computed during top-down and positioning passes.
+  resolved_width: double
+  resolved_height: double
+  x: double
+  y: double
 
-enchanting RenderCommand
-  as_background_rectangle = -> BackgroundRectangleData?
-    mut result: BackgroundRectangleData? = none
-    match @
-      when BackgroundRectangle(rectangle, rectangle_color, corner_radius, clip_shape, opacity) then
-        result = BackgroundRectangleData(rectangle, rectangle_color, corner_radius, clip_shape, opacity)
-      when Border(_, _, _, _, _, _) then
-        result = none
-      when PositionedTextLabel(_, _, _, _, _, _) then
-        result = none
-      when Line(_, _, _, _, _, _) then
-        result = none
-      when Circle(_, _, _, _, _) then
-        result = none
-      when Custom(_, _, _, _, _) then
-        result = none
-      when Image(_, _, _, _, _, _) then
-        result = none
-    result
-  as_border = -> BorderData?
-    mut result: BorderData? = none
-    match @
-      when Border(rectangle, border_width, border_color, corner_radius, clip_shape, opacity) then
-        result = BorderData(rectangle, border_width, border_color, corner_radius, clip_shape, opacity)
-      when BackgroundRectangle(_, _, _, _, _) then
-        result = none
-      when PositionedTextLabel(_, _, _, _, _, _) then
-        result = none
-      when Line(_, _, _, _, _, _) then
-        result = none
-      when Circle(_, _, _, _, _) then
-        result = none
-      when Custom(_, _, _, _, _) then
-        result = none
-      when Image(_, _, _, _, _, _) then
-        result = none
-    result
-  as_text_label = -> TextLabelData?
-    mut result: TextLabelData? = none
-    match @
-      when PositionedTextLabel(text, position, text_color, font_size, clip_shape, opacity) then
-        result = TextLabelData(text, position, text_color, font_size, clip_shape, opacity)
-      when BackgroundRectangle(_, _, _, _, _) then
-        result = none
-      when Border(_, _, _, _, _, _) then
-        result = none
-      when Line(_, _, _, _, _, _) then
-        result = none
-      when Circle(_, _, _, _, _) then
-        result = none
-      when Custom(_, _, _, _, _) then
-        result = none
-      when Image(_, _, _, _, _, _) then
-        result = none
-    result
-  as_line = -> LineCommandData?
-    mut result: LineCommandData? = none
-    match @
-      when Line(start, end, thickness, line_color, clip_shape, opacity) then
-        result = LineCommandData(start, end, thickness, line_color, clip_shape, opacity)
-      when BackgroundRectangle(_, _, _, _, _) then
-        result = none
-      when Border(_, _, _, _, _, _) then
-        result = none
-      when PositionedTextLabel(_, _, _, _, _, _) then
-        result = none
-      when Circle(_, _, _, _, _) then
-        result = none
-      when Custom(_, _, _, _, _) then
-        result = none
-      when Image(_, _, _, _, _, _) then
-        result = none
-    result
-  as_circle = -> CircleCommandData?
-    mut result: CircleCommandData? = none
-    match @
-      when Circle(center, radius, circle_color, clip_shape, opacity) then
-        result = CircleCommandData(center, radius, circle_color, clip_shape, opacity)
-      when BackgroundRectangle(_, _, _, _, _) then
-        result = none
-      when Border(_, _, _, _, _, _) then
-        result = none
-      when PositionedTextLabel(_, _, _, _, _, _) then
-        result = none
-      when Line(_, _, _, _, _, _) then
-        result = none
-      when Custom(_, _, _, _, _) then
-        result = none
-      when Image(_, _, _, _, _, _) then
-        result = none
-    result
-  as_custom = -> CustomCommandData?
-    mut result: CustomCommandData? = none
-    match @
-      when Custom(identifier, bounds, payload, clip_shape, opacity) then
-        result = CustomCommandData(identifier, bounds, payload, clip_shape, opacity)
-      when BackgroundRectangle(_, _, _, _, _) then
-        result = none
-      when Border(_, _, _, _, _, _) then
-        result = none
-      when PositionedTextLabel(_, _, _, _, _, _) then
-        result = none
-      when Line(_, _, _, _, _, _) then
-        result = none
-      when Circle(_, _, _, _, _) then
-        result = none
-      when Image(_, _, _, _, _, _) then
-        result = none
-    result
-  as_image = -> ImageCommandData?
-    mut result: ImageCommandData? = none
-    match @
-      when Image(rectangle, asset_identifier, fit, source_region, clip_shape, opacity) then
-        result = ImageCommandData(rectangle, asset_identifier, fit, source_region, clip_shape, opacity)
-      when BackgroundRectangle(_, _, _, _, _) then
-        result = none
-      when Border(_, _, _, _, _, _) then
-        result = none
-      when PositionedTextLabel(_, _, _, _, _, _) then
-        result = none
-      when Line(_, _, _, _, _, _) then
-        result = none
-      when Circle(_, _, _, _, _) then
-        result = none
-      when Custom(_, _, _, _, _) then
-        result = none
-    result
+  constructor(id: string = "", direction: Direction = Direction::Column, is_container: bool = false, style: LayoutStyle = LayoutStyle(), has_parent: bool = false, parent_index: size_t = size_t::from(0))
+    @id = id
+    @direction = direction
+    @is_container = is_container
+    @style = style
+    @has_parent = has_parent
+    @parent_index = parent_index
+    @children = []
+    @min_width = 0.0
+    @min_height = 0.0
+    @fit_width = 0.0
+    @fit_height = 0.0
+    @resolved_width = 0.0
+    @resolved_height = 0.0
+    @x = 0.0
+    @y = 0.0
 
--- Pointer identity in renderer-supplied events.
-rune PointerId
-  value: int = 0
-  constructor(value: int)
-    @value = value
--- Pointer device kind.
-omen PointerKind
-  Mouse
-  Touch
-  Pen
-enchanting PointerKind
-  supports_hover = -> bool
-    match @
-      when Mouse then true
-      when Touch then false
-      when Pen then true
--- Pointer snapshot for one frame.
-rune PointerSnapshot
-  pointer_id: PointerId = PointerId(0)
-  kind: PointerKind = PointerKind::Mouse
-  position: Position = Position()
-  is_down: bool = false
-  is_primary: bool = true
-  constructor(pointer_id: PointerId, kind: PointerKind, position: Position, is_down: bool, is_primary: bool)
-    @pointer_id = pointer_id
-    @kind = kind
-    @position = position
-    @is_down = is_down
-    @is_primary = is_primary
--- Typed pointer event payload.
-rune PointerEventData
-  pointer_id: PointerId = PointerId(0)
-  kind: PointerKind = PointerKind::Mouse
-  position: Position = Position()
-  is_primary: bool = true
-  constructor(pointer_id: PointerId, kind: PointerKind, position: Position, is_primary: bool)
-    @pointer_id = pointer_id
-    @kind = kind
-    @position = position
-    @is_primary = is_primary
--- Typed wheel event payload with horizontal and vertical deltas.
-rune WheelEventData
-  delta_x_pixels: double = 0.0
-  delta_y_pixels: double = 0.0
-  pointer_id: PointerId? = none
-  constructor(delta_x_pixels: double, delta_y_pixels: double, pointer_id: PointerId? = none)
-    @delta_x_pixels = delta_x_pixels
-    @delta_y_pixels = delta_y_pixels
-    @pointer_id = pointer_id
--- Logical key identity independent of renderer key codes.
-omen KeyCode
-  Tab
-  Enter
-  Space
-  Escape
-  ArrowLeft
-  ArrowRight
-  ArrowUp
-  ArrowDown
-  Home
-  End
-  PageUp
-  PageDown
-  Backspace
-  Delete
-  Other
--- Key event payload with modifier and repeat flags.
-rune KeyEventData
-  key_code: KeyCode = KeyCode::Other
-  shift_down: bool = false
-  control_down: bool = false
-  alt_down: bool = false
-  is_repeated: bool = false
-  constructor(key_code: KeyCode, shift_down: bool = false, control_down: bool = false, alt_down: bool = false, is_repeated: bool = false)
-    @key_code = key_code
-    @shift_down = shift_down
-    @control_down = control_down
-    @alt_down = alt_down
-    @is_repeated = is_repeated
-
--- Discrete input event translated by a renderer for one frame.
-omen InputEvent
-  PointerPressed(PointerEventData)
-  PointerMoved(PointerEventData)
-  PointerReleased(PointerEventData)
-  PointerCancelled(PointerEventData)
-  WheelScrolled(WheelEventData)
-  KeyPressed(KeyEventData)
-  TextEntered(string)
-enchanting InputEvent
-  pointer_event = -> PointerEventData?
-    mut result: PointerEventData? = none
-    match @
-      when PointerPressed(event_data) then
-        result = event_data
-      when PointerMoved(event_data) then
-        result = event_data
-      when PointerReleased(event_data) then
-        result = event_data
-      when PointerCancelled(event_data) then
-        result = event_data
-      when WheelScrolled(_) then
-        result = none
-      when KeyPressed(_) then
-        result = none
-      when TextEntered(_) then
-        result = none
-    result
-  pointer_event_kind = -> int
-    match @
-      when PointerPressed(_) then 1
-      when PointerMoved(_) then 2
-      when PointerReleased(_) then 3
-      when PointerCancelled(_) then 4
-      when WheelScrolled(_) then 0
-      when KeyPressed(_) then 0
-      when TextEntered(_) then 0
-  wheel_event = -> WheelEventData?
-    mut result: WheelEventData? = none
-    match @
-      when WheelScrolled(wheel_data) then
-        result = wheel_data
-      when PointerPressed(_) then
-        result = none
-      when PointerMoved(_) then
-        result = none
-      when PointerReleased(_) then
-        result = none
-      when PointerCancelled(_) then
-        result = none
-      when KeyPressed(_) then
-        result = none
-      when TextEntered(_) then
-        result = none
-    result
-  key_event = -> KeyEventData?
-    mut result: KeyEventData? = none
-    match @
-      when KeyPressed(key_data) then
-        result = key_data
-      when PointerPressed(_) then
-        result = none
-      when PointerMoved(_) then
-        result = none
-      when PointerReleased(_) then
-        result = none
-      when PointerCancelled(_) then
-        result = none
-      when WheelScrolled(_) then
-        result = none
-      when TextEntered(_) then
-        result = none
-    result
-  entered_text = -> string?
-    mut result: string? = none
-    match @
-      when TextEntered(text) then
-        result = text
-      when PointerPressed(_) then
-        result = none
-      when PointerMoved(_) then
-        result = none
-      when PointerReleased(_) then
-        result = none
-      when PointerCancelled(_) then
-        result = none
-      when WheelScrolled(_) then
-        result = none
-      when KeyPressed(_) then
-        result = none
-    result
-
--- Complete input snapshot and discrete events for one frame.
-rune FrameInput
-  pointers: vector<PointerSnapshot> = []
-  events: vector<InputEvent> = []
-  constructor(pointers: vector<PointerSnapshot> = [], events: vector<InputEvent> = [])
-    @pointers = pointers
-    @events = events
-enchanting FrameInput
-  primary_pointer = -> PointerSnapshot?
-    mut result: PointerSnapshot? = none
-    for snapshot in @pointers
-      if snapshot.is_primary
-        result = snapshot
-        break
-    result
-  primary_pointer_position = -> Position
-    snapshot = @.primary_pointer()
-    if snapshot.is_some()
-      return snapshot.value().position
-    Position()
-  is_primary_pointer_down = -> bool
-    snapshot = @.primary_pointer()
-    if snapshot.is_some()
-      return snapshot.value().is_down
-    false
-  pointer_by_id = (pointer_id: PointerId) -> PointerSnapshot?
-    mut result: PointerSnapshot? = none
-    for snapshot in @pointers
-      if snapshot.pointer_id.value == pointer_id.value
-        result = snapshot
-        break
-    result
-
--- Activation source for keyboard and pointer activated nodes.
-omen ActivationSource
-  Pointer
-  Keyboard
-
--- Interaction and system event emitted by a completed frame.
-omen FrameEvent
-  PointerPressed(NodeId, PointerId)
-  PointerReleased(NodeId, PointerId)
-  Clicked(NodeId, PointerId)
-  Activated(NodeId, ActivationSource)
-  FocusChanged(NodeId)
-  FocusCleared
-  ScrollChanged(NodeId, double, double)
-  KeyPressed(KeyCode, bool)
-enchanting FrameEvent
-  clicked_node_id = -> NodeId?
-    mut result: NodeId? = none
-    match @
-      when Clicked(node_id, _) then
-        result = node_id
-      when PointerPressed(_, _) then
-        result = none
-      when PointerReleased(_, _) then
-        result = none
-      when Activated(_, _) then
-        result = none
-      when FocusChanged(_) then
-        result = none
-      when FocusCleared then
-        result = none
-      when ScrollChanged(_, _, _) then
-        result = none
-      when KeyPressed(_, _) then
-        result = none
-    result
-  pointer_pressed_node_id = -> NodeId?
-    mut result: NodeId? = none
-    match @
-      when PointerPressed(node_id, _) then
-        result = node_id
-      when PointerReleased(_, _) then
-        result = none
-      when Clicked(_, _) then
-        result = none
-      when Activated(_, _) then
-        result = none
-      when FocusChanged(_) then
-        result = none
-      when FocusCleared then
-        result = none
-      when ScrollChanged(_, _, _) then
-        result = none
-      when KeyPressed(_, _) then
-        result = none
-    result
-  pointer_released_node_id = -> NodeId?
-    mut result: NodeId? = none
-    match @
-      when PointerReleased(node_id, _) then
-        result = node_id
-      when PointerPressed(_, _) then
-        result = none
-      when Clicked(_, _) then
-        result = none
-      when Activated(_, _) then
-        result = none
-      when FocusChanged(_) then
-        result = none
-      when FocusCleared then
-        result = none
-      when ScrollChanged(_, _, _) then
-        result = none
-      when KeyPressed(_, _) then
-        result = none
-    result
-  activated_node_id = -> NodeId?
-    mut result: NodeId? = none
-    match @
-      when Activated(node_id, _) then
-        result = node_id
-      when PointerPressed(_, _) then
-        result = none
-      when PointerReleased(_, _) then
-        result = none
-      when Clicked(_, _) then
-        result = none
-      when FocusChanged(_) then
-        result = none
-      when FocusCleared then
-        result = none
-      when ScrollChanged(_, _, _) then
-        result = none
-      when KeyPressed(_, _) then
-        result = none
-    result
-  activation_source = -> ActivationSource?
-    mut result: ActivationSource? = none
-    match @
-      when Activated(_, source) then
-        result = source
-      when PointerPressed(_, _) then
-        result = none
-      when PointerReleased(_, _) then
-        result = none
-      when Clicked(_, _) then
-        result = none
-      when FocusChanged(_) then
-        result = none
-      when FocusCleared then
-        result = none
-      when ScrollChanged(_, _, _) then
-        result = none
-      when KeyPressed(_, _) then
-        result = none
-    result
-  focus_changed_node_id = -> NodeId?
-    mut result: NodeId? = none
-    match @
-      when FocusChanged(node_id) then
-        result = node_id
-      when PointerPressed(_, _) then
-        result = none
-      when PointerReleased(_, _) then
-        result = none
-      when Clicked(_, _) then
-        result = none
-      when Activated(_, _) then
-        result = none
-      when FocusCleared then
-        result = none
-      when ScrollChanged(_, _, _) then
-        result = none
-      when KeyPressed(_, _) then
-        result = none
-    result
-  scroll_changed_node_id = -> NodeId?
-    mut result: NodeId? = none
-    match @
-      when ScrollChanged(node_id, _, _) then
-        result = node_id
-      when PointerPressed(_, _) then
-        result = none
-      when PointerReleased(_, _) then
-        result = none
-      when Clicked(_, _) then
-        result = none
-      when Activated(_, _) then
-        result = none
-      when FocusChanged(_) then
-        result = none
-      when FocusCleared then
-        result = none
-      when KeyPressed(_, _) then
-        result = none
-    result
-  scroll_delta_x_pixels = -> double
-    match @
-      when ScrollChanged(_, delta_x, _) then delta_x
-      when PointerPressed(_, _) then 0.0
-      when PointerReleased(_, _) then 0.0
-      when Clicked(_, _) then 0.0
-      when Activated(_, _) then 0.0
-      when FocusChanged(_) then 0.0
-      when FocusCleared then 0.0
-      when KeyPressed(_, _) then 0.0
-  scroll_delta_y_pixels = -> double
-    match @
-      when ScrollChanged(_, _, delta_y) then delta_y
-      when PointerPressed(_, _) then 0.0
-      when PointerReleased(_, _) then 0.0
-      when Clicked(_, _) then 0.0
-      when Activated(_, _) then 0.0
-      when FocusChanged(_) then 0.0
-      when FocusCleared then 0.0
-      when KeyPressed(_, _) then 0.0
-  key_press_code = -> KeyCode?
-    mut result: KeyCode? = none
-    match @
-      when KeyPressed(key_code, _) then
-        result = key_code
-      when PointerPressed(_, _) then
-        result = none
-      when PointerReleased(_, _) then
-        result = none
-      when Clicked(_, _) then
-        result = none
-      when Activated(_, _) then
-        result = none
-      when FocusChanged(_) then
-        result = none
-      when FocusCleared then
-        result = none
-      when ScrollChanged(_, _, _) then
-        result = none
-    result
-
--- Retained scroll geometry and current offset for an identified scroll node.
-rune ScrollState
-  offset: Position = Position()
-  max_offset: Position = Position()
-  viewport_size: Dimensions = Dimensions()
-  content_size: Dimensions = Dimensions()
-  -- Positive offset reach available for content above/left of the origin.
-  leading_overflow_size: Dimensions = Dimensions()
-  -- Whether each axis has any reachable scroll range.
-  can_scroll_horizontal: bool = false
-  can_scroll_vertical: bool = false
-  -- Visible fraction of the scrollable content represented by a scrollbar thumb.
-  horizontal_thumb_fraction: double = 1.0
-  vertical_thumb_fraction: double = 1.0
-  constructor(offset: Position = Position(), max_offset: Position = Position(), viewport_size: Dimensions = Dimensions(), content_size: Dimensions = Dimensions(), leading_overflow_size: Dimensions = Dimensions(), can_scroll_horizontal: bool = false, can_scroll_vertical: bool = false, horizontal_thumb_fraction: double = 1.0, vertical_thumb_fraction: double = 1.0)
-    @offset = offset
-    @max_offset = max_offset
-    @viewport_size = viewport_size
-    @content_size = content_size
-    @leading_overflow_size = leading_overflow_size
-    @can_scroll_horizontal = can_scroll_horizontal
-    @can_scroll_vertical = can_scroll_vertical
-    @horizontal_thumb_fraction = horizontal_thumb_fraction
-    @vertical_thumb_fraction = vertical_thumb_fraction
-
--- Retained pointer drag state for one active scrollbar thumb.
-rune ScrollbarDragState
-  node_identifier: string = ""
-  is_vertical: bool = true
-  start_pointer: Position = Position()
-  start_offset: Position = Position()
-  travel_pixels: double = 0.0
-  maximum_magnitude: double = 0.0
-  constructor(node_identifier: string = "", is_vertical: bool = true, start_pointer: Position = Position(), start_offset: Position = Position(), travel_pixels: double = 0.0, maximum_magnitude: double = 0.0)
-    @node_identifier = node_identifier
-    @is_vertical = is_vertical
-    @start_pointer = start_pointer
-    @start_offset = start_offset
-    @travel_pixels = travel_pixels
-    @maximum_magnitude = maximum_magnitude
-
--- Owned result of finish_frame: commands and events remain valid after next frame.
-rune FrameOutput
-  commands: vector<RenderCommand> = []
-  events: vector<FrameEvent> = []
-  constructor(commands: vector<RenderCommand> = [], events: vector<FrameEvent> = [])
-    @commands = commands
-    @events = events
+enchanting LayoutNode
+  -- Returns the final resolved bounding rectangle in logical pixels.
+  final_rect = -> Rect
+    Rect(@x, @y, @resolved_width, @resolved_height)
