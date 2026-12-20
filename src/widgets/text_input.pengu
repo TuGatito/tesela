@@ -109,11 +109,15 @@ text_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: T
   ph_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, pc)
 
   -- Compute cursor X offset and keep cursor inside the visible inner box.
-  prefix_bytes = byte_offset_at_char(input_state.text, input_state.cursor_char)
-  prefix_text = input_state.text.substring(0, prefix_bytes)
-  cursor_px = ctx.measure_text(prefix_text, txt_cfg).total_width
-  total_text_w = ctx.measure_text(input_state.text, txt_cfg).total_width
-  line_h = ctx.measure_text("M", txt_cfg).total_height
+  mut cursor_px: double = 0.0
+  mut total_text_w: double = 0.0
+  mut line_h: double = theme.font_size * 1.3
+  if state.focused
+    prefix_bytes = byte_offset_at_char(input_state.text, input_state.cursor_char)
+    prefix_text = input_state.text.substring(0, prefix_bytes)
+    cursor_px = ctx.measure_text(prefix_text, txt_cfg).total_width
+    total_text_w = ctx.measure_text(input_state.text, txt_cfg).total_width
+    line_h = ctx.measure_text("M", txt_cfg).total_height
 
   mut caret_top: double = 0.0
   prev_rect_opt = ctx.node_rect(id)

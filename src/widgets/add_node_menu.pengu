@@ -40,9 +40,16 @@ private to_lower_utf8 = (s: string) -> string
       i = next_i
   out
 
--- Declares a searchable popup menu anchored at `anchor` for adding nodes.
--- Closes on Escape or selection. Returns the chosen `type_id`, or `""`.
-add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector<NodeTypeEntry>, mut query: ti::TextInputState, mut is_open: bool, anchor: types::Point = types::Point(120.0, 120.0)) -> string
+-- Retained selection state for keyboard Up/Down navigation in AddNodeMenu.
+rune AddNodeMenuState
+  selected_index: size_t
+
+  constructor(selected_index: size_t = 0)
+    @selected_index = selected_index
+
+-- Declares a searchable popup menu with keyboard Up/Down and Enter navigation.
+-- Closes on Escape, outside click, or selection. Returns the chosen `type_id`.
+add_node_menu_nav = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector<NodeTypeEntry>, mut query: ti::TextInputState, mut menu_state: AddNodeMenuState, mut is_open: bool, anchor: types::Point = types::Point(120.0, 120.0)) -> string
   if not is_open
     return ""
 
@@ -55,6 +62,11 @@ add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector
       filtered.push(e)
     i += 1
 
+  if #filtered == 0
+    menu_state.selected_index = 0
+  else if menu_state.selected_index >= #filtered
+    menu_state.selected_index = #filtered - 1
+
   i = 0
   while i < #filtered
     if ctx.interaction_state("#{id}__item_#{i}").clicked
@@ -63,6 +75,7 @@ add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector
       query.text = ""
       query.cursor_char = 0
       query.scroll_x = 0.0
+      menu_state.selected_index = 0
       return chosen
     i += 1
 
@@ -80,11 +93,35 @@ add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector
         query.text = ""
         query.cursor_char = 0
         query.scroll_x = 0.0
+        menu_state.selected_index = 0
       else
         is_open = false
         return ""
       break
     ek += 1
+
+  search_focused = ctx.interaction_state("#{id}__search__input").focused or ctx.interaction_state("#{id}__search").focused
+  if #filtered > 0
+    mut nk: size_t = 0
+    while nk < #fin.key_events
+      kev = fin.key_events[nk]
+      if kev.key.is_up()
+        next_sel: size_t = if menu_state.selected_index == 0 then #filtered - 1 else menu_state.selected_index - 1
+        menu_state.selected_index = next_sel
+        ctx.scroll_into_view("#{id}__item_#{next_sel}", 4.0)
+      else if kev.key.is_down()
+        next_sel: size_t = if menu_state.selected_index + 1 >= #filtered then 0 else menu_state.selected_index + 1
+        menu_state.selected_index = next_sel
+        ctx.scroll_into_view("#{id}__item_#{next_sel}", 4.0)
+      else if kev.key.is_enter() and search_focused
+        chosen = filtered[menu_state.selected_index].type_id
+        is_open = false
+        query.text = ""
+        query.cursor_char = 0
+        query.scroll_x = 0.0
+        menu_state.selected_index = 0
+        return chosen
+      nk += 1
 
   menu_style = types::LayoutStyle().with_size(types::fixed_size(260.0), types::fit_size().with_bounds(0.0, 300.0)).with_padding(types::uniform_padding(8.0)).with_gap(6.0).with_bg(color::Color(0.11, 0.14, 0.19, 0.98)).with_border(color::Color(0.30, 0.37, 0.50, 1.0), 1.0).with_radius(8.0).with_z(130)
   placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, "", types::OverlaySide::Bottom, anchor.x, anchor.y)
@@ -101,8 +138,10 @@ add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector
       e = filtered[i]
       iid = "#{id}__item_#{i}"
       ist = ctx.interaction_state(iid)
-      ibg = if ist.hovered or ist.focused then color::Color(0.20, 0.28, 0.42, 1.0) else color::Color(0.14, 0.17, 0.24, 1.0)
-      ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(10.0, 10.0, 6.0, 6.0)).with_gap(8.0).with_bg(ibg).with_radius(5.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center), iid, types::NodeOptions(iid, true, true, true))
+      is_sel = i == menu_state.selected_index
+      ibg = if is_sel or ist.hovered or ist.focused then color::Color(0.20, 0.28, 0.42, 1.0) else color::Color(0.14, 0.17, 0.24, 1.0)
+      ibc = if is_sel or ist.focused then color::Color(0.45, 0.72, 1.0, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+      ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(10.0, 10.0, 6.0, 6.0)).with_gap(8.0).with_bg(ibg).with_border(ibc, 1.0).with_radius(5.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center), iid, types::NodeOptions(iid, true, true, true))
       ctx.add_text(e.label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 1, color::Color(0.95, 0.97, 1.0, 1.0), true))
       ctx.add_text(e.category, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Right, 0, color::Color(0.58, 0.68, 0.82, 1.0), true))
       ctx.close_container()
@@ -111,3 +150,9 @@ add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector
 
   ctx.close_overlay()
   ""
+
+-- Declares a searchable popup menu anchored at `anchor` for adding nodes.
+-- Closes on Escape or selection. Returns the chosen `type_id`, or `""`.
+add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector<NodeTypeEntry>, mut query: ti::TextInputState, mut is_open: bool, anchor: types::Point = types::Point(120.0, 120.0)) -> string
+  mut local_state = AddNodeMenuState(0)
+  add_node_menu_nav( mut ctx, id, entries, mut query, mut local_state, mut is_open, anchor)

@@ -40,9 +40,13 @@ private to_lower_ascii = (s: string) -> string
     if b >= uint8_t::from(65) and b <= uint8_t::from(90)
       idx = size_t::from(int::from(b) - 65)
       out = "#{out}#{LOWER_ALPHA.substring(idx, idx + 1)}"
+      i += 1
     else
-      out = "#{out}#{s.substring(i, i + 1)}"
-    i += 1
+      mut next_i = i + 1
+      while next_i < #raw_bytes and raw_bytes[next_i] >= uint8_t::from(128) and raw_bytes[next_i] < uint8_t::from(192)
+        next_i += 1
+      out = "#{out}#{s.substring(i, next_i)}"
+      i = next_i
   out
 
 -- Declares a filterable combobox/autocomplete input. Updates `input_state.text`
@@ -79,6 +83,17 @@ combobox = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<stri
 
   if in_st.clicked and not picked
     is_open = true
+  else if in_st.focused and not picked and not is_open
+    fin_open = ctx.current_input()
+    if not fin_open.text_input.is_empty()
+      is_open = true
+    else
+      mut ok: size_t = 0
+      while ok < #fin_open.key_events
+        if fin_open.key_events[ok].key.is_down()
+          is_open = true
+          break
+        ok += 1
 
   if is_open
     fin = ctx.current_input()

@@ -42,6 +42,9 @@ search_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state:
   input_id = "#{id}__input"
   clear_st = ctx.interaction_state(clear_id)
   in_st = ctx.interaction_state(input_id)
+  wrap_st = ctx.interaction_state(id)
+  if wrap_st.clicked
+    ctx.set_focus(input_id)
 
   mut changed: bool = false
   if clear_st.clicked and not input_state.text.is_empty()
@@ -78,7 +81,7 @@ search_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state:
     root_style.width = types::fixed_size(240.0)
   root_style = root_style.with_padding(theme.padding).with_gap(8.0).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
 
-  ctx.open_row(root_style, id)
+  ctx.open_row(root_style, id, types::NodeOptions(id, false, true, true))
   ctx.add_text("?", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, ic, true))
 
   inner_theme = ti::TextInputTheme(color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), theme.text_color, theme.placeholder_color, none, types::Padding(0.0, 0.0, 0.0, 0.0), 0.0, 0.0, theme.font_size)

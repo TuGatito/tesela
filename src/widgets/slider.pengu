@@ -49,19 +49,21 @@ slider = ( mut ctx: tesela::InterfaceContext, id: string, mut value: double, min
   state = ctx.interaction_state(track_id)
   mut changed: bool = false
 
+  track_h_eff = theme.track_height.max(4.0)
+  thumb_sz_eff = theme.thumb_size.max(track_h_eff + 4.0)
   if state.active and span > 0.0
     prev_opt = ctx.node_rect(track_id)
     if prev_opt.is_some()
       tr = prev_opt.value()
-      if tr.width > 0.0
-        fin = ctx.current_input()
-        ratio = ((fin.pointer_position.x - tr.x) / tr.width).clamp(0.0, 1.0)
-        mut next_val = lo + ratio * span
-        if step > 0.0
-          next_val = (lo + math::round((next_val - lo) / step) * step).clamp(lo, hi)
-        if(next_val - value).abs() > 0.000001
-          value = next_val
-          changed = true
+      usable_tr = (tr.width - thumb_sz_eff).max(1.0)
+      fin = ctx.current_input()
+      ratio = ((fin.pointer_position.x - tr.x - thumb_sz_eff * 0.5) / usable_tr).clamp(0.0, 1.0)
+      mut next_val = lo + ratio * span
+      if step > 0.0
+        next_val = (lo + math::round((next_val - lo) / step) * step).clamp(lo, hi)
+      if(next_val - value).abs() > 0.000001
+        value = next_val
+        changed = true
 
   if state.focused and span > 0.0
     fin = ctx.current_input()
