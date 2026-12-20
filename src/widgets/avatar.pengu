@@ -1,0 +1,43 @@
+-- Reusable immediate-mode Avatar widget with initials and optional status dot.
+
+realm avatar
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Presence indicator status for Avatar.
+omen AvatarStatus
+  None
+  Online
+  Away
+  Busy
+  Offline
+
+private status_color = (s: AvatarStatus) -> color::Color?
+  match s
+    when AvatarStatus::None then none
+    when AvatarStatus::Online then color::Color(0.24, 0.78, 0.44, 1.0)
+    when AvatarStatus::Away then color::Color(0.92, 0.68, 0.18, 1.0)
+    when AvatarStatus::Busy then color::Color(0.90, 0.30, 0.32, 1.0)
+    when AvatarStatus::Offline then color::Color(0.48, 0.54, 0.64, 1.0)
+
+-- Declares a circular avatar showing `initials` and an optional presence dot.
+avatar = ( mut ctx: tesela::InterfaceContext, id: string, initials: string, size: double = 40.0, bg: color::Color = color::Color(0.24, 0.46, 0.80, 1.0), text_color: color::Color = color::Color(0.98, 0.99, 1.0, 1.0), status: AvatarStatus = AvatarStatus::None, base_style: types::LayoutStyle = types::LayoutStyle()) -> void
+  sz = size.max(20.0)
+  rad = sz * 0.5
+  font_sz = (sz * 0.40).max(10.0)
+
+  circle_style = base_style.with_size(types::fixed_size(sz), types::fixed_size(sz)).with_bg(bg).with_radius(rad).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  ctx.open_row(circle_style, id)
+  ctx.add_text(initials, types::LayoutStyle(), types::TextStyle("", font_sz, false, types::TextAlignment::Center, 0, text_color, true))
+
+  sc_opt = status_color(status)
+  if sc_opt.is_some()
+    dot_sz = (sz * 0.28).max(8.0)
+    dot_off = (sz - dot_sz).max(0.0)
+    dot_style = types::LayoutStyle().with_size(types::fixed_size(dot_sz), types::fixed_size(dot_sz)).with_bg(sc_opt.value()).with_border(color::Color(0.08, 0.10, 0.14, 1.0), 1.5).with_radius(dot_sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(dot_off, none, dot_off, none))
+    ctx.add_box(dot_style, "#{id}__status")
+
+  ctx.close_container()

@@ -1,0 +1,79 @@
+-- Reusable immediate-mode Rating selector (1..max_stars) built on Tesela.
+
+realm rating
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Rating.
+rune RatingTheme
+  filled_color: color::Color?
+  empty_color: color::Color?
+  hover_color: color::Color?
+  size: double
+  gap: double
+
+  constructor(filled_color: color::Color? = none, empty_color: color::Color? = none, hover_color: color::Color? = none, size: double = 24.0, gap: double = 4.0)
+    @filled_color = filled_color
+    @empty_color = empty_color
+    @hover_color = hover_color
+    @size = size
+    @gap = gap
+
+-- Declares an interactive star rating control. Updates `value` in
+-- `[0, max_stars]` and returns true on the frame `value` changed.
+rating = ( mut ctx: tesela::InterfaceContext, id: string, mut value: int, max_stars: int = 5, read_only: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: RatingTheme = RatingTheme()) -> bool
+  eff_max: int = if max_stars < 1 then 1 else max_stars
+  mut changed: bool = false
+  if value < 0
+    value = 0
+    changed = true
+  else if value > eff_max
+    value = eff_max
+    changed = true
+
+  default_fill = color::Color(0.96, 0.78, 0.22, 1.0)
+  default_empty = color::Color(0.32, 0.37, 0.48, 1.0)
+  default_hov = color::Color(1.0, 0.88, 0.45, 1.0)
+
+  fc = if theme.filled_color.is_some() then theme.filled_color.value() else default_fill
+  ec = if theme.empty_color.is_some() then theme.empty_color.value() else default_empty
+  hc = if theme.hover_color.is_some() then theme.hover_color.value() else default_hov
+
+  row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(row_style, id)
+
+  mut s: int = 1
+  mut any_focused: bool = false
+  while s <= eff_max
+    sid = "#{id}__star_#{s}"
+    sst = ctx.interaction_state(sid)
+    if sst.focused
+      any_focused = true
+    if not read_only and sst.clicked and value != s
+      value = s
+      changed = true
+
+    sc = if not read_only and sst.hovered then hc else if s <= value then fc else ec
+    s_style = types::LayoutStyle().with_size(types::fixed_size(theme.size), types::fixed_size(theme.size)).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    ctx.open_row(s_style, sid, types::NodeOptions(sid, not read_only, not read_only, true))
+    ctx.add_text("*", types::LayoutStyle(), types::TextStyle("", theme.size, false, types::TextAlignment::Center, 0, sc, true))
+    ctx.close_container()
+    s += 1
+
+  if not read_only and any_focused
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_left() and value > 0
+        value -= 1
+        changed = true
+      else if kev.key.is_right() and value < eff_max
+        value += 1
+        changed = true
+      k += 1
+
+  ctx.close_container()
+  changed

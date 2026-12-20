@@ -1,0 +1,95 @@
+-- Reusable immediate-mode Stepper / Wizard progress indicator built on Tesela.
+
+realm stepper
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Stepper.
+rune StepperTheme
+  active_bg: color::Color?
+  done_bg: color::Color?
+  pending_bg: color::Color?
+  line_color: color::Color?
+  active_line_color: color::Color?
+  text_color: color::Color?
+  muted_text_color: color::Color?
+  circle_size: double
+  font_size: double
+
+  constructor(active_bg: color::Color? = none, done_bg: color::Color? = none, pending_bg: color::Color? = none, line_color: color::Color? = none, active_line_color: color::Color? = none, text_color: color::Color? = none, muted_text_color: color::Color? = none, circle_size: double = 28.0, font_size: double = 13.0)
+    @active_bg = active_bg
+    @done_bg = done_bg
+    @pending_bg = pending_bg
+    @line_color = line_color
+    @active_line_color = active_line_color
+    @text_color = text_color
+    @muted_text_color = muted_text_color
+    @circle_size = circle_size
+    @font_size = font_size
+
+-- Declares a horizontal multi-step indicator. When `clickable` is true,
+-- clicking a step updates `current_step` and returns true.
+stepper = ( mut ctx: tesela::InterfaceContext, id: string, labels: vector<string>, mut current_step: size_t, clickable: bool = true, base_style: types::LayoutStyle = types::LayoutStyle(), theme: StepperTheme = StepperTheme()) -> bool
+  if #labels == 0
+    return false
+
+  mut changed: bool = false
+  if current_step >= #labels
+    current_step = #labels - 1
+    changed = true
+
+  default_act = color::Color(0.26, 0.56, 0.96, 1.0)
+  default_done = color::Color(0.22, 0.68, 0.44, 1.0)
+  default_pend = color::Color(0.18, 0.22, 0.30, 1.0)
+  default_line = color::Color(0.26, 0.32, 0.42, 1.0)
+  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_mc = color::Color(0.58, 0.65, 0.76, 1.0)
+
+  act_bg = if theme.active_bg.is_some() then theme.active_bg.value() else default_act
+  done_bg = if theme.done_bg.is_some() then theme.done_bg.value() else default_done
+  pend_bg = if theme.pending_bg.is_some() then theme.pending_bg.value() else default_pend
+  lc = if theme.line_color.is_some() then theme.line_color.value() else default_line
+  alc = if theme.active_line_color.is_some() then theme.active_line_color.value() else default_done
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+  mc = if theme.muted_text_color.is_some() then theme.muted_text_color.value() else default_mc
+
+  mut row_style = base_style.with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  if row_style.width.mode.is_fit()
+    row_style.width = types::percent_size(1.0)
+
+  ctx.open_row(row_style, id)
+
+  mut i: size_t = 0
+  while i < #labels
+    sid = "#{id}__step_#{i}"
+    sst = ctx.interaction_state(sid)
+    if clickable and sst.clicked and i != current_step
+      current_step = i
+      changed = true
+
+    is_done = i < current_step
+    is_act = i == current_step
+    cbg = if is_done then done_bg else if is_act then act_bg else pend_bg
+    ltc = if is_done or is_act then tc else mc
+    num_txt = if is_done then "v" else "#{i + 1}"
+
+    step_style = types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    ctx.open_row(step_style, sid, types::NodeOptions(sid, clickable, clickable, clickable))
+
+    circ_style = types::LayoutStyle().with_size(types::fixed_size(theme.circle_size), types::fixed_size(theme.circle_size)).with_bg(cbg).with_radius(theme.circle_size * 0.5).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    ctx.open_row(circ_style)
+    ctx.add_text(num_txt, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true))
+    ctx.close_container()
+
+    ctx.add_text(labels[i], types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, ltc, true))
+    ctx.close_container()
+
+    if i + 1 < #labels
+      conn_c = if i < current_step then alc else lc
+      ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(2.0)).with_bg(conn_c))
+    i += 1
+
+  ctx.close_container()
+  changed

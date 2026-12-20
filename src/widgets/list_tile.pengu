@@ -1,0 +1,76 @@
+-- Reusable immediate-mode ListTile widget (leading badge/initials, title,
+-- subtitle, trailing label/chevron) for settings, lists, and mobile screens.
+
+realm list_tile
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for ListTile.
+rune ListTileTheme
+  bg: color::Color?
+  hover_bg: color::Color?
+  selected_bg: color::Color?
+  title_color: color::Color?
+  subtitle_color: color::Color?
+  trailing_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  title_font_size: double
+  subtitle_font_size: double
+  gap: double
+
+  constructor(bg: color::Color? = none, hover_bg: color::Color? = none, selected_bg: color::Color? = none, title_color: color::Color? = none, subtitle_color: color::Color? = none, trailing_color: color::Color? = none, padding: types::Padding = types::Padding(14.0, 14.0, 10.0, 10.0), corner_radius: double = 8.0, title_font_size: double = 15.0, subtitle_font_size: double = 13.0, gap: double = 12.0)
+    @bg = bg
+    @hover_bg = hover_bg
+    @selected_bg = selected_bg
+    @title_color = title_color
+    @subtitle_color = subtitle_color
+    @trailing_color = trailing_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @title_font_size = title_font_size
+    @subtitle_font_size = subtitle_font_size
+    @gap = gap
+
+-- Declares a clickable list row with optional leading text, subtitle, and
+-- trailing indicator. Returns true on the frame it was clicked.
+list_tile = ( mut ctx: tesela::InterfaceContext, id: string, title: string, subtitle: string = "", leading_text: string = "", trailing_text: string = ">", selected: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ListTileTheme = ListTileTheme()) -> bool
+  st = ctx.interaction_state(id)
+
+  default_bg = color::Color(0.12, 0.15, 0.21, 1.0)
+  default_hov = color::Color(0.17, 0.21, 0.30, 1.0)
+  default_sel = color::Color(0.19, 0.30, 0.48, 1.0)
+  default_tc = color::Color(0.94, 0.96, 1.0, 1.0)
+  default_sc = color::Color(0.62, 0.69, 0.80, 1.0)
+  default_tr = color::Color(0.56, 0.64, 0.76, 1.0)
+
+  bg = if selected then( if theme.selected_bg.is_some() then theme.selected_bg.value() else default_sel) else if st.hovered or st.focused then( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
+  sc = if theme.subtitle_color.is_some() then theme.subtitle_color.value() else default_sc
+  trc = if theme.trailing_color.is_some() then theme.trailing_color.value() else default_tr
+
+  mut row_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  if row_style.width.mode.is_fit()
+    row_style.width = types::percent_size(1.0)
+
+  ctx.open_row(row_style, id, types::NodeOptions(id, true, true, true))
+
+  if not leading_text.is_empty()
+    lead_style = types::LayoutStyle().with_size(types::fixed_size(36.0), types::fixed_size(36.0)).with_bg(color::Color(0.22, 0.34, 0.56, 1.0)).with_radius(18.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    ctx.open_row(lead_style)
+    ctx.add_text(leading_text, types::LayoutStyle(), types::TextStyle("", 14.0, false, types::TextAlignment::Center, 0, tc, true))
+    ctx.close_container()
+
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_gap(2.0))
+  ctx.add_text(title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.title_font_size, false, types::TextAlignment::Left, 0, tc, true))
+  if not subtitle.is_empty()
+    ctx.add_text(subtitle, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.subtitle_font_size, false, types::TextAlignment::Left, 0, sc, true))
+  ctx.close_container()
+
+  if not trailing_text.is_empty()
+    ctx.add_text(trailing_text, types::LayoutStyle(), types::TextStyle("", theme.title_font_size, false, types::TextAlignment::Right, 0, trc, true))
+
+  ctx.close_container()
+  st.clicked

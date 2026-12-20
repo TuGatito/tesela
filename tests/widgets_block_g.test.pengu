@@ -1,0 +1,129 @@
+-- Tests for Bloque G touch, list, and media widgets: avatar, list_tile,
+-- segmented_control, stepper, and rating.
+
+realm widgets_block_g_test
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/avatar" as av_w
+invoke "../src/widgets/list_tile" as lt_w
+invoke "../src/widgets/segmented_control" as seg_w
+invoke "../src/widgets/stepper" as step_w
+invoke "../src/widgets/rating" as rat_w
+
+test_avatar_and_list_tile = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  av_w::avatar( mut ctx, "av", "TG", 40.0, color::Color(0.24, 0.46, 0.80, 1.0), color::Color(0.98, 0.99, 1.0, 1.0), av_w::AvatarStatus::Online)
+  lt_w::list_tile( mut ctx, "tile", "Settings", "Notifications & theme", "S", ">")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("av__status").is_some(), "avatar renders status dot")
+  tr = ctx.node_rect("tile").value()
+  tx = tr.x + tr.width * 0.5
+  ty = tr.y + tr.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(tx, ty), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  av_w::avatar( mut ctx, "av", "TG", 40.0, color::Color(0.24, 0.46, 0.80, 1.0), color::Color(0.98, 0.99, 1.0, 1.0), av_w::AvatarStatus::Online)
+  lt_w::list_tile( mut ctx, "tile", "Settings", "Notifications & theme", "S", ">")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(tx, ty), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  av_w::avatar( mut ctx, "av", "TG", 40.0, color::Color(0.24, 0.46, 0.80, 1.0), color::Color(0.98, 0.99, 1.0, 1.0), av_w::AvatarStatus::Online)
+  lt_w::list_tile( mut ctx, "tile", "Settings", "Notifications & theme", "S", ">")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  av_w::avatar( mut ctx, "av", "TG", 40.0, color::Color(0.24, 0.46, 0.80, 1.0), color::Color(0.98, 0.99, 1.0, 1.0), av_w::AvatarStatus::Online)
+  clicked = lt_w::list_tile( mut ctx, "tile", "Settings", "Notifications & theme", "S", ">")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(clicked, "list_tile clicked returns true")
+
+test_segmented_stepper_and_rating = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("Day")
+  opts.push("Week")
+  opts.push("Month")
+  mut seg_idx: size_t = 0
+  mut cur_step: size_t = 0
+  mut stars: int = 2
+
+  ctx.begin_frame(types::Dimensions(600.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()).with_gap(10.0), "root")
+  seg_w::segmented_control( mut ctx, "seg", opts, mut seg_idx)
+  step_w::stepper( mut ctx, "stp", opts, mut cur_step)
+  rat_w::rating( mut ctx, "rat", mut stars, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  s2 = ctx.node_rect("seg__seg_2").value()
+  sx = s2.x + s2.width * 0.5
+  sy = s2.y + s2.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(600.0, 300.0), types::FrameInput(types::Point(sx, sy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()).with_gap(10.0), "root")
+  seg_w::segmented_control( mut ctx, "seg", opts, mut seg_idx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 300.0), types::FrameInput(types::Point(sx, sy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()).with_gap(10.0), "root")
+  seg_w::segmented_control( mut ctx, "seg", opts, mut seg_idx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()).with_gap(10.0), "root")
+  changed = seg_w::segmented_control( mut ctx, "seg", opts, mut seg_idx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed and seg_idx == 2, "segmented_control updated to 2")
+
+  -- Click star 4
+  ctx.begin_frame(types::Dimensions(600.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()), "root")
+  rat_w::rating( mut ctx, "rat", mut stars, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  st4 = ctx.node_rect("rat__star_4").value()
+  rx = st4.x + st4.width * 0.5
+  ry = st4.y + st4.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(600.0, 300.0), types::FrameInput(types::Point(rx, ry), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()), "root")
+  rat_w::rating( mut ctx, "rat", mut stars, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 300.0), types::FrameInput(types::Point(rx, ry), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()), "root")
+  rat_w::rating( mut ctx, "rat", mut stars, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()), "root")
+  r_changed = rat_w::rating( mut ctx, "rat", mut stars, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(r_changed and stars == 4, "rating updated to 4 stars")
+
+main = -> void
+  test_avatar_and_list_tile()
+  test_segmented_stepper_and_rating()
