@@ -156,6 +156,10 @@ measure_text_raylib = (req: types::TextMeasureRequest) -> types::TextLayout
   total_h = ((#lines) as double) * line_h
   types::TextLayout(lines, max_line_w, total_h, min_word_w, baseline)
 
+-- Applies Tesela's requested CursorKind to an active penguray Window.
+apply_cursor = (window: ref<penguray::Window>, kind: types::CursorKind) -> void
+  window.set_mouse_cursor(kind.to_int())
+
 -- Executes a single Tesela render command against an active scissor FrameGuard.
 private draw_command = (scoped: ref<penguray::FrameGuard>, cmd: commands::RenderCommand) -> void
   bg_opt = cmd.as_rectangle()
@@ -197,6 +201,20 @@ private draw_command = (scoped: ref<penguray::FrameGuard>, cmd: commands::Render
     tsize = math::round(txt.font_size.max(1.0)).to_int().value()
     rl_col = to_raylib_color(txt.color, txt.opacity)
     scoped.draw_text(txt.text, tx, ty, tsize, rl_col)
+    return
+
+  custom_opt = cmd.as_custom()
+  if custom_opt.is_some()
+    cust = custom_opt.value()
+    if cust.identifier == "image"
+      rl_rect = to_raylib_rect(cust.rect)
+      bg = to_raylib_color(color::Color(0.14, 0.18, 0.25, 1.0), cust.opacity)
+      bc = to_raylib_color(color::Color(0.32, 0.42, 0.58, 1.0), cust.opacity)
+      scoped.draw_rectangle(rl_rect, bg)
+      scoped.draw_rectangle_lines(rl_rect, float::from(1.0), bc)
+      tx = math::round(cust.rect.x + 8.0).to_int().value()
+      ty = math::round(cust.rect.y + 8.0).to_int().value()
+      scoped.draw_text(cust.payload, tx, ty, 12, to_raylib_color(color::Color(0.76, 0.84, 0.96, 1.0), cust.opacity))
 
 -- Executes a list of Tesela render commands against an active penguray FrameGuard,
 -- batching consecutive commands that share the same scissor clip rectangle to

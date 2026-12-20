@@ -232,6 +232,7 @@ main = -> void
     ctx.close_container()
 
     ctx.finish_frame()
+    renderer::apply_cursor(ref(window), ctx.cursor_kind())
     cmds = ctx.render_commands()
 
     frame = window.begin_frame()

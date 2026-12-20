@@ -135,11 +135,29 @@ pengu build src/main.pengu --platform android --android-abi arm64-v8a --out buil
 
 The demo window is titled `Tesela` and contains a space-between header with real Save and Cancel buttons, a percent-width sidebar, a growing panel, and an English footer reporting clicks and viewport size. The demo renderer maps every command primitive, applies scissor clips and opacity, skips unresolved images, and treats custom commands as explicit no-ops.
 
+## Recent updates (91 widgets + P0 foundations)
+
+Tesela now ships **91 reusable widgets** under `src/widgets/` covering PC, Web, Android, and ComfyUI/Blueprints-style node graphs:
+
+- **Forms & Inputs**: `text_input` (selection, clipboard paste, IME preview, undo/redo, Text cursor), `text_area` (`wrap_text` + caret cache), `password_input`, `search_input`, `number_input`, `slider`, `range_slider`, `checkbox`, `radio`, `switch`, `dropdown`, `combobox`, `multi_select`, `date_picker`, `time_picker`, `otp_input`, `masked_input`, `color_picker`, `tag_input`, `rating`, `form_field`, `attachment_list`, `drop_zone`.
+- **Navigation & Layout**: `tabs`, `breadcrumb`, `pagination`, `accordion`, `drawer`, `toolbar`, `menu`, `app_bar`, `bottom_nav_bar`, `navigation_rail`, `segmented_control`, `stepper`, `command_palette`, `bottom_sheet`, `action_sheet`, `fab`, `speed_dial_fab`, `split_pane`, `dock_panel`, `card`, `divider`, `onboarding_pager`, `carousel`, `swipe_row`.
+- **Data, Charts & Media**: `table`, `virtual_list`, `tree_node`, `list_tile`, `avatar`, `badge`, `stat_card`, `bar_chart`, `line_chart`, `donut_chart`, `heatmap`, `timeline`, `key_value_grid`, `media_controls`, `image_view`, `kanban_board`, `chat_bubble`, `comment_thread`, `pricing_card`, `wheel_picker`.
+- **Feedback & Overlays**: `alert`, `snackbar_queue`, `modal`, `confirm_dialog`, `tooltip`, `progress_bar`, `skeleton`, `empty_state`, `connection_banner`.
+- **Desktop / IDE & Node Graph**: `code_editor`, `property_inspector`, `status_bar`, `log_viewer`, `diff_viewer`, `keycap`, `canvas_ruler`, `node_canvas`, `graph_node`, `node_minimap`, `add_node_menu`, `group_frame`, `reroute_dot`, `node_inline_control`.
+
+Core P0 additions:
+- **Extended `FrameInput` & `CursorKind`** (`secondary_*` right-click, `double_clicked`, `clipboard_text`, `ime_composition`, `ctx.cursor_kind()` / `ctx.set_cursor()`).
+- **Global `ThemeTokens`** in `src/theme.pengu` (`dark_theme()`, `light_theme()`, `.with_accent(...)`, `ctx.theme()` / `ctx.set_theme()`).
+- **Z-ordered attached render commands** (`emit_line`, `emit_bezier`, `emit_custom`) emitted inside each container's layer.
+- **Scroll/clip automatic `min_size = pad`** so virtualized lists and scrollable panels never force ancestor expansion.
+
 ## Limitations and roadmap
 
-Not yet implemented: margins and percentage units for padding/gaps/radii, complete flex/grid tracks and spans, rich text runs and full bidi shaping, gradients/shadows/transforms, animations, themes/tokens, text input and IME, accessibility semantics, virtualization, and component widgets beyond the reusable button.
-
-Next work is P2: generic retained state, complete input/text/accessibility contracts, transforms and animations, caching/incremental layout, and diagnostics described in `docs/PLAN.md`.
+Remaining work for full commercial readiness:
+- TTF/OTF font loading & texture atlas blitting in official platform renderers (Raylib, SDL, Web Canvas/WebGL, Android).
+- Animations/easing transitions, i18n/localization, RTL shaping, and accessibility semantics.
+- Full text selection/clipboard/undo parity in `text_area` / `code_editor` and native host clipboard/IME bindings.
+- Applying `ThemeTokens` across all widget default themes automatically.
 
 ## Compiler notes
 
