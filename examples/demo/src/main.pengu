@@ -25,6 +25,9 @@ invoke "../../../src/widgets/radio" as radio_w
 invoke "../../../src/widgets/table" as table_w
 invoke "../../../src/widgets/badge" as badge_w
 invoke "../../../src/widgets/alert" as alert_w
+invoke "../../../src/widgets/node_canvas" as nc_w
+invoke "../../../src/widgets/graph_node" as gn_w
+invoke "../../../src/widgets/node_minimap" as nm_w
 invoke "./input" as input_adapter
 invoke "./renderer" as renderer
 
@@ -50,7 +53,35 @@ main = -> void
   mut tab_labels: vector<string> = []
   tab_labels.push("Explorer & VirtualList")
   tab_labels.push("Form & CRUD")
+  tab_labels.push("Node Graph")
   mut active_tab: size_t = 0
+
+  -- Node Graph demo state (ComfyUI / Blueprints style)
+  mut ng_cam = nc_w::NodeCanvasState(20.0, 20.0, 1.0)
+  mut ng_state = gn_w::NodeGraphState()
+  empty_pins: vector<gn_w::PinDef> = []
+  mut g_n1_out: vector<gn_w::PinDef> = []
+  g_n1_out.push(gn_w::PinDef("exec", "Exec", gn_w::PinKind::Exec))
+  g_n1_out.push(gn_w::PinDef("prompt", "Prompt", gn_w::PinKind::Text))
+  mut g_n1 = gn_w::GraphNodeData("n_prompt", "CLIP Text Prompt", 40.0, 60.0, 200.0, color::Color(0.48, 0.24, 0.42, 1.0), false, empty_pins, g_n1_out)
+
+  mut g_n2_in: vector<gn_w::PinDef> = []
+  g_n2_in.push(gn_w::PinDef("exec", "Exec", gn_w::PinKind::Exec))
+  g_n2_in.push(gn_w::PinDef("prompt", "Prompt", gn_w::PinKind::Text))
+  mut g_n2_out: vector<gn_w::PinDef> = []
+  g_n2_out.push(gn_w::PinDef("exec", "Exec", gn_w::PinKind::Exec))
+  g_n2_out.push(gn_w::PinDef("img", "Image", gn_w::PinKind::Image))
+  mut g_n2 = gn_w::GraphNodeData("n_sampler", "KSampler", 340.0, 120.0, 200.0, color::Color(0.20, 0.36, 0.58, 1.0), false, g_n2_in, g_n2_out)
+
+  mut g_n3_in: vector<gn_w::PinDef> = []
+  g_n3_in.push(gn_w::PinDef("exec", "Exec", gn_w::PinKind::Exec))
+  g_n3_in.push(gn_w::PinDef("img", "Image", gn_w::PinKind::Image))
+  mut g_n3 = gn_w::GraphNodeData("n_preview", "Preview Output", 640.0, 80.0, 200.0, color::Color(0.18, 0.44, 0.32, 1.0), false, g_n3_in, empty_pins)
+
+  mut g_links: vector<gn_w::GraphLink> = []
+  g_links.push(gn_w::GraphLink("l1", "n_prompt", "exec", "n_sampler", "exec", gn_w::PinKind::Exec))
+  g_links.push(gn_w::GraphLink("l2", "n_prompt", "prompt", "n_sampler", "prompt", gn_w::PinKind::Text))
+  g_links.push(gn_w::GraphLink("l3", "n_sampler", "img", "n_preview", "img", gn_w::PinKind::Image))
 
   mut item_name = ti::TextInputState("Sensor Node A")
   mut item_qty = num_w::NumberInputState(12.0, 0)
@@ -143,7 +174,7 @@ main = -> void
       vlist::end_virtual_list( mut ctx, vrange)
 
       sp::end_split_pane( mut ctx)
-    else
+    else if active_tab == 1
       ctx.open_row(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_gap(12.0))
 
       card_w::begin_card( mut ctx, "crud_form_card", "Edit Record", "FormField, NumberInput, Slider, Switch, RadioGroup", types::LayoutStyle().with_size(types::fixed_size(400.0), types::grow_size(1.0)))
@@ -179,6 +210,18 @@ main = -> void
       card_w::end_card( mut ctx)
 
       ctx.close_container()
+    else
+      crect = nc_w::begin_node_canvas( mut ctx, "ng_canvas", mut ng_cam)
+      gn_w::draw_node_wires( mut ctx, g_links, ng_state, crect)
+      gn_w::draw_graph_node( mut ctx, ng_cam, crect, mut g_n1, mut ng_state, mut g_links)
+      gn_w::draw_graph_node( mut ctx, ng_cam, crect, mut g_n2, mut ng_state, mut g_links)
+      gn_w::draw_graph_node( mut ctx, ng_cam, crect, mut g_n3, mut ng_state, mut g_links)
+      mut mm_nodes: vector<gn_w::GraphNodeData> = []
+      mm_nodes.push(g_n1)
+      mm_nodes.push(g_n2)
+      mm_nodes.push(g_n3)
+      nm_w::node_minimap( mut ctx, "ng_minimap", ng_cam, crect, mm_nodes, ng_state.selected_node_id)
+      nc_w::end_node_canvas( mut ctx)
 
     alert_w::toast( mut ctx, "save_toast", "Saved", "Record '#{item_name.text}' updated.", mut saved_toast, alert_w::AlertVariant::Success)
 

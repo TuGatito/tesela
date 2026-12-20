@@ -181,6 +181,15 @@ render_commands = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::Rend
           scoped.draw_rectangle_lines(rl_rect, float::from(border.width), rl_col)
         return
 
+      line_opt = cmd.as_line()
+      if line_opt.is_some()
+        ln = line_opt.value()
+        rl_col = to_raylib_color(ln.color, ln.opacity)
+        p_start = rl::Vector2(float::from(ln.start.x), float::from(ln.start.y))
+        p_end = rl::Vector2(float::from(ln.end.x), float::from(ln.end.y))
+        scoped.draw_line_ex(p_start, p_end, float::from(ln.thickness.max(0.5)), rl_col)
+        return
+
       text_opt = cmd.as_text()
       if text_opt.is_some()
         txt = text_opt.value()
