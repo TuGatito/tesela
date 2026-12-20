@@ -52,15 +52,28 @@ dropdown = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<stri
       is_open = false
     opt_i += 1
 
-  if trigger_state.clicked
+  if #options == 0
+    is_open = false
+  else if trigger_state.clicked
     is_open = not is_open
 
   if is_open
     fin = ctx.current_input()
     mut k: size_t = 0
     while k < #fin.key_events
-      if fin.key_events[k].key.is_escape()
+      kev = fin.key_events[k]
+      if kev.key.is_escape() or kev.key.is_enter()
         is_open = false
+      else if kev.key.is_up() and #options > 0
+        next_idx: size_t = if selected_index == 0 then #options - 1 else selected_index - 1
+        if next_idx != selected_index
+          selected_index = next_idx
+          changed = true
+      else if kev.key.is_down() and #options > 0
+        next_idx: size_t = if selected_index + 1 >= #options then 0 else selected_index + 1
+        if next_idx != selected_index
+          selected_index = next_idx
+          changed = true
       k += 1
     if is_open and fin.pointer_just_pressed
       in_trig = if ctx.node_rect(trigger_id).is_some() then ctx.node_rect(trigger_id).value().contains(fin.pointer_position) else false

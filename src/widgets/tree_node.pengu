@@ -55,8 +55,8 @@ tree_node = ( mut ctx: tesela::InterfaceContext, id: string, label: string, dept
   else if state.hovered
     row_style = row_style.with_bg( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hover)
 
-  if state.focused
-    row_style = row_style.with_border(ic, 1.0)
+  focus_bc = if state.focused then ic else color::Color(0.0, 0.0, 0.0, 0.0)
+  row_style = row_style.with_border(focus_bc, 1.0)
 
   icon_str = if is_folder then( if expanded then "v" else ">") else "-"
   icon_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, ic)

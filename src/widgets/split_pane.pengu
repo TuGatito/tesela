@@ -15,9 +15,11 @@ rune SplitState
   max_ratio: double
 
   constructor(ratio: double = 0.28, min_ratio: double = 0.15, max_ratio: double = 0.85)
-    @ratio = ratio.clamp(0.05, 0.95)
-    @min_ratio = min_ratio
-    @max_ratio = max_ratio
+    lo = min_ratio.min(max_ratio).clamp(0.05, 0.95)
+    hi = min_ratio.max(max_ratio).clamp(0.05, 0.95)
+    @min_ratio = lo
+    @max_ratio = hi
+    @ratio = ratio.clamp(lo, hi)
 
 -- Visual theme for the draggable divider handle.
 rune SplitTheme
@@ -42,9 +44,13 @@ begin_split_pane = ( mut ctx: tesela::InterfaceContext, id: string, mut split: S
     if parent_opt.is_some()
       pr = parent_opt.value()
       pos = ctx.current_input().pointer_position
-      avail = if is_horizontal then(pr.width - theme.thickness).max(1.0) else(pr.height - theme.thickness).max(1.0)
-      rel = if is_horizontal then(pos.x - pr.x - theme.thickness * 0.5) else(pos.y - pr.y - theme.thickness * 0.5)
-      next_ratio = (rel / avail).clamp(split.min_ratio, split.max_ratio)
+      pad_h = base_style.padding.horizontal_sum()
+      pad_v = base_style.padding.vertical_sum()
+      avail = if is_horizontal then(pr.width - pad_h - theme.thickness).max(1.0) else(pr.height - pad_v - theme.thickness).max(1.0)
+      rel = if is_horizontal then(pos.x - pr.x - base_style.padding.left - theme.thickness * 0.5) else(pos.y - pr.y - base_style.padding.top - theme.thickness * 0.5)
+      lo = split.min_ratio.min(split.max_ratio)
+      hi = split.min_ratio.max(split.max_ratio)
+      next_ratio = (rel / avail).clamp(lo, hi)
       if(next_ratio - split.ratio).abs() > 0.0001
         split.ratio = next_ratio
         changed = true

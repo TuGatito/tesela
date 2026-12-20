@@ -95,6 +95,10 @@ table = ( mut ctx: tesela::InterfaceContext, id: string, columns: vector<TableCo
   ctx.open_column(tbl_style, id)
 
   -- Header row
+  if sort_state.column.is_some() and sort_state.column.value() >= #columns
+    sort_state.column = none
+    changed = true
+
   hdr_row_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_bg(hdr_bg)
   ctx.open_row(hdr_row_style, "#{id}__header")
   mut c: size_t = 0
