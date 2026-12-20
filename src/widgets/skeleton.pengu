@@ -21,8 +21,9 @@ spinner = ( mut ctx: tesela::InterfaceContext, id: string, label: string = "", p
   frame_i = if step < 0 then step + 4 else step
   spin_char = if frame_i == 0 then "|" else if frame_i == 1 then "/" else if frame_i == 2 then "-" else "\\"
 
+  label_size = (size - 2.0).max(8.0)
   ctx.open_row(types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center), id)
-  ctx.add_text(spin_char, types::LayoutStyle().with_size(types::fixed_size(size), types::fixed_size(size)), types::TextStyle("", size, false, types::TextAlignment::Center, 0, color_override, true))
+  ctx.add_text(spin_char, types::LayoutStyle().with_size(types::fixed_size(size.max(8.0)), types::fixed_size(size.max(8.0))), types::TextStyle("", size.max(8.0), false, types::TextAlignment::Center, 0, color_override, true))
   if not label.is_empty()
-    ctx.add_text(label, types::LayoutStyle(), types::TextStyle("", size - 2.0, false, types::TextAlignment::Left, 0, text_color, true))
+    ctx.add_text(label, types::LayoutStyle(), types::TextStyle("", label_size, false, types::TextAlignment::Left, 0, text_color, true))
   ctx.close_container()

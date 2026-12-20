@@ -66,6 +66,18 @@ multi_select = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<
   trigger_st = ctx.interaction_state(trigger_id)
   mut changed: bool = false
 
+  -- Prune any out-of-range indices when options shrink.
+  mut cleaned: vector<size_t> = []
+  mut ci: size_t = 0
+  while ci < #selected_indices
+    idx = selected_indices[ci]
+    if idx < #options and not contains_idx(cleaned, idx)
+      cleaned.push(idx)
+    ci += 1
+  if #cleaned != #selected_indices
+    selected_indices = cleaned
+    changed = true
+
   -- Check if any option row in the menu was clicked.
   mut i: size_t = 0
   while i < #options

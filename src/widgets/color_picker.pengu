@@ -155,7 +155,7 @@ color_picker = ( mut ctx: tesela::InterfaceContext, id: string, mut selected_col
       sid = "#{id}__swatch_#{i}"
       s_st = ctx.interaction_state(sid)
       s_bc = if s_st.hovered or s_st.focused then tc else bc
-      s_style = types::LayoutStyle().with_size(types::fixed_size(28.0), types::fixed_size(24.0)).with_bg(presets[i]).with_border(s_bc, if s_st.hovered then 2.0 else 1.0).with_radius(4.0)
+      s_style = types::LayoutStyle().with_size(types::fixed_size(28.0), types::fixed_size(24.0)).with_bg(presets[i]).with_border(s_bc, 2.0).with_radius(4.0)
       ctx.add_box(s_style, sid, types::NodeOptions(sid, true, true, true))
       i += 1
     ctx.close_container()
@@ -169,7 +169,10 @@ color_picker = ( mut ctx: tesela::InterfaceContext, id: string, mut selected_col
     c_g = slider_w::slider( mut ctx, "#{id}__g", mut g_val, 0.0, 255.0, 1.0, true, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
     c_b = slider_w::slider( mut ctx, "#{id}__b", mut b_val, 0.0, 255.0, 1.0, true, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
     if c_r or c_g or c_b
-      selected_color = color::Color(r_val / 255.0, g_val / 255.0, b_val / 255.0, selected_color.a)
+      next_r = if c_r then r_val / 255.0 else selected_color.r
+      next_g = if c_g then g_val / 255.0 else selected_color.g
+      next_b = if c_b then b_val / 255.0 else selected_color.b
+      selected_color = color::Color(next_r, next_g, next_b, selected_color.a)
       changed = true
 
     ctx.close_overlay()

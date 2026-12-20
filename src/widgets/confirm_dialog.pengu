@@ -30,15 +30,26 @@ enchanting ConfirmResult
 -- Declares a confirmation modal dialog with Cancel and Confirm buttons.
 -- Sets `is_open = false` and returns `ConfirmResult::Confirmed` or `Cancelled`
 -- when either action is clicked (or the modal close button is pressed).
-confirm_dialog = ( mut ctx: tesela::InterfaceContext, id: string, title: string, message: string, mut is_open: bool, confirm_label: string = "Confirm", cancel_label: string = "Cancel", destructive: bool = false) -> ConfirmResult
+confirm_dialog = ( mut ctx: tesela::InterfaceContext, id: string, title: string, message: string, mut is_open: bool, confirm_label: string = "Confirm", cancel_label: string = "Cancel", destructive: bool = false, base_style: types::LayoutStyle = types::LayoutStyle()) -> ConfirmResult
   if not is_open
     return ConfirmResult::None
+
+  fin = ctx.current_input()
+  mut k: size_t = 0
+  while k < #fin.key_events
+    if fin.key_events[k].key.is_escape()
+      is_open = false
+      return ConfirmResult::Cancelled
+    if fin.key_events[k].key.is_enter() and not destructive
+      is_open = false
+      return ConfirmResult::Confirmed
+    k += 1
 
   confirm_id = "#{id}__confirm"
   cancel_id = "#{id}__cancel"
 
   mut result = ConfirmResult::None
-  if not mdl::begin_modal( mut ctx, id, title, mut is_open)
+  if not mdl::begin_modal( mut ctx, id, title, mut is_open, base_style)
     return ConfirmResult::Cancelled
 
   msg_cfg = types::TextStyle("", 15.0, true, types::TextAlignment::Left, 0, color::Color(0.86, 0.90, 0.96, 1.0))

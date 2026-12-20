@@ -170,7 +170,20 @@ menu_bar = ( mut ctx: tesela::InterfaceContext, id: string, titles: vector<strin
         action = MenuAction(i, picked.value())
         open_menu = none
       else if not m_open
-        open_menu = none
+        -- Preserve open state when clicking another title on the same menu bar.
+        fin = ctx.current_input()
+        mut hit_other_title: bool = false
+        mut j: size_t = 0
+        while j < #titles
+          if j != i
+            tr = ctx.node_rect("#{id}__title_#{j}")
+            if tr.is_some() and tr.value().contains(fin.pointer_position)
+              hit_other_title = true
+              open_menu = j
+              break
+          j += 1
+        if not hit_other_title
+          open_menu = none
     i += 1
 
   ctx.close_container()

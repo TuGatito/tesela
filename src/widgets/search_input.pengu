@@ -50,6 +50,17 @@ search_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state:
     input_state.scroll_x = 0.0
     changed = true
 
+  if in_st.focused and not input_state.text.is_empty()
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_escape()
+        input_state.text = ""
+        input_state.cursor_char = 0
+        input_state.scroll_x = 0.0
+        changed = true
+      k += 1
+
   default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
   default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
   default_border = color::Color(0.28, 0.34, 0.45, 1.0)

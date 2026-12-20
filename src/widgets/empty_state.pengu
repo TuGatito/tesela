@@ -49,9 +49,9 @@ empty_state = ( mut ctx: tesela::InterfaceContext, id: string, title: string, de
 
   mut clicked: bool = false
   ctx.open_column(panel_style, id)
-  ctx.add_text(title, types::LayoutStyle(), types::TextStyle("", theme.title_font_size, true, types::TextAlignment::Center, 0, tc))
+  ctx.add_text(title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.title_font_size, true, types::TextAlignment::Center, 0, tc))
   if not description.is_empty()
-    ctx.add_text(description, types::LayoutStyle(), types::TextStyle("", theme.desc_font_size, true, types::TextAlignment::Center, 0, dc))
+    ctx.add_text(description, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.desc_font_size, true, types::TextAlignment::Center, 0, dc))
   if not action_label.is_empty()
     clicked = btn::button( mut ctx, "#{id}__action", action_label)
   ctx.close_container()

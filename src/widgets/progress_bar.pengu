@@ -29,7 +29,8 @@ rune ProgressBarTheme
 
 -- Declares a determinate horizontal progress bar with `progress` in `[0.0, 1.0]`.
 progress_bar = ( mut ctx: tesela::InterfaceContext, id: string, progress: double, show_label: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ProgressBarTheme = ProgressBarTheme()) -> void
-  clamped = progress.clamp(0.0, 1.0)
+  safe_p = if progress == progress then progress else 0.0
+  clamped = safe_p.clamp(0.0, 1.0)
   default_track = color::Color(0.16, 0.20, 0.27, 1.0)
   default_fill = color::Color(0.26, 0.56, 0.96, 1.0)
   default_txt = color::Color(0.88, 0.92, 0.98, 1.0)

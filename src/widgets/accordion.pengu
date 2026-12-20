@@ -62,8 +62,7 @@ begin_accordion = ( mut ctx: tesela::InterfaceContext, id: string, title: string
 
   ctx.open_column(wrap_style, id)
 
-  hdr_bc = if hdr_st.focused then ic else color::Color(0.0, 0.0, 0.0, 0.0)
-  hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(theme.header_padding).with_bg(hbg).with_border(hdr_bc, 1.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
+  hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(theme.header_padding).with_bg( if hdr_st.focused then( if theme.header_hover_bg.is_some() then theme.header_hover_bg.value() else default_hov) else hbg).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
   ctx.open_row(hdr_style, hdr_id, types::NodeOptions(hdr_id, true, true, true))
   ctx.add_text(title, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
   ctx.add_text( if expanded then "v" else ">", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, ic, true))

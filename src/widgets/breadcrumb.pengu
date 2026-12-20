@@ -42,7 +42,7 @@ breadcrumb = ( mut ctx: tesela::InterfaceContext, id: string, segments: vector<s
   hbg = if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov
 
   mut clicked_idx: size_t? = none
-  row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  row_style = base_style.with_gap(theme.gap).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
   ctx.open_row(row_style, id)
 
   mut i: size_t = 0

@@ -33,7 +33,7 @@ begin_toolbar = ( mut ctx: tesela::InterfaceContext, id: string, base_style: typ
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
 
-  mut bar_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  mut bar_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
   if bar_style.width.mode.is_fit()
     bar_style.width = types::percent_size(1.0)
   ctx.open_row(bar_style, id)

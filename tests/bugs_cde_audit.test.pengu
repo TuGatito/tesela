@@ -1,0 +1,101 @@
+-- Regression tests for the Bloque C/D/E widget audit fixes.
+
+realm bugs_cde_audit_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/date_picker" as date_w
+invoke "../src/widgets/multi_select" as ms_w
+invoke "../src/widgets/menu" as menu_w
+invoke "../src/widgets/drawer" as drw_w
+invoke "../src/widgets/confirm_dialog" as cd_w
+invoke "../src/widgets/progress_bar" as pb_w
+
+test_date_value_constructor_clamps_feb_and_year = -> void
+  d1 = date_w::DateValue(2026, 2, 31)
+  test::equal(date_w::format_date(d1), "2026-02-28", "Feb 31 clamped to Feb 28 in non-leap year")
+  d2 = date_w::DateValue(2024, 2, 31)
+  test::equal(date_w::format_date(d2), "2024-02-29", "Feb 31 clamped to Feb 29 in leap year")
+  d3 = date_w::DateValue(0, 1, 1)
+  test::is_true(d3.year == 1, "year clamped to >= 1")
+
+test_multi_select_prunes_out_of_range_and_duplicates = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("Only")
+  mut sel: vector<size_t> = []
+  sel.push(size_t::from(0))
+  sel.push(size_t::from(0))
+  sel.push(size_t::from(5))
+  mut open: bool = false
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = ms_w::multi_select( mut ctx, "ms", opts, mut sel, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "pruning reported change")
+  test::is_true(#sel == 1 and sel[0] == 0, "kept only unique valid index 0")
+
+test_menu_bar_switch_between_titles = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut titles: vector<string> = []
+  titles.push("File")
+  titles.push("Edit")
+  mut m0: vector<menu_w::MenuItem> = []
+  m0.push(menu_w::MenuItem("Open"))
+  mut m1: vector<menu_w::MenuItem> = []
+  m1.push(menu_w::MenuItem("Copy"))
+  mut menus: vector<vector<menu_w::MenuItem>> = []
+  menus.push(m0)
+  menus.push(m1)
+  mut open_menu: size_t? = size_t::from(0)
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  menu_w::menu_bar( mut ctx, "mb", titles, menus, mut open_menu)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  t1 = ctx.node_rect("mb__title_1").value()
+  tx = t1.x + t1.width * 0.5
+  ty = t1.y + t1.height * 0.5
+
+  -- Press on Edit title while File menu is open -> switches open_menu to 1.
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(tx, ty), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  menu_w::menu_bar( mut ctx, "mb", titles, menus, mut open_menu)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(open_menu.is_some() and open_menu.value() == 1, "menu_bar switched from File to Edit")
+
+test_drawer_escape_and_confirm_escape_and_nan_progress = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut d_open: bool = true
+  mut c_open: bool = true
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Escape))
+  fin = types::FrameInput(types::Point(0.0, 0.0), false, false, false, types::Point(0.0, 0.0), keys, "")
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), fin)
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if drw_w::begin_drawer( mut ctx, "dr", "Side", mut d_open)
+    drw_w::end_drawer( mut ctx)
+  res = cd_w::confirm_dialog( mut ctx, "cd", "Confirm", "Proceed?", mut c_open)
+  pb_w::progress_bar( mut ctx, "pb", 0.0 / 0.0, true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(d_open, "drawer closed on Escape")
+  test::is_false(c_open, "confirm_dialog closed on Escape")
+  test::is_true(res.is_cancelled(), "confirm_dialog returned Cancelled on Escape")
+  test::is_true(ctx.node_rect("pb").is_some(), "progress_bar handled NaN safely")
+
+main = -> void
+  test_date_value_constructor_clamps_feb_and_year()
+  test_multi_select_prunes_out_of_range_and_duplicates()
+  test_menu_bar_switch_between_titles()
+  test_drawer_escape_and_confirm_escape_and_nan_progress()
