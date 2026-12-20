@@ -5,8 +5,10 @@ realm bar_chart
 
 invoke "std/color"
 invoke "std/double"
+invoke "std/math"
 invoke "../lib" as tesela
 invoke "../types" as types
+invoke "./number_input" as num_in
 
 -- A single labeled datum in a BarChart.
 rune BarDatum
@@ -72,14 +74,18 @@ bar_chart = ( mut ctx: tesela::InterfaceContext, id: string, data: vector<BarDat
   ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_gap(theme.bar_gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End), "#{id}__plot")
 
   i = 0
+  lbl_reserve = (theme.font_size * 1.4 + 4.0).max(18.0)
+  plot_avail_h = (eff_h - lbl_reserve).max(12.0)
   while i < #data
     d = data[i]
     safe_v = if d.value == d.value and d.value > 0.0 then d.value else 0.0
-    bar_h = ((safe_v / max_val) * (eff_h - 18.0)).max(2.0)
+    bar_h = ((safe_v / max_val) * plot_avail_h).max(2.0)
+    v_dec: size_t = if(safe_v - math::round(safe_v)).abs() > 0.01 then 1 else 0
+    v_lbl = num_in::format_number(safe_v, v_dec)
 
     col_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(1.0)).with_gap(4.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center)
     ctx.open_column(col_style)
-    ctx.add_text("#{safe_v}", types::LayoutStyle(), types::TextStyle("", theme.font_size - 1.0, false, types::TextAlignment::Center, 0, vc, true))
+    ctx.add_text(v_lbl, types::LayoutStyle(), types::TextStyle("", theme.font_size - 1.0, false, types::TextAlignment::Center, 0, vc, true))
     ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(bar_h)).with_bg(bar_c).with_radius(theme.corner_radius), "#{id}__bar_#{i}")
     ctx.close_container()
     i += 1

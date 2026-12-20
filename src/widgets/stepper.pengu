@@ -75,7 +75,8 @@ stepper = ( mut ctx: tesela::InterfaceContext, id: string, labels: vector<string
     ltc = if is_done or is_act then tc else mc
     num_txt = if is_done then "v" else "#{i + 1}"
 
-    step_style = types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    s_bg = if clickable and(sst.hovered or sst.focused) then color::Color(1.0, 1.0, 1.0, 0.08) else color::Color(0.0, 0.0, 0.0, 0.0)
+    step_style = types::LayoutStyle().with_gap(8.0).with_padding(types::Padding(4.0, 6.0, 3.0, 3.0)).with_bg(s_bg).with_radius(6.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
     ctx.open_row(step_style, sid, types::NodeOptions(sid, clickable, clickable, clickable))
 
     circ_style = types::LayoutStyle().with_size(types::fixed_size(theme.circle_size), types::fixed_size(theme.circle_size)).with_bg(cbg).with_radius(theme.circle_size * 0.5).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)

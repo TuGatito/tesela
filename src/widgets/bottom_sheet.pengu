@@ -36,7 +36,7 @@ rune BottomSheetTheme
 -- Opens a bottom-anchored modal sheet overlay when `is_open` is true.
 -- Handles Escape, outside click, and the header close button.
 -- Pair with `end_bottom_sheet(mut ctx)` when this returns true.
-begin_bottom_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BottomSheetTheme = BottomSheetTheme(), close_on_outside_click: bool = true) -> bool
+begin_bottom_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BottomSheetTheme = BottomSheetTheme(), close_on_outside_click: bool = true, close_on_escape: bool = true) -> bool
   if not is_open
     return false
 
@@ -46,12 +46,13 @@ begin_bottom_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: str
     return false
 
   fin = ctx.current_input()
-  mut k: size_t = 0
-  while k < #fin.key_events
-    if fin.key_events[k].key.is_escape()
-      is_open = false
-      return false
-    k += 1
+  if close_on_escape
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_escape()
+        is_open = false
+        return false
+      k += 1
 
   if close_on_outside_click and fin.pointer_just_pressed
     sr = ctx.node_rect(id)
