@@ -14,15 +14,21 @@ invoke "./types" as types
 rune InteractionRuntime
   hovered_id: string
   active_id: string
+  right_active_id: string
   focused_id: string
   clicked_ids: vector<string>
+  right_clicked_ids: vector<string>
+  double_clicked_ids: vector<string>
   last_pressed_id: string
 
   constructor()
     @hovered_id = ""
     @active_id = ""
+    @right_active_id = ""
     @focused_id = ""
     @clicked_ids = []
+    @right_clicked_ids = []
+    @double_clicked_ids = []
     @last_pressed_id = ""
 
 enchanting InteractionRuntime
@@ -30,7 +36,7 @@ enchanting InteractionRuntime
   state_for = (id: string) -> types::InteractionState
     if id.is_empty()
       return types::InteractionState()
-    types::InteractionState(id == @hovered_id, id == @active_id, id == @focused_id, @clicked_ids.contains(id), id == @last_pressed_id)
+    types::InteractionState(id == @hovered_id, id == @active_id, id == @focused_id, @clicked_ids.contains(id), id == @last_pressed_id, @right_clicked_ids.contains(id), @double_clicked_ids.contains(id))
 
   -- Clears focus if the focused node no longer exists or manually reset.
   mut set_focus = (id: string) -> void
@@ -41,11 +47,14 @@ enchanting InteractionRuntime
 process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutNode>, input: types::FrameInput, mut scroll_offsets: map<string, types::Dimensions>) -> vector<types::UiEvent>
   mut events: vector<types::UiEvent> = []
   rt.clicked_ids.clear()
+  rt.right_clicked_ids.clear()
+  rt.double_clicked_ids.clear()
   rt.last_pressed_id = ""
 
   if #nodes == 0
     rt.hovered_id = ""
     rt.active_id = ""
+    rt.right_active_id = ""
     apply_focus_change( mut rt, "", mut events)
     return events
 
@@ -54,6 +63,9 @@ process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutN
 
   if not input.pointer_down and not input.pointer_just_released and not rt.active_id.is_empty()
     rt.active_id = ""
+
+  if not input.secondary_down and not input.secondary_just_released and not rt.right_active_id.is_empty()
+    rt.right_active_id = ""
 
   top_idx = hit_test_topmost(nodes, input.pointer_position)
   mut raw_hover_id = ""
@@ -80,7 +92,19 @@ process_interaction = ( mut rt: InteractionRuntime, nodes: vector<types::LayoutN
     if not rt.active_id.is_empty() and raw_hover_id == rt.active_id
       rt.clicked_ids.push(rt.active_id)
       events.push(types::UiEvent(types::EventKind::Clicked, rt.active_id))
+      if input.double_clicked
+        rt.double_clicked_ids.push(rt.active_id)
+        events.push(types::UiEvent(types::EventKind::DoubleClicked, rt.active_id))
     rt.active_id = ""
+
+  if input.secondary_just_pressed
+    rt.right_active_id = raw_hover_id
+
+  if input.secondary_just_released
+    if not rt.right_active_id.is_empty() and raw_hover_id == rt.right_active_id
+      rt.right_clicked_ids.push(rt.right_active_id)
+      events.push(types::UiEvent(types::EventKind::RightClicked, rt.right_active_id))
+    rt.right_active_id = ""
 
   mut k: size_t = 0
   while k < #input.key_events

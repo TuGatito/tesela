@@ -1,0 +1,63 @@
+-- Tests for P0 FrameInput extensions: right-click, double-click, clipboard,
+-- IME composition passthrough, and cursor shape hints.
+
+realm p0_input_cursor_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_right_click_and_double_click = -> void
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 300.0)
+  no_keys: vector<types::KeyEvent> = []
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(120.0), types::fixed_size(40.0)), "target", types::NodeOptions("target", true, true, true))
+  ctx.close_container()
+  ctx.finish_frame()
+
+  pt = center_of(ctx.node_rect("target").value())
+
+  -- Right click
+  ctx.begin_frame(vp, types::FrameInput(pt, false, false, false, types::Point(), no_keys, "", false, true, true))
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(120.0), types::fixed_size(40.0)), "target", types::NodeOptions("target", true, true, true))
+  ctx.close_container()
+  ctx.finish_frame()
+
+  st_r = ctx.interaction_state("target")
+  test::is_true(st_r.right_clicked, "right_clicked flag set on secondary release")
+  test::is_true( not st_r.clicked, "primary clicked remains false")
+
+  -- Double click
+  ctx.begin_frame(vp, types::FrameInput(pt, false, true, true, types::Point(), no_keys, "", false, false, false, true))
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(120.0), types::fixed_size(40.0)), "target", types::NodeOptions("target", true, true, true))
+  ctx.close_container()
+  ctx.finish_frame()
+
+  st_d = ctx.interaction_state("target")
+  test::is_true(st_d.clicked, "clicked flag set on double click")
+  test::is_true(st_d.double_clicked, "double_clicked flag set")
+
+test_clipboard_ime_and_cursor_hint = -> void
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 300.0)
+  no_keys: vector<types::KeyEvent> = []
+  fin = types::FrameInput(types::Point(), false, false, false, types::Point(), no_keys, "", false, false, false, false, "hello", "ni")
+
+  ctx.begin_frame(vp, fin)
+  test::is_true(ctx.current_input().clipboard_text == "hello", "clipboard text preserved")
+  test::is_true(ctx.current_input().ime_composition == "ni", "IME composition preserved")
+  ctx.set_cursor(types::CursorKind::Text)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(10.0), types::fixed_size(10.0)), "root")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.cursor_kind().is_text(), "requested cursor preserved until next frame")
+
+main = -> void
+  test_right_click_and_double_click()
+  test_clipboard_ime_and_cursor_hint()

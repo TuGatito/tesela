@@ -1007,7 +1007,42 @@ rune KeyEvent
     @shift = shift
     @ctrl = ctrl
 
--- Generic per-frame input snapshot supplied by the host backend (Raylib, SDL, etc.).
+-- Requested platform mouse cursor shape for the current frame.
+omen CursorKind
+  Default
+  Pointer
+  Text
+  ResizeH
+  ResizeV
+  Grab
+  Grabbing
+
+enchanting CursorKind
+  to_int = -> int
+    match @
+      when CursorKind::Default then 0
+      when CursorKind::Pointer then 4
+      when CursorKind::Text then 2
+      when CursorKind::ResizeH then 5
+      when CursorKind::ResizeV then 6
+      when CursorKind::Grab then 4
+      when CursorKind::Grabbing then 4
+
+  is_text = -> bool
+    match @
+      when CursorKind::Text then true
+      else
+        false
+
+  is_pointer = -> bool
+    match @
+      when CursorKind::Pointer then true
+      else
+        false
+
+-- Generic per-frame input snapshot supplied by the host backend (Raylib, SDL,
+-- Web, Android). Secondary button, double-click, clipboard, and IME fields
+-- default to empty/false for minimal hosts.
 rune FrameInput
   pointer_position: Point
   pointer_down: bool
@@ -1016,8 +1051,14 @@ rune FrameInput
   wheel_delta: Point
   key_events: vector<KeyEvent>
   text_input: string
+  secondary_down: bool
+  secondary_just_pressed: bool
+  secondary_just_released: bool
+  double_clicked: bool
+  clipboard_text: string
+  ime_composition: string
 
-  constructor(pointer_position: Point = Point(-100000.0, -100000.0), pointer_down: bool = false, pointer_just_pressed: bool = false, pointer_just_released: bool = false, wheel_delta: Point = Point(), key_events: vector<KeyEvent> = [], text_input: string = "")
+  constructor(pointer_position: Point = Point(-100000.0, -100000.0), pointer_down: bool = false, pointer_just_pressed: bool = false, pointer_just_released: bool = false, wheel_delta: Point = Point(), key_events: vector<KeyEvent> = [], text_input: string = "", secondary_down: bool = false, secondary_just_pressed: bool = false, secondary_just_released: bool = false, double_clicked: bool = false, clipboard_text: string = "", ime_composition: string = "")
     @pointer_position = pointer_position
     @pointer_down = pointer_down
     @pointer_just_pressed = pointer_just_pressed
@@ -1025,6 +1066,12 @@ rune FrameInput
     @wheel_delta = wheel_delta
     @key_events = key_events
     @text_input = text_input
+    @secondary_down = secondary_down
+    @secondary_just_pressed = secondary_just_pressed
+    @secondary_just_released = secondary_just_released
+    @double_clicked = double_clicked
+    @clipboard_text = clipboard_text
+    @ime_composition = ime_composition
 
 -- Interaction options attached to a UI node.
 rune NodeOptions
@@ -1048,17 +1095,23 @@ rune InteractionState
   focused: bool
   clicked: bool
   pressed: bool
+  right_clicked: bool
+  double_clicked: bool
 
-  constructor(hovered: bool = false, active: bool = false, focused: bool = false, clicked: bool = false, pressed: bool = false)
+  constructor(hovered: bool = false, active: bool = false, focused: bool = false, clicked: bool = false, pressed: bool = false, right_clicked: bool = false, double_clicked: bool = false)
     @hovered = hovered
     @active = active
     @focused = focused
     @clicked = clicked
     @pressed = pressed
+    @right_clicked = right_clicked
+    @double_clicked = double_clicked
 
 -- Kind of UI interaction event emitted at the end of a frame.
 omen EventKind
   Clicked
+  RightClicked
+  DoubleClicked
   FocusGained
   FocusLost
   Scrolled
@@ -1067,6 +1120,18 @@ enchanting EventKind
   is_clicked = -> bool
     match @
       when EventKind::Clicked then true
+      else
+        false
+
+  is_right_clicked = -> bool
+    match @
+      when EventKind::RightClicked then true
+      else
+        false
+
+  is_double_clicked = -> bool
+    match @
+      when EventKind::DoubleClicked then true
       else
         false
 

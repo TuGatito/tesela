@@ -35,6 +35,7 @@ rune InterfaceContext
   private environment: types::LayoutEnvironment
   private extra_commands: vector<commands::RenderCommand>
   private node_commands: map<size_t, vector<commands::RenderCommand>>
+  private requested_cursor: types::CursorKind
   private frame_active: bool
 
   constructor(text_measurer: types::TextMeasurer = types::TextMeasurer())
@@ -51,6 +52,7 @@ rune InterfaceContext
     @environment = types::LayoutEnvironment()
     @extra_commands = []
     @node_commands = map<size_t, vector<commands::RenderCommand>> {}
+    @requested_cursor = types::CursorKind::Default
     @frame_active = false
 
 enchanting InterfaceContext
@@ -68,6 +70,7 @@ enchanting InterfaceContext
     @last_events.clear()
     @extra_commands.clear()
     @node_commands.clear()
+    @requested_cursor = types::CursorKind::Default
     @environment = env
     @frame_input = input
     @frame_active = true
@@ -155,6 +158,14 @@ enchanting InterfaceContext
   -- Programmatically sets keyboard focus to `id`.
   mut set_focus = (id: string) -> void
     @interaction_runtime.set_focus(id)
+
+  -- Returns the requested platform cursor shape for this frame.
+  cursor_kind = -> types::CursorKind
+    @requested_cursor
+
+  -- Requests a platform cursor shape (e.g. Pointer, Text, ResizeH) for this frame.
+  mut set_cursor = (kind: types::CursorKind) -> void
+    @requested_cursor = kind
 
   -- Returns the FrameInput snapshot supplied to the current frame.
   current_input = -> types::FrameInput

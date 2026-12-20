@@ -19,6 +19,9 @@ poll_frame_input = (window: ref<penguray::Window>) -> types::FrameInput
   left_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_LEFT)
   left_pressed = window.mouse_button_pressed(rl::MouseButton::MOUSE_BUTTON_LEFT)
   left_released = window.mouse_button_released(rl::MouseButton::MOUSE_BUTTON_LEFT)
+  right_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_RIGHT)
+  right_pressed = window.mouse_button_pressed(rl::MouseButton::MOUSE_BUTTON_RIGHT)
+  right_released = window.mouse_button_released(rl::MouseButton::MOUSE_BUTTON_RIGHT)
 
   mut keys: vector<types::KeyEvent> = []
   shift_held = window.key_down(rl::KeyboardKey::KEY_LEFT_SHIFT) or window.key_down(rl::KeyboardKey::KEY_RIGHT_SHIFT)
@@ -55,4 +58,4 @@ poll_frame_input = (window: ref<penguray::Window>) -> types::FrameInput
       typed = "#{typed}#{ASCII_PRINTABLE.substring(idx, idx + 1)}"
     cp = window.char_pressed()
 
-  types::FrameInput(types::Point(mpos.x as double, mpos.y as double), left_down, left_pressed, left_released, types::Point(-(wheel.x as double) * 32.0, -(wheel.y as double) * 32.0), keys, typed)
+  types::FrameInput(types::Point(mpos.x as double, mpos.y as double), left_down, left_pressed, left_released, types::Point(-(wheel.x as double) * 32.0, -(wheel.y as double) * 32.0), keys, typed, right_down, right_pressed, right_released)
