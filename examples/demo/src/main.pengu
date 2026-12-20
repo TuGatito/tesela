@@ -35,6 +35,8 @@ invoke "./renderer" as renderer
 main = -> void
   window = penguray::Window(1080, 720, "Tesela - Explorer & CRUD Demo", uint32_t::from(4))
   window.set_target_fps(60)
+  window.set_exit_key(-1)
+  mut in_state = input_adapter::InputState()
 
   mut ctx = tesela::InterfaceContext(types::TextMeasurer(renderer::measure_text_raylib))
   mut split = sp::SplitState(0.28, 0.18, 0.55)
@@ -120,7 +122,7 @@ main = -> void
 
   while not window.should_close()
     viewport = types::Dimensions((window.width()) as double, (window.height()) as double)
-    frame_in = input_adapter::poll_frame_input(ref(window))
+    frame_in = input_adapter::poll_frame_input_ex(ref(window), mut in_state)
     ctx.begin_frame(viewport, frame_in)
 
     th = ctx.theme()
