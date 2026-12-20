@@ -1,10 +1,20 @@
--- Global design tokens (Light / Dark palettes, radii, typography scales) for
--- Tesela UI applications.
+-- Global design tokens (Light / Dark / Custom palettes, radii, typography scales)
+-- for Tesela UI applications.
+--
+-- Build your own theme from `dark_theme()` / `light_theme()` with fluent
+-- `.with_*()` builders, or generate one in a single call with
+-- `custom_dark_theme(...)` / `custom_light_theme(...)`. Pass it to
+-- `InterfaceContext(measurer, my_theme)` or call `ctx.set_theme(my_theme)`.
 
 realm theme
 
 invoke "std/color"
 invoke "std/double"
+
+-- Linearly interpolates between two colors by `t` in `[0, 1]`.
+mix_color = (a: color::Color, b: color::Color, t: double) -> color::Color
+  k = t.clamp(0.0, 1.0)
+  color::Color(a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, a.a + (b.a - a.a) * k)
 
 -- Global semantic design tokens owned by `InterfaceContext`.
 rune ThemeTokens
@@ -53,10 +63,61 @@ rune ThemeTokens
 
 enchanting ThemeTokens
   -- Returns a copy of this theme with a custom brand accent color.
-  with_accent = (accent: color::Color) -> ThemeTokens
+  with_accent = (accent: color::Color, primary_text_opt: color::Color? = none) -> ThemeTokens
     mut next = @
     next.primary = accent
-    next.primary_hover = color::Color((accent.r + 0.10).clamp(0.0, 1.0), (accent.g + 0.10).clamp(0.0, 1.0), (accent.b + 0.10).clamp(0.0, 1.0), accent.a)
+    shift = if @is_dark then 0.10 else -0.08
+    next.primary_hover = color::Color((accent.r + shift).clamp(0.0, 1.0), (accent.g + shift).clamp(0.0, 1.0), (accent.b + shift).clamp(0.0, 1.0), accent.a)
+    if primary_text_opt.is_some()
+      next.primary_text = primary_text_opt.value()
+    next
+
+  -- Returns a copy with overridden background and surface colors.
+  with_surfaces = (bg_c: color::Color, surface_c: color::Color, surface_alt_opt: color::Color? = none, surface_hover_opt: color::Color? = none) -> ThemeTokens
+    mut next = @
+    next.bg = bg_c
+    next.surface = surface_c
+    if surface_alt_opt.is_some()
+      next.surface_alt = surface_alt_opt.value()
+    if surface_hover_opt.is_some()
+      next.surface_hover = surface_hover_opt.value()
+    next
+
+  -- Returns a copy with an overridden border color.
+  with_border = (border_c: color::Color) -> ThemeTokens
+    mut next = @
+    next.border = border_c
+    next
+
+  -- Returns a copy with overridden primary and muted text colors.
+  with_text = (text_c: color::Color, muted_c: color::Color) -> ThemeTokens
+    mut next = @
+    next.text = text_c
+    next.text_muted = muted_c
+    next
+
+  -- Returns a copy with overridden semantic status colors.
+  with_status = (danger_c: color::Color, success_c: color::Color, warning_c: color::Color) -> ThemeTokens
+    mut next = @
+    next.danger = danger_c
+    next.success = success_c
+    next.warning = warning_c
+    next
+
+  -- Returns a copy with overridden corner radius scale.
+  with_radii = (sm: double, md: double, lg: double) -> ThemeTokens
+    mut next = @
+    next.radius_sm = sm.max(0.0)
+    next.radius_md = md.max(0.0)
+    next.radius_lg = lg.max(0.0)
+    next
+
+  -- Returns a copy with overridden typography size scale.
+  with_fonts = (sm: double, md: double, lg: double) -> ThemeTokens
+    mut next = @
+    next.font_sm = sm.max(1.0)
+    next.font_md = md.max(1.0)
+    next.font_lg = lg.max(1.0)
     next
 
 -- Returns the default dark theme token preset.
@@ -66,3 +127,24 @@ dark_theme = -> ThemeTokens
 -- Returns a crisp light theme token preset suitable for SaaS/CRUD/mobile apps.
 light_theme = -> ThemeTokens
   ThemeTokens(color::Color(0.95, 0.96, 0.98, 1.0), color::Color(1.0, 1.0, 1.0, 1.0), color::Color(0.92, 0.94, 0.97, 1.0), color::Color(0.87, 0.90, 0.95, 1.0), color::Color(0.78, 0.82, 0.88, 1.0), color::Color(0.10, 0.13, 0.18, 1.0), color::Color(0.38, 0.44, 0.54, 1.0), color::Color(0.16, 0.45, 0.90, 1.0), color::Color(0.12, 0.37, 0.78, 1.0), color::Color(1.0, 1.0, 1.0, 1.0), color::Color(0.82, 0.22, 0.26, 1.0), color::Color(0.14, 0.58, 0.38, 1.0), color::Color(0.78, 0.52, 0.10, 1.0), false)
+
+-- Generates a cohesive custom dark theme from just your core palette colors.
+custom_dark_theme = (bg_c: color::Color, surface_c: color::Color, primary_c: color::Color, text_c: color::Color = color::Color(0.95, 0.97, 1.0, 1.0)) -> ThemeTokens
+  white = color::Color(1.0, 1.0, 1.0, 1.0)
+  alt = mix_color(surface_c, white, 0.05)
+  hov = mix_color(surface_c, white, 0.11)
+  brd = mix_color(surface_c, text_c, 0.22)
+  muted = mix_color(text_c, surface_c, 0.38)
+  p_hov = mix_color(primary_c, white, 0.14)
+  ThemeTokens(bg_c, surface_c, alt, hov, brd, text_c, muted, primary_c, p_hov, white, color::Color(0.90, 0.30, 0.34, 1.0), color::Color(0.22, 0.72, 0.48, 1.0), color::Color(0.92, 0.68, 0.22, 1.0), true)
+
+-- Generates a cohesive custom light theme from just your core palette colors.
+custom_light_theme = (bg_c: color::Color, surface_c: color::Color, primary_c: color::Color, text_c: color::Color = color::Color(0.10, 0.13, 0.18, 1.0)) -> ThemeTokens
+  black = color::Color(0.0, 0.0, 0.0, 1.0)
+  white = color::Color(1.0, 1.0, 1.0, 1.0)
+  alt = mix_color(surface_c, black, 0.05)
+  hov = mix_color(surface_c, black, 0.10)
+  brd = mix_color(surface_c, text_c, 0.20)
+  muted = mix_color(text_c, surface_c, 0.42)
+  p_hov = mix_color(primary_c, black, 0.14)
+  ThemeTokens(bg_c, surface_c, alt, hov, brd, text_c, muted, primary_c, p_hov, white, color::Color(0.82, 0.22, 0.26, 1.0), color::Color(0.14, 0.58, 0.38, 1.0), color::Color(0.78, 0.52, 0.10, 1.0), false)

@@ -6,6 +6,7 @@ invoke "std/color"
 invoke "raylib_penguscript/native/raylib.d" as rl
 invoke "raylib_penguscript/src/penguray" as penguray
 invoke "../../../src/lib" as tesela
+invoke "../../../src/theme" as theme
 invoke "../../../src/types" as types
 invoke "../../../src/widgets/button" as btn
 invoke "../../../src/widgets/checkbox" as cb
@@ -122,13 +123,14 @@ main = -> void
     frame_in = input_adapter::poll_frame_input(ref(window))
     ctx.begin_frame(viewport, frame_in)
 
-    root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(12.0).with_bg(color::Color(0.08, 0.09, 0.12, 1.0))
-    header_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::symmetric_padding(16.0, 10.0)).with_gap(12.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center).with_bg(color::Color(0.13, 0.16, 0.22, 1.0)).with_border(color::Color(0.24, 0.30, 0.42, 1.0), 1.0).with_radius(10.0)
-    sidebar_card = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(12.0)).with_gap(8.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0)
-    list_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(6.0).with_bg(color::Color(0.11, 0.13, 0.18, 1.0)).with_border(color::Color(0.22, 0.26, 0.36, 1.0), 1.0).with_radius(10.0).with_scrollbar(color::Color(0.45, 0.55, 0.72, 0.8), color::Color(0.16, 0.19, 0.26, 0.6), 8.0, 24.0)
+    th = ctx.theme()
+    root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(12.0).with_bg(th.bg)
+    header_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::symmetric_padding(16.0, 10.0)).with_gap(12.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center).with_bg(th.surface).with_border(th.border, 1.0).with_radius(10.0)
+    sidebar_card = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(12.0)).with_gap(8.0).with_bg(th.surface).with_border(th.border, 1.0).with_radius(10.0)
+    list_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(6.0).with_bg(th.surface).with_border(th.border, 1.0).with_radius(10.0).with_scrollbar(th.text_muted.with_alpha(0.75), th.surface_alt.with_alpha(0.6), 8.0, 24.0)
 
-    title_cfg = types::TextStyle("", 20.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0))
-    body_cfg = types::TextStyle("", 16.0, false, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.94, 1.0), true)
+    title_cfg = types::TextStyle("", 20.0, false, types::TextAlignment::Left, 0, th.text)
+    body_cfg = types::TextStyle("", 16.0, false, types::TextAlignment::Left, 0, th.text_muted, true)
 
     ctx.open_column(root_style, "root")
 
@@ -136,6 +138,8 @@ main = -> void
     ctx.add_text("Tesela UI Showcase", types::LayoutStyle(), title_cfg)
     ctx.open_row(types::LayoutStyle().with_gap(10.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center))
     badge_w::badge( mut ctx, "ver_badge", "v0.4 Widgets", badge_w::BadgeVariant::Info)
+    if btn::button( mut ctx, "theme_btn", if th.is_dark then "Light Theme" else "Dark Theme")
+      ctx.set_theme( if th.is_dark then theme::light_theme() else theme::dark_theme())
     if btn::button( mut ctx, "about_btn", "Modal Info")
       modal_open = true
     ctx.close_container()

@@ -5,6 +5,7 @@ realm toggle_switch
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for Switch widgets.
@@ -41,12 +42,13 @@ toggle_switch = ( mut ctx: tesela::InterfaceContext, id: string, label: string, 
     checked = not checked
     changed = true
 
-  default_off = color::Color(0.18, 0.21, 0.28, 1.0)
-  default_on = color::Color(0.24, 0.68, 0.46, 1.0)
-  default_border = color::Color(0.34, 0.40, 0.52, 1.0)
-  default_focus = color::Color(0.55, 0.78, 1.0, 1.0)
-  default_knob = color::Color(0.98, 0.99, 1.0, 1.0)
-  default_text = color::Color(0.94, 0.96, 0.99, 1.0)
+  t = ctx.theme()
+  default_off = t.surface_alt
+  default_on = t.success
+  default_border = t.border
+  default_focus = t.primary
+  default_knob = t.primary_text
+  default_text = t.text
 
   bg = if checked then( if theme.on_bg.is_some() then theme.on_bg.value() else default_on) else( if theme.off_bg.is_some() then theme.off_bg.value() else default_off)
   bc = if state.focused or state.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)

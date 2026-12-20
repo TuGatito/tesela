@@ -6,6 +6,7 @@ invoke "std/color"
 invoke "std/double"
 invoke "std/math"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 invoke "./number_input" as num_in
 
@@ -91,12 +92,13 @@ slider = ( mut ctx: tesela::InterfaceContext, id: string, mut value: double, min
           changed = true
       k += 1
 
-  default_track = color::Color(0.18, 0.21, 0.28, 1.0)
-  default_fill = color::Color(0.26, 0.56, 0.96, 1.0)
-  default_thumb = color::Color(0.96, 0.98, 1.0, 1.0)
-  default_border = color::Color(0.36, 0.43, 0.56, 1.0)
-  default_focus = color::Color(0.55, 0.78, 1.0, 1.0)
-  default_text = color::Color(0.88, 0.92, 0.98, 1.0)
+  t = ctx.theme()
+  default_track = t.surface_alt
+  default_fill = t.primary
+  default_thumb = t.primary_text
+  default_border = t.border
+  default_focus = t.primary
+  default_text = t.text
 
   tbg = if theme.track_bg.is_some() then theme.track_bg.value() else default_track
   fbg = if theme.fill_bg.is_some() then theme.fill_bg.value() else default_fill

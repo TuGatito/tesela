@@ -1,0 +1,61 @@
+-- Tests for P1 custom Dark/Light ThemeTokens propagating into core widgets.
+
+realm p1_theme_widgets_test
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/theme" as theme
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+invoke "../src/widgets/button" as btn
+invoke "../src/widgets/card" as card_w
+invoke "../src/widgets/text_input" as ti
+invoke "../src/widgets/tabs" as tabs_w
+
+first_rect_color = (cmds: vector<commands::RenderCommand>) -> color::Color?
+  mut i: size_t = 0
+  while i < #cmds
+    r_opt = cmds[i].as_rectangle()
+    if r_opt.is_some()
+      return r_opt.value().color
+    i += 1
+  none
+
+test_custom_themes_apply_to_widgets = -> void
+  my_dark = theme::custom_dark_theme(color::Color(0.05, 0.04, 0.08, 1.0), color::Color(0.10, 0.08, 0.16, 1.0), color::Color(0.75, 0.30, 0.90, 1.0))
+  my_light = theme::custom_light_theme(color::Color(0.98, 0.96, 0.92, 1.0), color::Color(1.0, 0.99, 0.97, 1.0), color::Color(0.85, 0.35, 0.10, 1.0)).with_radii(2.0, 6.0, 10.0)
+
+  test::is_true(my_dark.is_dark, "custom dark theme flagged dark")
+  test::is_true( not my_light.is_dark, "custom light theme flagged light")
+  test::is_true(my_light.surface_alt.r < my_light.surface.r, "light alt surface darkened")
+  test::is_true(my_dark.surface_alt.r > my_dark.surface.r, "dark alt surface lightened")
+
+  mut ctx = tesela::InterfaceContext(types::TextMeasurer(), my_dark)
+  mut s = ti::TextInputState("hi")
+  mut lbls: vector<string> = []
+  lbls.push("A")
+  mut tab: size_t = 0
+  vp = types::Dimensions(600.0, 400.0)
+
+  ctx.begin_frame(vp)
+  btn::button( mut ctx, "b", "Go")
+  ctx.finish_frame()
+  dark_bg = first_rect_color(ctx.render_commands()).value()
+
+  ctx.set_theme(my_light)
+  ctx.begin_frame(vp)
+  ctx.open_column(types::LayoutStyle().with_gap(6.0), "root")
+  btn::button( mut ctx, "b", "Go")
+  card_w::begin_card( mut ctx, "c", "Card")
+  ti::text_input( mut ctx, "in", mut s)
+  tabs_w::tabs( mut ctx, "tb", lbls, mut tab)
+  card_w::end_card( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+  light_bg = first_rect_color(ctx.render_commands()).value()
+
+  test::is_true(light_bg.r > dark_bg.r + 0.5, "button automatically switches to custom light theme")
+
+main = -> void
+  test_custom_themes_apply_to_widgets()
