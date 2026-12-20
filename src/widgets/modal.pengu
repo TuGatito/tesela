@@ -29,7 +29,7 @@ rune ModalTheme
 -- Opens a centered modal dialog overlay when `is_open` is true.
 -- Handles Escape and the header close button. Returns true while open
 -- (caller must call `end_modal(mut ctx)` when `begin_modal` returns true).
-begin_modal = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ModalTheme = ModalTheme()) -> bool
+begin_modal = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ModalTheme = ModalTheme(), close_on_escape: bool = true) -> bool
   if not is_open
     return false
 
@@ -38,13 +38,14 @@ begin_modal = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mu
     is_open = false
     return false
 
-  fin = ctx.current_input()
-  mut k: size_t = 0
-  while k < #fin.key_events
-    if fin.key_events[k].key.is_escape()
-      is_open = false
-      return false
-    k += 1
+  if close_on_escape
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_escape()
+        is_open = false
+        return false
+      k += 1
 
   default_bg = color::Color(0.13, 0.16, 0.22, 1.0)
   default_border = color::Color(0.30, 0.37, 0.50, 1.0)

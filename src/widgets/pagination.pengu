@@ -40,10 +40,11 @@ rune PaginationTheme
 pagination = ( mut ctx: tesela::InterfaceContext, id: string, mut current_page: size_t, total_pages: size_t, max_visible: size_t = 5, base_style: types::LayoutStyle = types::LayoutStyle(), theme: PaginationTheme = PaginationTheme()) -> bool
   if total_pages == 0
     return false
+  mut changed: bool = false
   if current_page >= total_pages
     current_page = total_pages - 1
+    changed = true
 
-  mut changed: bool = false
   prev_id = "#{id}__prev"
   next_id = "#{id}__next"
   prev_st = ctx.interaction_state(prev_id)
@@ -81,7 +82,7 @@ pagination = ( mut ctx: tesela::InterfaceContext, id: string, mut current_page: 
   ctx.open_row(row_style, id)
 
   -- Previous button
-  p_bg = if not can_prev then dis_bg else if prev_st.hovered then hov_bg else btn_bg
+  p_bg = if not can_prev then dis_bg else if prev_st.hovered or prev_st.focused then hov_bg else btn_bg
   p_tc = if can_prev then tc else dtc
   p_style = types::LayoutStyle().with_padding(theme.padding).with_bg(p_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   ctx.open_row(p_style, prev_id, types::NodeOptions(prev_id, can_prev, can_prev, true))
@@ -108,7 +109,7 @@ pagination = ( mut ctx: tesela::InterfaceContext, id: string, mut current_page: 
       current_page = p
       changed = true
 
-    pg_bg = if is_cur then act_bg else if pg_st.hovered then hov_bg else btn_bg
+    pg_bg = if is_cur then act_bg else if pg_st.hovered or pg_st.focused then hov_bg else btn_bg
     pg_tc = if is_cur then atc else tc
     pg_style = types::LayoutStyle().with_padding(theme.padding).with_bg(pg_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
     ctx.open_row(pg_style, pg_id, types::NodeOptions(pg_id, true, true, true))
@@ -117,7 +118,7 @@ pagination = ( mut ctx: tesela::InterfaceContext, id: string, mut current_page: 
     p += 1
 
   -- Next button
-  n_bg = if not can_next then dis_bg else if next_st.hovered then hov_bg else btn_bg
+  n_bg = if not can_next then dis_bg else if next_st.hovered or next_st.focused then hov_bg else btn_bg
   n_tc = if can_next then tc else dtc
   n_style = types::LayoutStyle().with_padding(theme.padding).with_bg(n_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   ctx.open_row(n_style, next_id, types::NodeOptions(next_id, can_next, can_next, true))

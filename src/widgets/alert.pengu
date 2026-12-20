@@ -81,8 +81,9 @@ alert = ( mut ctx: tesela::InterfaceContext, id: string, title: string, message:
   ctx.close_container()
 
   if dismissible
-    btn_bg = if close_state.hovered then color::Color(1.0, 1.0, 1.0, 0.14) else color::Color(0.0, 0.0, 0.0, 0.0)
-    btn_style = types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(btn_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    btn_bg = if close_state.hovered or close_state.focused then color::Color(1.0, 1.0, 1.0, 0.16) else color::Color(0.0, 0.0, 0.0, 0.0)
+    btn_bc = if close_state.focused then tc else color::Color(0.0, 0.0, 0.0, 0.0)
+    btn_style = types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(btn_bg).with_border(btn_bc, 1.0).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
     x_cfg = types::TextStyle("", theme.body_font_size, false, types::TextAlignment::Center, 0, tc, true)
     ctx.open_row(btn_style, close_id, types::NodeOptions(close_id, true, true, true))
     ctx.add_text("x", types::LayoutStyle(), x_cfg)
