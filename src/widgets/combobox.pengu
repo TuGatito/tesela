@@ -1,0 +1,140 @@
+-- Reusable immediate-mode Combobox / Autocomplete widget with live filtering
+-- and an anchored overlay suggestion menu.
+
+realm combobox
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./text_input" as ti
+
+-- Visual theme configuration for Combobox.
+rune ComboboxTheme
+  menu_bg: color::Color?
+  item_hover_bg: color::Color?
+  border_color: color::Color?
+  text_color: color::Color?
+  corner_radius: double
+  font_size: double
+  max_menu_height: double
+
+  constructor(menu_bg: color::Color? = none, item_hover_bg: color::Color? = none, border_color: color::Color? = none, text_color: color::Color? = none, corner_radius: double = 6.0, font_size: double = 15.0, max_menu_height: double = 220.0)
+    @menu_bg = menu_bg
+    @item_hover_bg = item_hover_bg
+    @border_color = border_color
+    @text_color = text_color
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @max_menu_height = max_menu_height
+
+private const LOWER_ALPHA = "abcdefghijklmnopqrstuvwxyz"
+
+private to_lower_ascii = (s: string) -> string
+  raw_bytes = s.bytes()
+  mut out: string = ""
+  mut i: size_t = 0
+  while i < #raw_bytes
+    b = raw_bytes[i]
+    if b >= uint8_t::from(65) and b <= uint8_t::from(90)
+      idx = size_t::from(int::from(b) - 65)
+      out = "#{out}#{LOWER_ALPHA.substring(idx, idx + 1)}"
+    else
+      out = "#{out}#{s.substring(i, i + 1)}"
+    i += 1
+  out
+
+-- Declares a filterable combobox/autocomplete input. Updates `input_state.text`
+-- and `is_open`, returning true when a suggestion is chosen or text changes.
+combobox = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<string>, mut input_state: ti::TextInputState, mut is_open: bool, placeholder: string = "Type to filter...", base_style: types::LayoutStyle = types::LayoutStyle(), theme: ComboboxTheme = ComboboxTheme()) -> bool
+  input_id = "#{id}__input"
+  menu_id = "#{id}__menu"
+  in_st = ctx.interaction_state(input_id)
+  mut changed: bool = false
+
+  -- Filter options case-insensitively by substring match.
+  query_low = to_lower_ascii(input_state.text)
+  mut filtered: vector<string> = []
+  mut i: size_t = 0
+  while i < #options
+    if query_low.is_empty() or to_lower_ascii(options[i]).contains(query_low)
+      filtered.push(options[i])
+    i += 1
+
+  -- Check if any suggestion item was clicked on the previous frame.
+  mut picked: bool = false
+  i = 0
+  while i < #filtered
+    opt_st = ctx.interaction_state("#{id}__opt_#{i}")
+    if opt_st.clicked
+      input_state.text = filtered[i]
+      input_state.cursor_char = input_state.text.char_count()
+      input_state.scroll_x = 0.0
+      is_open = false
+      picked = true
+      changed = true
+      break
+    i += 1
+
+  if in_st.clicked and not picked
+    is_open = true
+
+  if is_open
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_escape()
+        is_open = false
+      k += 1
+    if is_open and fin.pointer_just_pressed
+      in_r = ctx.node_rect(input_id)
+      menu_r = ctx.node_rect(menu_id)
+      hit_in = if in_r.is_some() then in_r.value().contains(fin.pointer_position) else false
+      hit_menu = if menu_r.is_some() then menu_r.value().contains(fin.pointer_position) else false
+      if not hit_in and not hit_menu
+        is_open = false
+
+  mut root_style = base_style
+  if root_style.width.mode.is_fit()
+    root_style.width = types::fixed_size(240.0)
+
+  edited = ti::text_input( mut ctx, input_id, mut input_state, placeholder, root_style)
+  if edited
+    is_open = true
+    changed = true
+
+  if is_open and #filtered > 0
+    default_menu = color::Color(0.12, 0.14, 0.20, 1.0)
+    default_hover = color::Color(0.22, 0.28, 0.38, 1.0)
+    default_border = color::Color(0.45, 0.72, 1.0, 1.0)
+    default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+
+    m_bg = if theme.menu_bg.is_some() then theme.menu_bg.value() else default_menu
+    i_hover = if theme.item_hover_bg.is_some() then theme.item_hover_bg.value() else default_hover
+    bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+    tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+    mut menu_w: double = 240.0
+    prev_in = ctx.node_rect(input_id)
+    if prev_in.is_some()
+      menu_w = prev_in.value().width.max(120.0)
+
+    menu_z = if base_style.z_index > 200 then base_style.z_index else 200
+    menu_style = types::LayoutStyle().with_size(types::fixed_size(menu_w), types::fit_size().with_bounds(0.0, theme.max_menu_height)).with_padding(types::uniform_padding(4.0)).with_gap(2.0).with_bg(m_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_z(menu_z)
+    placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, input_id, types::OverlaySide::Bottom, 0.0, 4.0)
+
+    ctx.open_overlay(menu_style, menu_id, placement, types::NodeOptions(menu_id, false, false, true))
+    i = 0
+    while i < #filtered
+      oid = "#{id}__opt_#{i}"
+      ost = ctx.interaction_state(oid)
+      obg = if ost.hovered then i_hover else m_bg
+      ostyle = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::Padding(10.0, 10.0, 6.0, 6.0)).with_bg(obg).with_radius(4.0)
+      ctx.open_row(ostyle, oid, types::NodeOptions(oid, true, true, true))
+      ctx.add_text(filtered[i], types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+      ctx.close_container()
+      i += 1
+    ctx.close_overlay()
+
+  changed

@@ -1,0 +1,177 @@
+-- Reusable immediate-mode ColorPicker widget with preset swatches and RGB
+-- sliders in an anchored overlay.
+
+realm color_picker
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./slider" as slider_w
+
+-- Visual theme configuration for ColorPicker.
+rune ColorPickerTheme
+  bg: color::Color?
+  menu_bg: color::Color?
+  border_color: color::Color?
+  text_color: color::Color?
+  corner_radius: double
+  font_size: double
+
+  constructor(bg: color::Color? = none, menu_bg: color::Color? = none, border_color: color::Color? = none, text_color: color::Color? = none, corner_radius: double = 6.0, font_size: double = 14.0)
+    @bg = bg
+    @menu_bg = menu_bg
+    @border_color = border_color
+    @text_color = text_color
+    @corner_radius = corner_radius
+    @font_size = font_size
+
+private hex_digit = (n: int) -> string
+  if n <= 0
+    return "0"
+  if n == 1
+    return "1"
+  if n == 2
+    return "2"
+  if n == 3
+    return "3"
+  if n == 4
+    return "4"
+  if n == 5
+    return "5"
+  if n == 6
+    return "6"
+  if n == 7
+    return "7"
+  if n == 8
+    return "8"
+  if n == 9
+    return "9"
+  if n == 10
+    return "A"
+  if n == 11
+    return "B"
+  if n == 12
+    return "C"
+  if n == 13
+    return "D"
+  if n == 14
+    return "E"
+  "F"
+
+private byte_to_hex = (v: int) -> string
+  mut c: int = v
+  if c < 0
+    c = 0
+  if c > 255
+    c = 255
+  "#{hex_digit(c / 16)}#{hex_digit(c % 16)}"
+
+-- Formats a Color's RGB channels as `#RRGGBB`.
+format_hex = (c: color::Color) -> string
+  cl = c.clamped()
+  "##{byte_to_hex(cl.red8())}#{byte_to_hex(cl.green8())}#{byte_to_hex(cl.blue8())}"
+
+private preset_colors = -> vector<color::Color>
+  mut p: vector<color::Color> = []
+  p.push(color::Color(0.92, 0.30, 0.32, 1.0))
+  p.push(color::Color(0.95, 0.56, 0.22, 1.0))
+  p.push(color::Color(0.94, 0.78, 0.24, 1.0))
+  p.push(color::Color(0.28, 0.74, 0.44, 1.0))
+  p.push(color::Color(0.22, 0.68, 0.76, 1.0))
+  p.push(color::Color(0.26, 0.56, 0.96, 1.0))
+  p.push(color::Color(0.54, 0.40, 0.94, 1.0))
+  p.push(color::Color(0.86, 0.36, 0.68, 1.0))
+  p.push(color::Color(0.96, 0.98, 1.0, 1.0))
+  p.push(color::Color(0.62, 0.68, 0.78, 1.0))
+  p.push(color::Color(0.28, 0.34, 0.44, 1.0))
+  p.push(color::Color(0.10, 0.12, 0.16, 1.0))
+  p
+
+-- Declares a color picker button with a swatch preview and an overlay containing
+-- preset swatches and RGB sliders. Returns true when `selected_color` changes.
+color_picker = ( mut ctx: tesela::InterfaceContext, id: string, mut selected_color: color::Color, mut is_open: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ColorPickerTheme = ColorPickerTheme()) -> bool
+  trig_id = "#{id}__trigger"
+  menu_id = "#{id}__menu"
+  trig_st = ctx.interaction_state(trig_id)
+  mut changed: bool = false
+
+  presets = preset_colors()
+  mut i: size_t = 0
+  while i < #presets
+    pst = ctx.interaction_state("#{id}__swatch_#{i}")
+    if pst.clicked
+      selected_color = presets[i]
+      changed = true
+    i += 1
+
+  if trig_st.clicked
+    is_open = not is_open
+
+  if is_open
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_escape()
+        is_open = false
+      k += 1
+    if is_open and fin.pointer_just_pressed
+      in_t = if ctx.node_rect(trig_id).is_some() then ctx.node_rect(trig_id).value().contains(fin.pointer_position) else false
+      in_m = if ctx.node_rect(menu_id).is_some() then ctx.node_rect(menu_id).value().contains(fin.pointer_position) else false
+      if not in_t and not in_m
+        is_open = false
+
+  default_bg = color::Color(0.14, 0.17, 0.24, 1.0)
+  default_menu = color::Color(0.11, 0.14, 0.20, 1.0)
+  default_border = color::Color(0.30, 0.37, 0.48, 1.0)
+  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  m_bg = if theme.menu_bg.is_some() then theme.menu_bg.value() else default_menu
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  mut trig_style = base_style
+  if trig_style.width.mode.is_fit()
+    trig_style.width = types::fixed_size(160.0)
+  trig_style = trig_style.with_padding(types::Padding(10.0, 10.0, 6.0, 6.0)).with_gap(10.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+
+  ctx.open_row(trig_style, trig_id, types::NodeOptions(trig_id, true, true, true))
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(22.0), types::fixed_size(22.0)).with_bg(selected_color).with_border(bc, 1.0).with_radius(4.0))
+  ctx.add_text(format_hex(selected_color), types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+  ctx.close_container()
+
+  if is_open
+    pop_z = if base_style.z_index > 200 then base_style.z_index else 200
+    pop_style = types::LayoutStyle().with_size(types::fixed_size(240.0), types::fit_size()).with_padding(types::uniform_padding(12.0)).with_gap(10.0).with_bg(m_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_z(pop_z)
+    placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, trig_id, types::OverlaySide::Bottom, 0.0, 4.0)
+
+    ctx.open_overlay(pop_style, menu_id, placement, types::NodeOptions(menu_id, false, false, true))
+
+    ctx.open_grid(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(6.0), types::GridConfig(size_t::from(6), 0.0))
+    i = 0
+    while i < #presets
+      sid = "#{id}__swatch_#{i}"
+      s_st = ctx.interaction_state(sid)
+      s_bc = if s_st.hovered or s_st.focused then tc else bc
+      s_style = types::LayoutStyle().with_size(types::fixed_size(28.0), types::fixed_size(24.0)).with_bg(presets[i]).with_border(s_bc, if s_st.hovered then 2.0 else 1.0).with_radius(4.0)
+      ctx.add_box(s_style, sid, types::NodeOptions(sid, true, true, true))
+      i += 1
+    ctx.close_container()
+
+    cl = selected_color.clamped()
+    mut r_val: double = (cl.red8()) as double
+    mut g_val: double = (cl.green8()) as double
+    mut b_val: double = (cl.blue8()) as double
+
+    c_r = slider_w::slider( mut ctx, "#{id}__r", mut r_val, 0.0, 255.0, 1.0, true, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+    c_g = slider_w::slider( mut ctx, "#{id}__g", mut g_val, 0.0, 255.0, 1.0, true, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+    c_b = slider_w::slider( mut ctx, "#{id}__b", mut b_val, 0.0, 255.0, 1.0, true, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+    if c_r or c_g or c_b
+      selected_color = color::Color(r_val / 255.0, g_val / 255.0, b_val / 255.0, selected_color.a)
+      changed = true
+
+    ctx.close_overlay()
+
+  changed

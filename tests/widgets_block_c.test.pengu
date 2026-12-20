@@ -1,0 +1,221 @@
+-- Tests for Bloque C advanced form & search widgets: search_input, combobox,
+-- multi_select, date_picker, and color_picker.
+
+realm widgets_block_c_test
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/text_input" as ti
+invoke "../src/widgets/search_input" as search_w
+invoke "../src/widgets/combobox" as combo_w
+invoke "../src/widgets/multi_select" as ms_w
+invoke "../src/widgets/date_picker" as date_w
+invoke "../src/widgets/color_picker" as cp_w
+
+test_search_input_clear_button = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut st = ti::TextInputState("query")
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  search_w::search_input( mut ctx, "q", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  clr_r = ctx.node_rect("q__clear").value()
+  cx = clr_r.x + clr_r.width * 0.5
+  cy = clr_r.y + clr_r.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(cx, cy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  search_w::search_input( mut ctx, "q", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(cx, cy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  search_w::search_input( mut ctx, "q", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = search_w::search_input( mut ctx, "q", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "clear button reports change")
+  test::equal(st.text, "", "search_input cleared text")
+
+test_combobox_filter_and_pick = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("Alpha")
+  opts.push("Beta")
+  opts.push("Gamma")
+  mut st = ti::TextInputState("am")
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  combo_w::combobox( mut ctx, "cb", opts, mut st, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Only "Gamma" matches "am" -> opt_0 is Gamma, opt_1 does not exist.
+  test::is_true(ctx.node_rect("cb__opt_0").is_some(), "filtered option 0 visible")
+  test::is_true(ctx.node_rect("cb__opt_1").is_none(), "non-matching options hidden")
+
+  or0 = ctx.node_rect("cb__opt_0").value()
+  ox = or0.x + or0.width * 0.5
+  oy = or0.y + or0.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(ox, oy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  combo_w::combobox( mut ctx, "cb", opts, mut st, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(ox, oy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  combo_w::combobox( mut ctx, "cb", opts, mut st, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = combo_w::combobox( mut ctx, "cb", opts, mut st, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "combobox pick reports change")
+  test::equal(st.text, "Gamma", "combobox selected Gamma")
+  test::is_false(open, "combobox closed after selection")
+
+test_multi_select_toggle_and_chip = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("Rust")
+  opts.push("Pengu")
+  mut sel_indices: vector<size_t> = []
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  ms_w::multi_select( mut ctx, "ms", opts, mut sel_indices, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  opt1 = ctx.node_rect("ms__opt_1").value()
+  ox = opt1.x + opt1.width * 0.5
+  oy = opt1.y + opt1.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0), types::FrameInput(types::Point(ox, oy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  ms_w::multi_select( mut ctx, "ms", opts, mut sel_indices, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0), types::FrameInput(types::Point(ox, oy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  ms_w::multi_select( mut ctx, "ms", opts, mut sel_indices, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = ms_w::multi_select( mut ctx, "ms", opts, mut sel_indices, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "multi_select reports change")
+  test::is_true(#sel_indices == 1 and sel_indices[0] == 1, "multi_select toggled option 1")
+  test::is_true(ctx.node_rect("ms__chip_1").is_some(), "selected option rendered as chip")
+
+test_date_picker_helpers_and_select = -> void
+  test::is_true(date_w::days_in_month(2024, 2) == 29, "2024 Feb has 29 days")
+  test::is_true(date_w::days_in_month(2026, 2) == 28, "2026 Feb has 28 days")
+  test::equal(date_w::format_date(date_w::DateValue(2026, 3, 5)), "2026-03-05", "ISO date format")
+
+  mut ctx = tesela::InterfaceContext()
+  mut dt = date_w::DateValue(2026, 3, 5)
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  date_w::date_picker( mut ctx, "dp", mut dt, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  d15 = ctx.node_rect("dp__day_15").value()
+  dx = d15.x + d15.width * 0.5
+  dy = d15.y + d15.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(dx, dy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  date_w::date_picker( mut ctx, "dp", mut dt, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(dx, dy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  date_w::date_picker( mut ctx, "dp", mut dt, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = date_w::date_picker( mut ctx, "dp", mut dt, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "date_picker reports change on day click")
+  test::is_true(dt.day == 15, "date_picker updated day to 15")
+  test::is_false(open, "date_picker closed after day selection")
+
+test_color_picker_swatch_and_hex = -> void
+  test::equal(cp_w::format_hex(color::Color(1.0, 0.0, 0.5, 1.0)), "#FF0080", "format_hex formats RGB")
+
+  mut ctx = tesela::InterfaceContext()
+  mut col = color::Color(0.0, 0.0, 0.0, 1.0)
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  cp_w::color_picker( mut ctx, "cp", mut col, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  sw0 = ctx.node_rect("cp__swatch_0").value()
+  sx = sw0.x + sw0.width * 0.5
+  sy = sw0.y + sw0.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(sx, sy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  cp_w::color_picker( mut ctx, "cp", mut col, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(sx, sy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  cp_w::color_picker( mut ctx, "cp", mut col, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = cp_w::color_picker( mut ctx, "cp", mut col, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "color_picker swatch click reports change")
+  test::is_true(col.r > 0.8, "color_picker picked red swatch")
+
+main = -> void
+  test_search_input_clear_button()
+  test_combobox_filter_and_pick()
+  test_multi_select_toggle_and_chip()
+  test_date_picker_helpers_and_select()
+  test_color_picker_swatch_and_hex()

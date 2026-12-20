@@ -1,0 +1,87 @@
+-- Reusable immediate-mode SearchInput widget with prefix indicator and
+-- one-click clear button built on Tesela's TextInput.
+
+realm search_input
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./text_input" as ti
+
+-- Visual theme configuration for SearchInput.
+rune SearchInputTheme
+  bg: color::Color?
+  focus_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  placeholder_color: color::Color?
+  icon_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  font_size: double
+
+  constructor(bg: color::Color? = none, focus_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, placeholder_color: color::Color? = none, icon_color: color::Color? = none, padding: types::Padding = types::Padding(10.0, 10.0, 8.0, 8.0), corner_radius: double = 8.0, border_width: double = 1.0, font_size: double = 15.0)
+    @bg = bg
+    @focus_bg = focus_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @placeholder_color = placeholder_color
+    @icon_color = icon_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @font_size = font_size
+
+-- Declares a search input with a leading prefix marker ("?") and a clear ("x")
+-- button shown when text is non-empty. Returns true if the query text changed.
+search_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: ti::TextInputState, placeholder: string = "Search...", base_style: types::LayoutStyle = types::LayoutStyle(), theme: SearchInputTheme = SearchInputTheme()) -> bool
+  clear_id = "#{id}__clear"
+  input_id = "#{id}__input"
+  clear_st = ctx.interaction_state(clear_id)
+  in_st = ctx.interaction_state(input_id)
+
+  mut changed: bool = false
+  if clear_st.clicked and not input_state.text.is_empty()
+    input_state.text = ""
+    input_state.cursor_char = 0
+    input_state.scroll_x = 0.0
+    changed = true
+
+  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
+  default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_focus = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_icon = color::Color(0.60, 0.68, 0.80, 1.0)
+  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+
+  bg = if in_st.focused then( if theme.focus_bg.is_some() then theme.focus_bg.value() else default_focus_bg) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
+  bc = if in_st.focused or in_st.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  ic = if theme.icon_color.is_some() then theme.icon_color.value() else default_icon
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  mut root_style = base_style
+  if root_style.width.mode.is_fit()
+    root_style.width = types::fixed_size(240.0)
+  root_style = root_style.with_padding(theme.padding).with_gap(8.0).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+
+  ctx.open_row(root_style, id)
+  ctx.add_text("?", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, ic, true))
+
+  inner_theme = ti::TextInputTheme(color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), theme.text_color, theme.placeholder_color, none, types::Padding(0.0, 0.0, 0.0, 0.0), 0.0, 0.0, theme.font_size)
+  edited = ti::text_input( mut ctx, input_id, mut input_state, placeholder, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), inner_theme)
+  if edited
+    changed = true
+
+  if not input_state.text.is_empty()
+    c_bg = if clear_st.hovered or clear_st.focused then color::Color(1.0, 1.0, 1.0, 0.16) else color::Color(0.0, 0.0, 0.0, 0.0)
+    c_bc = if clear_st.focused then tc else color::Color(0.0, 0.0, 0.0, 0.0)
+    c_style = types::LayoutStyle().with_padding(types::Padding(5.0, 5.0, 1.0, 1.0)).with_bg(c_bg).with_border(c_bc, 1.0).with_radius(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    ctx.open_row(c_style, clear_id, types::NodeOptions(clear_id, true, true, true))
+    ctx.add_text("x", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, ic, true))
+    ctx.close_container()
+
+  ctx.close_container()
+  changed

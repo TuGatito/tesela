@@ -1,0 +1,163 @@
+-- Reusable immediate-mode MultiSelect widget combining removable chips with
+-- an anchored overlay checklist menu.
+
+realm multi_select
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./badge" as badge_w
+
+-- Visual theme configuration for MultiSelect.
+rune MultiSelectTheme
+  bg: color::Color?
+  menu_bg: color::Color?
+  item_hover_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  placeholder_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  font_size: double
+  max_menu_height: double
+
+  constructor(bg: color::Color? = none, menu_bg: color::Color? = none, item_hover_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, placeholder_color: color::Color? = none, padding: types::Padding = types::Padding(8.0, 8.0, 6.0, 6.0), corner_radius: double = 6.0, font_size: double = 14.0, max_menu_height: double = 220.0)
+    @bg = bg
+    @menu_bg = menu_bg
+    @item_hover_bg = item_hover_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @placeholder_color = placeholder_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @max_menu_height = max_menu_height
+
+private contains_idx = (items: vector<size_t>, target: size_t) -> bool
+  mut i: size_t = 0
+  while i < #items
+    if items[i] == target
+      return true
+    i += 1
+  false
+
+private toggle_idx = ( mut items: vector<size_t>, target: size_t) -> void
+  mut out: vector<size_t> = []
+  mut found: bool = false
+  mut i: size_t = 0
+  while i < #items
+    if items[i] == target
+      found = true
+    else
+      out.push(items[i])
+    i += 1
+  if not found
+    out.push(target)
+  items = out
+
+-- Declares a multi-select dropdown showing chosen options as removable chips.
+-- Updates `selected_indices` and `is_open`, returning true when selection changes.
+multi_select = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<string>, mut selected_indices: vector<size_t>, mut is_open: bool, placeholder: string = "Select options...", base_style: types::LayoutStyle = types::LayoutStyle(), theme: MultiSelectTheme = MultiSelectTheme()) -> bool
+  trigger_id = "#{id}__trigger"
+  menu_id = "#{id}__menu"
+  trigger_st = ctx.interaction_state(trigger_id)
+  mut changed: bool = false
+
+  -- Check if any option row in the menu was clicked.
+  mut i: size_t = 0
+  while i < #options
+    ost = ctx.interaction_state("#{id}__opt_#{i}")
+    if ost.clicked
+      toggle_idx( mut selected_indices, i)
+      changed = true
+    i += 1
+
+  if #options == 0
+    is_open = false
+  else if trigger_st.clicked
+    is_open = not is_open
+
+  if is_open
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_escape()
+        is_open = false
+      k += 1
+    if is_open and fin.pointer_just_pressed
+      in_trig = if ctx.node_rect(trigger_id).is_some() then ctx.node_rect(trigger_id).value().contains(fin.pointer_position) else false
+      in_menu = if ctx.node_rect(menu_id).is_some() then ctx.node_rect(menu_id).value().contains(fin.pointer_position) else false
+      if not in_trig and not in_menu
+        is_open = false
+
+  default_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_menu = color::Color(0.11, 0.13, 0.19, 1.0)
+  default_hover = color::Color(0.20, 0.26, 0.36, 1.0)
+  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_focus = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_ph = color::Color(0.55, 0.62, 0.72, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  m_bg = if theme.menu_bg.is_some() then theme.menu_bg.value() else default_menu
+  i_hov = if theme.item_hover_bg.is_some() then theme.item_hover_bg.value() else default_hover
+  bc = if trigger_st.focused or is_open then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+  pc = if theme.placeholder_color.is_some() then theme.placeholder_color.value() else default_ph
+
+  mut trig_style = base_style
+  if trig_style.width.mode.is_fit()
+    trig_style.width = types::fixed_size(260.0)
+  trig_style = trig_style.with_padding(theme.padding).with_gap(6.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
+
+  ctx.open_row(trig_style, trigger_id, types::NodeOptions(trigger_id, true, true, true))
+
+  chips_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_gap(4.0).with_wrap(types::FlexWrap::Wrap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(chips_style)
+  mut any_sel: bool = false
+  i = 0
+  while i < #options
+    if contains_idx(selected_indices, i)
+      any_sel = true
+      if badge_w::chip( mut ctx, "#{id}__chip_#{i}", options[i], true, badge_w::BadgeVariant::Info)
+        toggle_idx( mut selected_indices, i)
+        changed = true
+    i += 1
+  if not any_sel
+    ctx.add_text(placeholder, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, pc, true))
+  ctx.close_container()
+
+  arrow = if is_open then "^" else "v"
+  ctx.add_text(arrow, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, tc, true))
+  ctx.close_container()
+
+  if is_open and #options > 0
+    mut menu_w: double = 260.0
+    prev_t = ctx.node_rect(trigger_id)
+    if prev_t.is_some()
+      menu_w = prev_t.value().width.max(140.0)
+
+    menu_z = if base_style.z_index > 200 then base_style.z_index else 200
+    menu_style = types::LayoutStyle().with_size(types::fixed_size(menu_w), types::fit_size().with_bounds(0.0, theme.max_menu_height)).with_padding(types::uniform_padding(4.0)).with_gap(2.0).with_bg(m_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_z(menu_z)
+    placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, trigger_id, types::OverlaySide::Bottom, 0.0, 4.0)
+
+    ctx.open_overlay(menu_style, menu_id, placement, types::NodeOptions(menu_id, false, false, true))
+    i = 0
+    while i < #options
+      oid = "#{id}__opt_#{i}"
+      ost = ctx.interaction_state(oid)
+      is_sel = contains_idx(selected_indices, i)
+      obg = if ost.hovered then i_hov else m_bg
+      ostyle = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::Padding(8.0, 8.0, 6.0, 6.0)).with_gap(8.0).with_bg(obg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+      ctx.open_row(ostyle, oid, types::NodeOptions(oid, true, true, true))
+      mark = if is_sel then "[x]" else "[ ]"
+      ctx.add_text(mark, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, if is_sel then default_focus else pc, true))
+      ctx.add_text(options[i], types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+      ctx.close_container()
+      i += 1
+    ctx.close_overlay()
+
+  changed
