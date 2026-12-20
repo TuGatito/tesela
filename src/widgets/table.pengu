@@ -143,6 +143,10 @@ table = ( mut ctx: tesela::InterfaceContext, id: string, columns: vector<TableCo
   body_style = types::LayoutStyle().with_size(types::percent_size(1.0), body_h).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll)
   ctx.open_column(body_style, "#{id}__body")
 
+  if selected_row.is_some() and selected_row.value() >= #rows
+    selected_row = none
+    changed = true
+
   mut r: size_t = 0
   while r < #rows
     row_id = "#{id}__row_#{r}"

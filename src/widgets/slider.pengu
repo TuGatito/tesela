@@ -119,9 +119,14 @@ slider = ( mut ctx: tesela::InterfaceContext, id: string, mut value: double, min
   lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, tc, true)
 
   mut est_w: double = if root_style.width.mode.is_fixed() then root_style.width.value else theme.default_width
+  max_lbl = if show_value then num_in::format_number(hi, decimals) else ""
+  min_lbl = if show_value then num_in::format_number(lo, decimals) else ""
+  mut reserved_lbl_w: double = 0.0
   if show_value
-    lbl_w = ctx.measure_text(lbl, lbl_cfg).total_width
-    est_w = (est_w - lbl_w - theme.gap).max(thumb_sz)
+    w_max = ctx.measure_text(max_lbl, lbl_cfg).total_width
+    w_min = ctx.measure_text(min_lbl, lbl_cfg).total_width
+    reserved_lbl_w = w_max.max(w_min).max(32.0)
+    est_w = (est_w - reserved_lbl_w - theme.gap).max(thumb_sz)
   mut track_w_px: double = est_w
   prev_tr = ctx.node_rect(track_id)
   if prev_tr.is_some()
@@ -141,7 +146,7 @@ slider = ( mut ctx: tesela::InterfaceContext, id: string, mut value: double, min
   ctx.close_container()
 
   if show_value
-    ctx.add_text(lbl, types::LayoutStyle(), lbl_cfg)
+    ctx.add_text(lbl, types::LayoutStyle().with_size(types::fixed_size(reserved_lbl_w), types::fit_size()), lbl_cfg)
 
   ctx.close_container()
   changed

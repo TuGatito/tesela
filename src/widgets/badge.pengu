@@ -82,8 +82,9 @@ chip = ( mut ctx: tesela::InterfaceContext, id: string, label: string, removable
   ctx.open_row(pill_style, id)
   ctx.add_text(label, types::LayoutStyle(), txt_cfg)
   if removable
-    btn_bg = if close_state.hovered then color::Color(1.0, 1.0, 1.0, 0.16) else color::Color(0.0, 0.0, 0.0, 0.0)
-    btn_style = types::LayoutStyle().with_padding(types::Padding(4.0, 4.0, 1.0, 1.0)).with_bg(btn_bg).with_radius(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    btn_bg = if close_state.hovered or close_state.focused then color::Color(1.0, 1.0, 1.0, 0.18) else color::Color(0.0, 0.0, 0.0, 0.0)
+    btn_bc = if close_state.focused then tc else color::Color(0.0, 0.0, 0.0, 0.0)
+    btn_style = types::LayoutStyle().with_padding(types::Padding(4.0, 4.0, 1.0, 1.0)).with_bg(btn_bg).with_border(btn_bc, if close_state.focused then 1.0 else 0.0).with_radius(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
     x_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true)
     ctx.open_row(btn_style, close_id, types::NodeOptions(close_id, true, true, true))
     ctx.add_text("x", types::LayoutStyle(), x_cfg)

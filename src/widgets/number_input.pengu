@@ -166,7 +166,7 @@ parse_number = (s: string) -> double?
   res = int_val + frac_val
   if neg then -res else res
 
-private filter_numeric_input = (raw: string, existing: string, cursor_char: size_t) -> string
+private filter_numeric_input = (raw: string, existing: string, cursor_char: size_t, allow_negative: bool) -> string
   raw_bytes = raw.bytes()
   mut has_dot: bool = existing.contains(".")
   mut has_minus: bool = existing.contains("-")
@@ -178,7 +178,7 @@ private filter_numeric_input = (raw: string, existing: string, cursor_char: size
     if b >= uint8_t::from(48) and b <= uint8_t::from(57)
       out = "#{out}#{raw.substring(i, i + 1)}"
       at_start = false
-    else if b == uint8_t::from(45) and at_start and not has_minus
+    else if b == uint8_t::from(45) and allow_negative and at_start and not has_minus
       out = "#{out}-"
       has_minus = true
       at_start = false
@@ -294,7 +294,7 @@ number_input = ( mut ctx: tesela::InterfaceContext, id: string, mut num_state: N
       k += 1
 
     if not fin.text_input.is_empty()
-      filtered = filter_numeric_input(fin.text_input, num_state.text, num_state.cursor_char)
+      filtered = filter_numeric_input(fin.text_input, num_state.text, num_state.cursor_char, lo < 0.0)
       if not filtered.is_empty()
         b_pos = byte_offset_at_char(num_state.text, num_state.cursor_char)
         num_state.text = "#{num_state.text.substring(0, b_pos)}#{filtered}#{num_state.text.substring(b_pos, #num_state.text)}"
@@ -359,7 +359,7 @@ number_input = ( mut ctx: tesela::InterfaceContext, id: string, mut num_state: N
   prev_rect_opt = ctx.node_rect(input_id)
   if prev_rect_opt.is_some()
     prev_rect = prev_rect_opt.value()
-    inner_w = (prev_rect.width - theme.padding.horizontal_sum()).max(0.0)
+    inner_w = (prev_rect.width - theme.padding.horizontal_sum() - theme.border_width * 2.0).max(0.0)
     inner_h = (prev_rect.height - theme.padding.vertical_sum()).max(0.0)
     caret_top = ((inner_h - line_h) * 0.5).max(0.0)
     if inner_w > 0.0
@@ -376,8 +376,9 @@ number_input = ( mut ctx: tesela::InterfaceContext, id: string, mut num_state: N
   root_style = root_style.with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
 
   btn_w = theme.button_width.max(24.0)
-  dec_style = types::LayoutStyle().with_size(types::fixed_size(btn_w), types::grow_size(1.0)).with_bg(dec_bg).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
-  inc_style = types::LayoutStyle().with_size(types::fixed_size(btn_w), types::grow_size(1.0)).with_bg(inc_bg).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  btn_pad = types::Padding(0.0, 0.0, theme.padding.top, theme.padding.bottom)
+  dec_style = types::LayoutStyle().with_size(types::fixed_size(btn_w), types::percent_size(1.0)).with_padding(btn_pad).with_bg(dec_bg).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  inc_style = types::LayoutStyle().with_size(types::fixed_size(btn_w), types::percent_size(1.0)).with_padding(btn_pad).with_bg(inc_bg).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   field_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(theme.padding).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
 
   ctx.open_row(root_style, id)

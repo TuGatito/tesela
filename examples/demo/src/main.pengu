@@ -163,7 +163,14 @@ main = -> void
       radio_w::radio_group( mut ctx, "crud_role", role_opts, mut role_idx, true)
 
       if btn::button( mut ctx, "save_btn", "Save Record")
-        saved_toast = true
+        if not item_name.text.is_empty()
+          if tbl_sel.is_some() and tbl_sel.value() < #tbl_rows
+            mut updated: vector<string> = []
+            updated.push(item_name.text)
+            updated.push(num_w::format_number(item_qty.value, 0))
+            updated.push(role_opts[role_idx])
+            tbl_rows[tbl_sel.value()] = updated
+          saved_toast = true
       card_w::end_card( mut ctx)
 
       card_w::begin_card( mut ctx, "crud_tbl_card", "Inventory", "Sortable Table + Status Alert", types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)))
