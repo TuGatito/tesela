@@ -8,12 +8,77 @@ realm renderer
 invoke "std/color"
 invoke "std/double"
 invoke "std/float"
+invoke "std/map"
 invoke "std/math"
 invoke "std/string"
 invoke "raylib_penguscript/native/raylib.d" as rl
 invoke "raylib_penguscript/src/penguray" as penguray
 invoke "../../../src/types" as types
 invoke "../../../src/commands" as commands
+
+-- Optional retained font, texture registry, and text-width cache for
+-- production Raylib apps using custom TTF fonts and `image_view`.
+rune RaylibAssets
+  font: penguray::FontHandle?
+  font_spacing: double
+  textures: map<string, penguray::TextureHandle>
+  measure_cache: map<string, double>
+
+  constructor(font: penguray::FontHandle? = none, font_spacing: double = 1.0)
+    @font = font
+    @font_spacing = font_spacing
+    @textures = map<string, penguray::TextureHandle> {}
+    @measure_cache = map<string, double> {}
+
+enchanting RaylibAssets
+  -- Registers a loaded Raylib texture under `texture_id` for `image_view`.
+  mut register_texture = (texture_id: string, tex: penguray::TextureHandle) -> void
+    if texture_id in @textures
+      @textures[texture_id] = tex
+    else
+      _ = @textures.insert(texture_id, tex)
+
+  -- Measures text width using the custom TTF font (if set) or Raylib default,
+  -- caching results up to 2,048 entries to minimize FFI overhead.
+  mut measure_width = (text: string, font_size: double) -> double
+    key = "#{math::round(font_size).to_int().value()}|#{text}"
+    cached = @measure_cache.get(key)
+    if cached.is_some()
+      return cached.value()
+    mut w: double = 0.0
+    if @font.is_some()
+      sz = penguray::measure_text_ex(@font.value(), text, float::from(font_size.max(1.0)), float::from(@font_spacing))
+      w = sz.x as double
+    else
+      w = (penguray::measure_text(text, math::round(font_size.max(1.0)).to_int().value())) as double
+    if #@measure_cache >= 2048
+      @measure_cache.clear()
+    _ = @measure_cache.insert(key, w)
+    w
+
+-- Blits a Raylib texture inside `dest` honoring `contain`, `cover`, or `stretch`.
+private draw_texture_fit = (scoped: ref<penguray::FrameGuard>, tex: penguray::TextureHandle, dest: types::Rect, fit_mode: string, opacity: double) -> void
+  tw = (tex.width()) as double
+  th = (tex.height()) as double
+  if tw <= 0.0 or th <= 0.0 or dest.width <= 0.0 or dest.height <= 0.0
+    return
+
+  tint = rl::Color(uint8_t::from(255), uint8_t::from(255), uint8_t::from(255), uint8_t::from(math::round(opacity.clamp(0.0, 1.0) * 255.0).to_int().value()))
+  mut src = rl::Rectangle(float::from(0.0), float::from(0.0), float::from(tw), float::from(th))
+  mut dst = to_raylib_rect(dest)
+
+  if fit_mode == "contain"
+    scale = (dest.width / tw).min(dest.height / th)
+    dw = tw * scale
+    dh = th * scale
+    dst = rl::Rectangle(float::from(dest.x + (dest.width - dw) * 0.5), float::from(dest.y + (dest.height - dh) * 0.5), float::from(dw), float::from(dh))
+  else if fit_mode == "cover"
+    scale = (dest.width / tw).max(dest.height / th)
+    sw = dest.width / scale
+    sh = dest.height / scale
+    src = rl::Rectangle(float::from((tw - sw) * 0.5), float::from((th - sh) * 0.5), float::from(sw), float::from(sh))
+
+  tex.draw_pro(scoped, src, dst, rl::Vector2(float::from(0.0), float::from(0.0)), float::from(0.0), tint)
 
 -- Converts a Tesela color::Color and effective opacity into a Raylib Color.
 to_raylib_color = (c: color::Color, opacity: double) -> rl::Color
@@ -169,6 +234,136 @@ build_env = (window: ref<penguray::Window>) -> types::LayoutEnvironment
 -- Applies Tesela's requested CursorKind to an active penguray Window.
 apply_cursor = (window: ref<penguray::Window>, kind: types::CursorKind) -> void
   window.set_mouse_cursor(kind.to_int())
+
+-- Executes a single Tesela render command using optional TTF font and texture registry.
+private draw_command_with_assets = (scoped: ref<penguray::FrameGuard>, cmd: commands::RenderCommand, assets: RaylibAssets) -> void
+  bg_opt = cmd.as_rectangle()
+  if bg_opt.is_some()
+    bg = bg_opt.value()
+    rl_rect = to_raylib_rect(bg.rect)
+    rl_col = to_raylib_color(bg.color, bg.opacity)
+    if bg.corner_radius > 0.0
+      scoped.draw_rectangle_rounded(rl_rect, compute_roundness(bg.corner_radius, bg.rect), 8, rl_col)
+    else
+      scoped.draw_rectangle(rl_rect, rl_col)
+    return
+
+  border_opt = cmd.as_border()
+  if border_opt.is_some()
+    border = border_opt.value()
+    rl_rect = to_raylib_rect(border.rect)
+    rl_col = to_raylib_color(border.color, border.opacity)
+    if border.corner_radius > 0.0
+      scoped.draw_rectangle_rounded_lines(rl_rect, compute_roundness(border.corner_radius, border.rect), 8, float::from(border.width), rl_col)
+    else
+      scoped.draw_rectangle_lines(rl_rect, float::from(border.width), rl_col)
+    return
+
+  line_opt = cmd.as_line()
+  if line_opt.is_some()
+    ln = line_opt.value()
+    rl_col = to_raylib_color(ln.color, ln.opacity)
+    p_start = rl::Vector2(float::from(ln.start.x), float::from(ln.start.y))
+    p_end = rl::Vector2(float::from(ln.end.x), float::from(ln.end.y))
+    scoped.draw_line_ex(p_start, p_end, float::from(ln.thickness.max(0.5)), rl_col)
+    return
+
+  text_opt = cmd.as_text()
+  if text_opt.is_some()
+    txt = text_opt.value()
+    rl_col = to_raylib_color(txt.color, txt.opacity)
+    if assets.font.is_some()
+      penguray::draw_text_ex(scoped, assets.font.value(), txt.text, rl::Vector2(float::from(txt.position.x), float::from(txt.position.y)), float::from(txt.font_size.max(1.0)), float::from(assets.font_spacing), rl_col)
+    else
+      tx = math::round(txt.position.x).to_int().value()
+      ty = math::round(txt.position.y).to_int().value()
+      tsize = math::round(txt.font_size.max(1.0)).to_int().value()
+      scoped.draw_text(txt.text, tx, ty, tsize, rl_col)
+    return
+
+  custom_opt = cmd.as_custom()
+  if custom_opt.is_some()
+    cust = custom_opt.value()
+    if cust.identifier == "image"
+      parts = cust.payload.split("|")
+      fit_mode = if #parts >= 2 then parts[0] else "contain"
+      tex_id = if #parts >= 2 then parts[1] else cust.payload
+      tex_opt = assets.textures.get(tex_id)
+      if tex_opt.is_some()
+        draw_texture_fit(scoped, tex_opt.value(), cust.rect, fit_mode, cust.opacity)
+      else
+        rl_rect = to_raylib_rect(cust.rect)
+        bg = to_raylib_color(color::Color(0.14, 0.18, 0.25, 1.0), cust.opacity)
+        bc = to_raylib_color(color::Color(0.32, 0.42, 0.58, 1.0), cust.opacity)
+        scoped.draw_rectangle(rl_rect, bg)
+        scoped.draw_rectangle_lines(rl_rect, float::from(1.0), bc)
+        tx = math::round(cust.rect.x + 8.0).to_int().value()
+        ty = math::round(cust.rect.y + 8.0).to_int().value()
+        scoped.draw_text(cust.payload, tx, ty, 12, to_raylib_color(color::Color(0.76, 0.84, 0.96, 1.0), cust.opacity))
+
+-- Executes render commands using optional custom TTF font and texture registry.
+render_commands_with_assets = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::RenderCommand>, vp_w: int, vp_h: int, assets: RaylibAssets) -> void
+  has_vp = vp_w > 0 and vp_h > 0
+  mut i: size_t = 0
+  while i < #cmds
+    first_clip = cmds[i].clip_rect
+    mut clip_x = math::floor(first_clip.x).to_int().value()
+    mut clip_y = math::floor(first_clip.y).to_int().value()
+    mut clip_r = math::ceil(first_clip.x + first_clip.width).to_int().value()
+    mut clip_b = math::ceil(first_clip.y + first_clip.height).to_int().value()
+
+    if has_vp
+      if clip_x < 0
+        clip_x = 0
+      if clip_y < 0
+        clip_y = 0
+      if clip_r > vp_w
+        clip_r = vp_w
+      if clip_b > vp_h
+        clip_b = vp_h
+
+    clip_w = clip_r - clip_x
+    clip_h = clip_b - clip_y
+    if clip_w <= 0 or clip_h <= 0
+      i += 1
+      continue
+
+    start_i = i
+    mut end_i = i + 1
+    while end_i < #cmds
+      nc = cmds[end_i].clip_rect
+      mut nx = math::floor(nc.x).to_int().value()
+      mut ny = math::floor(nc.y).to_int().value()
+      mut nr = math::ceil(nc.x + nc.width).to_int().value()
+      mut nb = math::ceil(nc.y + nc.height).to_int().value()
+      if has_vp
+        if nx < 0
+          nx = 0
+        if ny < 0
+          ny = 0
+        if nr > vp_w
+          nr = vp_w
+        if nb > vp_h
+          nb = vp_h
+      if nx == clip_x and ny == clip_y and nr == clip_r and nb == clip_b
+        end_i += 1
+      else
+        break
+
+    covers_full = has_vp and clip_x == 0 and clip_y == 0 and clip_w >= vp_w and clip_h >= vp_h
+    if covers_full
+      mut k = start_i
+      while k < end_i
+        draw_command_with_assets(frame, cmds[k], assets)
+        k += 1
+    else
+      draw_batch = (scoped: ref<penguray::FrameGuard>) -> void
+        mut k = start_i
+        while k < end_i
+          draw_command_with_assets(scoped, cmds[k], assets)
+          k += 1
+      penguray::with_scissor(frame, clip_x, clip_y, clip_w, clip_h, draw_batch)
+    i = end_i
 
 -- Executes a single Tesela render command against an active scissor FrameGuard.
 private draw_command = (scoped: ref<penguray::FrameGuard>, cmd: commands::RenderCommand) -> void

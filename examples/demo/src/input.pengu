@@ -47,6 +47,13 @@ set_clipboard = (window: ref<penguray::Window>, text: string) -> void
 get_clipboard = -> string
   penguray::Window::clipboard_text()
 
+-- Returns file paths dropped onto the window this frame (empty if none).
+poll_dropped_files = -> vector<string>
+  if penguray::is_file_dropped()
+    return penguray::load_dropped_files()
+  empty: vector<string> = []
+  empty
+
 private pressed_or_repeat = (window: ref<penguray::Window>, key: rl::KeyboardKey, key_id: int, dt: double, mut state: InputState) -> bool
   if window.key_pressed(key)
     state.repeat_key_id = key_id
@@ -72,11 +79,16 @@ poll_frame_input_ex = (window: ref<penguray::Window>, mut state: InputState) -> 
     state.elapsed_secs += dt
 
   mpos = window.mouse_position()
-  mx = mpos.x as double
-  my = mpos.y as double
+  mut mx = mpos.x as double
+  mut my = mpos.y as double
+  touch_active = penguray::Window::touch_count() > 0
+  if touch_active
+    tpos = window.touch_position(0)
+    mx = tpos.x as double
+    my = tpos.y as double
   wheel = window.mouse_wheel_v()
 
-  left_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_LEFT)
+  left_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_LEFT) or touch_active
   left_pressed = window.mouse_button_pressed(rl::MouseButton::MOUSE_BUTTON_LEFT)
   left_released = window.mouse_button_released(rl::MouseButton::MOUSE_BUTTON_LEFT)
   right_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_RIGHT)

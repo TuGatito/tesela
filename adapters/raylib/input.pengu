@@ -1,0 +1,157 @@
+-- Raylib input adapter converting penguray Window state into Tesela FrameInput.
+--
+-- Supports:
+-- - Primary & secondary (right-click) pointer buttons
+-- - Real double-click detection via InputState
+-- - Shift and Ctrl modifiers
+-- - Key repeat for navigation and editing keys
+-- - Full Unicode UTF-8 text input via `penguray::text_from_codepoint`
+-- - System clipboard paste on Ctrl+V (`penguray::Window::clipboard_text`)
+
+realm input_adapter
+
+invoke "std/double"
+invoke "std/string"
+invoke "raylib_penguscript/native/raylib.d" as rl
+invoke "raylib_penguscript/src/penguray" as penguray
+invoke "../../src/types" as types
+
+-- Retained input helper state for double-click and key-repeat across frames.
+rune InputState
+  elapsed_secs: double
+  last_click_time: double
+  last_click_x: double
+  last_click_y: double
+  double_click_window: double
+  double_click_radius: double
+  repeat_key_id: int
+  repeat_timer: double
+  repeat_started: bool
+
+  constructor(double_click_window: double = 0.35, double_click_radius: double = 6.0)
+    @elapsed_secs = 0.0
+    @last_click_time = -10.0
+    @last_click_x = -10000.0
+    @last_click_y = -10000.0
+    @double_click_window = double_click_window.max(0.05)
+    @double_click_radius = double_click_radius.max(1.0)
+    @repeat_key_id = -1
+    @repeat_timer = 0.0
+    @repeat_started = false
+
+-- Copies `text` to the host operating system clipboard.
+set_clipboard = (window: ref<penguray::Window>, text: string) -> void
+  window.set_clipboard_text(text)
+
+-- Reads the current host operating system clipboard text.
+get_clipboard = -> string
+  penguray::Window::clipboard_text()
+
+-- Returns file paths dropped onto the window this frame (empty if none).
+poll_dropped_files = -> vector<string>
+  if penguray::is_file_dropped()
+    return penguray::load_dropped_files()
+  empty: vector<string> = []
+  empty
+
+private pressed_or_repeat = (window: ref<penguray::Window>, key: rl::KeyboardKey, key_id: int, dt: double, mut state: InputState) -> bool
+  if window.key_pressed(key)
+    state.repeat_key_id = key_id
+    state.repeat_timer = 0.40
+    state.repeat_started = false
+    return true
+  if window.key_down(key) and state.repeat_key_id == key_id
+    state.repeat_timer -= dt
+    if state.repeat_timer <= 0.0
+      state.repeat_timer = 0.045
+      state.repeat_started = true
+      return true
+  else if state.repeat_key_id == key_id
+    state.repeat_key_id = -1
+    state.repeat_started = false
+  false
+
+-- Captures full mouse, wheel, modifier, key-repeat, double-click, UTF-8 text,
+-- and Ctrl+V clipboard state from an active penguray Window.
+poll_frame_input_ex = (window: ref<penguray::Window>, mut state: InputState) -> types::FrameInput
+  dt = (penguray::frame_time()) as double
+  if dt > 0.0
+    state.elapsed_secs += dt
+
+  mpos = window.mouse_position()
+  mut mx = mpos.x as double
+  mut my = mpos.y as double
+  touch_active = penguray::Window::touch_count() > 0
+  if touch_active
+    tpos = window.touch_position(0)
+    mx = tpos.x as double
+    my = tpos.y as double
+  wheel = window.mouse_wheel_v()
+
+  left_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_LEFT) or touch_active
+  left_pressed = window.mouse_button_pressed(rl::MouseButton::MOUSE_BUTTON_LEFT)
+  left_released = window.mouse_button_released(rl::MouseButton::MOUSE_BUTTON_LEFT)
+  right_down = window.mouse_button_down(rl::MouseButton::MOUSE_BUTTON_RIGHT)
+  right_pressed = window.mouse_button_pressed(rl::MouseButton::MOUSE_BUTTON_RIGHT)
+  right_released = window.mouse_button_released(rl::MouseButton::MOUSE_BUTTON_RIGHT)
+
+  mut is_double_click: bool = false
+  if left_pressed
+    dx = (mx - state.last_click_x).abs()
+    dy = (my - state.last_click_y).abs()
+    elapsed_since = state.elapsed_secs - state.last_click_time
+    if elapsed_since >= 0.0 and elapsed_since <= state.double_click_window and dx <= state.double_click_radius and dy <= state.double_click_radius
+      is_double_click = true
+      state.last_click_time = -10.0
+    else
+      state.last_click_time = state.elapsed_secs
+      state.last_click_x = mx
+      state.last_click_y = my
+
+  shift_held = window.key_down(rl::KeyboardKey::KEY_LEFT_SHIFT) or window.key_down(rl::KeyboardKey::KEY_RIGHT_SHIFT)
+  ctrl_held = window.key_down(rl::KeyboardKey::KEY_LEFT_CONTROL) or window.key_down(rl::KeyboardKey::KEY_RIGHT_CONTROL)
+
+  mut keys: vector<types::KeyEvent> = []
+  if window.key_pressed(rl::KeyboardKey::KEY_TAB)
+    keys.push(types::KeyEvent(types::KeyCode::Tab, shift_held, ctrl_held))
+  if window.key_pressed(rl::KeyboardKey::KEY_ENTER)
+    keys.push(types::KeyEvent(types::KeyCode::Enter, shift_held, ctrl_held))
+  if window.key_pressed(rl::KeyboardKey::KEY_SPACE)
+    keys.push(types::KeyEvent(types::KeyCode::Space, shift_held, ctrl_held))
+  if window.key_pressed(rl::KeyboardKey::KEY_ESCAPE)
+    keys.push(types::KeyEvent(types::KeyCode::Escape, shift_held, ctrl_held))
+  if pressed_or_repeat(window, rl::KeyboardKey::KEY_UP, 1, dt, mut state)
+    keys.push(types::KeyEvent(types::KeyCode::Up, shift_held, ctrl_held))
+  if pressed_or_repeat(window, rl::KeyboardKey::KEY_DOWN, 2, dt, mut state)
+    keys.push(types::KeyEvent(types::KeyCode::Down, shift_held, ctrl_held))
+  if pressed_or_repeat(window, rl::KeyboardKey::KEY_LEFT, 3, dt, mut state)
+    keys.push(types::KeyEvent(types::KeyCode::Left, shift_held, ctrl_held))
+  if pressed_or_repeat(window, rl::KeyboardKey::KEY_RIGHT, 4, dt, mut state)
+    keys.push(types::KeyEvent(types::KeyCode::Right, shift_held, ctrl_held))
+  if window.key_pressed(rl::KeyboardKey::KEY_HOME)
+    keys.push(types::KeyEvent(types::KeyCode::Home, shift_held, ctrl_held))
+  if window.key_pressed(rl::KeyboardKey::KEY_END)
+    keys.push(types::KeyEvent(types::KeyCode::End, shift_held, ctrl_held))
+  if pressed_or_repeat(window, rl::KeyboardKey::KEY_BACKSPACE, 5, dt, mut state)
+    keys.push(types::KeyEvent(types::KeyCode::Backspace, shift_held, ctrl_held))
+  if pressed_or_repeat(window, rl::KeyboardKey::KEY_DELETE, 6, dt, mut state)
+    keys.push(types::KeyEvent(types::KeyCode::Delete, shift_held, ctrl_held))
+
+  mut clipboard_txt = ""
+  if ctrl_held and window.key_pressed(rl::KeyboardKey::KEY_V)
+    clipboard_txt = penguray::Window::clipboard_text()
+
+  mut typed = ""
+  mut cp = window.char_pressed()
+  while cp > 0
+    if cp >= 32 and cp <= 1114111
+      ch = penguray::text_from_codepoint(cp)
+      typed = "#{typed}#{ch}"
+    cp = window.char_pressed()
+
+  types::FrameInput(types::Point(mx, my), left_down, left_pressed, left_released, types::Point(-(wheel.x as double) * 32.0, -(wheel.y as double) * 32.0), keys, typed, right_down, right_pressed, right_released, is_double_click, clipboard_txt)
+
+-- Convenience wrapper for callers that do not keep an `InputState`.
+poll_frame_input = (window: ref<penguray::Window>) -> types::FrameInput
+  mut tmp = InputState()
+  poll_frame_input_ex(window, mut tmp)
