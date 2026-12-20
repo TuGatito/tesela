@@ -1,0 +1,177 @@
+-- Reusable immediate-mode MenuBar and ContextMenu overlay widgets built on Tesela.
+
+realm menu
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single menu item or horizontal separator.
+rune MenuItem
+  label: string
+  is_separator: bool
+  disabled: bool
+
+  constructor(label: string = "", is_separator: bool = false, disabled: bool = false)
+    @label = label
+    @is_separator = is_separator
+    @disabled = disabled
+
+-- Identifies a menu item triggered inside a MenuBar.
+rune MenuAction
+  menu_index: size_t
+  item_index: size_t
+
+  constructor(menu_index: size_t = 0, item_index: size_t = 0)
+    @menu_index = menu_index
+    @item_index = item_index
+
+-- Visual theme configuration for MenuBar and ContextMenu.
+rune MenuTheme
+  bar_bg: color::Color?
+  menu_bg: color::Color?
+  hover_bg: color::Color?
+  border_color: color::Color?
+  separator_color: color::Color?
+  text_color: color::Color?
+  disabled_text_color: color::Color?
+  corner_radius: double
+  font_size: double
+  menu_width: double
+
+  constructor(bar_bg: color::Color? = none, menu_bg: color::Color? = none, hover_bg: color::Color? = none, border_color: color::Color? = none, separator_color: color::Color? = none, text_color: color::Color? = none, disabled_text_color: color::Color? = none, corner_radius: double = 6.0, font_size: double = 14.0, menu_width: double = 190.0)
+    @bar_bg = bar_bg
+    @menu_bg = menu_bg
+    @hover_bg = hover_bg
+    @border_color = border_color
+    @separator_color = separator_color
+    @text_color = text_color
+    @disabled_text_color = disabled_text_color
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @menu_width = menu_width
+
+-- Displays a floating context menu anchored to `anchor_id` when `is_open` is
+-- true. Returns the clicked item index (or `none`).
+context_menu = ( mut ctx: tesela::InterfaceContext, id: string, anchor_id: string, items: vector<MenuItem>, mut is_open: bool, side: types::OverlaySide = types::OverlaySide::Bottom, theme: MenuTheme = MenuTheme()) -> size_t?
+  if not is_open or #items == 0
+    return none
+
+  mut picked: size_t? = none
+  mut i: size_t = 0
+  while i < #items
+    item = items[i]
+    if not item.is_separator and not item.disabled
+      if ctx.interaction_state("#{id}__item_#{i}").clicked
+        picked = i
+        is_open = false
+        break
+    i += 1
+
+  if not is_open
+    return picked
+
+  fin = ctx.current_input()
+  mut k: size_t = 0
+  while k < #fin.key_events
+    if fin.key_events[k].key.is_escape()
+      is_open = false
+    k += 1
+  if is_open and fin.pointer_just_pressed
+    mr = ctx.node_rect(id)
+    ar = ctx.node_rect(anchor_id)
+    in_m = if mr.is_some() then mr.value().contains(fin.pointer_position) else false
+    in_a = if ar.is_some() then ar.value().contains(fin.pointer_position) else false
+    if not in_m and not in_a
+      is_open = false
+
+  if not is_open
+    return none
+
+  default_menu = color::Color(0.12, 0.14, 0.20, 1.0)
+  default_hov = color::Color(0.22, 0.28, 0.38, 1.0)
+  default_bc = color::Color(0.32, 0.40, 0.54, 1.0)
+  default_sep = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_dis = color::Color(0.50, 0.56, 0.66, 1.0)
+
+  m_bg = if theme.menu_bg.is_some() then theme.menu_bg.value() else default_menu
+  hov = if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  sc = if theme.separator_color.is_some() then theme.separator_color.value() else default_sep
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+  dtc = if theme.disabled_text_color.is_some() then theme.disabled_text_color.value() else default_dis
+
+  menu_style = types::LayoutStyle().with_size(types::fixed_size(theme.menu_width), types::fit_size()).with_padding(types::uniform_padding(4.0)).with_gap(2.0).with_bg(m_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_z(210)
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, anchor_id, side, 0.0, 4.0)
+
+  ctx.open_overlay(menu_style, id, placement, types::NodeOptions(id, false, false, true))
+  i = 0
+  while i < #items
+    item = items[i]
+    if item.is_separator
+      ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(1.0)).with_bg(sc))
+    else
+      iid = "#{id}__item_#{i}"
+      ist = ctx.interaction_state(iid)
+      ibg = if not item.disabled and(ist.hovered or ist.focused) then hov else m_bg
+      itc = if item.disabled then dtc else tc
+      istyle = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(10.0, 10.0, 6.0, 6.0)).with_bg(ibg).with_radius(4.0)
+      ctx.open_row(istyle, iid, types::NodeOptions(iid, not item.disabled, not item.disabled, true))
+      ctx.add_text(item.label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, itc, true))
+      ctx.close_container()
+    i += 1
+  ctx.close_overlay()
+  none
+
+-- Declares a horizontal menu bar whose titles open anchored dropdown menus.
+-- Returns `MenuAction(menu_index, item_index)` if an item was clicked.
+menu_bar = ( mut ctx: tesela::InterfaceContext, id: string, titles: vector<string>, menus: vector<vector<MenuItem>>, mut open_menu: size_t?, base_style: types::LayoutStyle = types::LayoutStyle(), theme: MenuTheme = MenuTheme()) -> MenuAction?
+  default_bar = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_hov = color::Color(0.20, 0.25, 0.34, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_tc = color::Color(0.92, 0.95, 1.0, 1.0)
+
+  b_bg = if theme.bar_bg.is_some() then theme.bar_bg.value() else default_bar
+  hov = if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+
+  mut bar_style = base_style.with_padding(types::Padding(6.0, 6.0, 3.0, 3.0)).with_gap(4.0).with_bg(b_bg).with_border(bc, 1.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  if bar_style.width.mode.is_fit()
+    bar_style.width = types::percent_size(1.0)
+
+  mut action: MenuAction? = none
+  ctx.open_row(bar_style, id)
+
+  mut i: size_t = 0
+  while i < #titles
+    tid = "#{id}__title_#{i}"
+    tst = ctx.interaction_state(tid)
+    is_open = open_menu.is_some() and open_menu.value() == i
+
+    if tst.clicked
+      if is_open
+        open_menu = none
+      else
+        open_menu = i
+
+    tbg = if is_open or tst.hovered or tst.focused then hov else color::Color(0.0, 0.0, 0.0, 0.0)
+    tstyle = types::LayoutStyle().with_padding(types::Padding(10.0, 10.0, 5.0, 5.0)).with_bg(tbg).with_radius(4.0)
+    ctx.open_row(tstyle, tid, types::NodeOptions(tid, true, true, true))
+    ctx.add_text(titles[i], types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+    ctx.close_container()
+
+    if open_menu.is_some() and open_menu.value() == i and i < #menus
+      mut m_open: bool = true
+      picked = context_menu( mut ctx, "#{id}__menu_#{i}", tid, menus[i], mut m_open, types::OverlaySide::Bottom, theme)
+      if picked.is_some()
+        action = MenuAction(i, picked.value())
+        open_menu = none
+      else if not m_open
+        open_menu = none
+    i += 1
+
+  ctx.close_container()
+  action

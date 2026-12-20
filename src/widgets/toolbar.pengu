@@ -1,0 +1,48 @@
+-- Reusable immediate-mode Toolbar container and vertical separator built on Tesela.
+
+realm toolbar
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Toolbar.
+rune ToolbarTheme
+  bg: color::Color?
+  border_color: color::Color?
+  separator_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  gap: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, separator_color: color::Color? = none, padding: types::Padding = types::Padding(10.0, 10.0, 6.0, 6.0), corner_radius: double = 8.0, border_width: double = 1.0, gap: double = 6.0)
+    @bg = bg
+    @border_color = border_color
+    @separator_color = separator_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @gap = gap
+
+-- Opens a horizontal toolbar container. Pair with `end_toolbar(mut ctx)`.
+begin_toolbar = ( mut ctx: tesela::InterfaceContext, id: string, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ToolbarTheme = ToolbarTheme()) -> void
+  default_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_border = color::Color(0.24, 0.30, 0.42, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+
+  mut bar_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  if bar_style.width.mode.is_fit()
+    bar_style.width = types::percent_size(1.0)
+  ctx.open_row(bar_style, id)
+
+-- Emits a subtle vertical divider line between groups of toolbar actions.
+toolbar_separator = ( mut ctx: tesela::InterfaceContext, height: double = 22.0, theme: ToolbarTheme = ToolbarTheme()) -> void
+  sc = if theme.separator_color.is_some() then theme.separator_color.value() else color::Color(0.28, 0.34, 0.46, 1.0)
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(1.0), types::fixed_size(height)).with_bg(sc))
+
+-- Closes the toolbar container opened by `begin_toolbar`.
+end_toolbar = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()

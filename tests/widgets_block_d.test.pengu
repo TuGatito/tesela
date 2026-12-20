@@ -1,0 +1,177 @@
+-- Tests for Bloque D navigation & app shell widgets: breadcrumb, accordion,
+-- drawer, toolbar, context_menu, and menu_bar.
+
+realm widgets_block_d_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/breadcrumb" as bc_w
+invoke "../src/widgets/accordion" as acc_w
+invoke "../src/widgets/drawer" as drw_w
+invoke "../src/widgets/toolbar" as tb_w
+invoke "../src/widgets/menu" as menu_w
+invoke "../src/widgets/button" as btn_w
+
+test_breadcrumb_click = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut segs: vector<string> = []
+  segs.push("Home")
+  segs.push("Users")
+  segs.push("Edit")
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  bc_w::breadcrumb( mut ctx, "bc", segs)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  s0 = ctx.node_rect("bc__seg_0").value()
+  sx = s0.x + s0.width * 0.5
+  sy = s0.y + s0.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(sx, sy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  bc_w::breadcrumb( mut ctx, "bc", segs)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(sx, sy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  bc_w::breadcrumb( mut ctx, "bc", segs)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  clicked = bc_w::breadcrumb( mut ctx, "bc", segs)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(clicked.is_some() and clicked.value() == 0, "breadcrumb clicked segment 0")
+
+test_accordion_toggle = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut expanded: bool = false
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(300.0), types::fit_size()), "root")
+  if acc_w::begin_accordion( mut ctx, "acc", "Details", mut expanded)
+    ctx.add_text("Hidden content")
+    acc_w::end_accordion( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("acc__body").is_none(), "collapsed accordion hides body")
+  hdr = ctx.node_rect("acc__header").value()
+  hx = hdr.x + hdr.width * 0.5
+  hy = hdr.y + hdr.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(hx, hy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(300.0), types::fit_size()), "root")
+  if acc_w::begin_accordion( mut ctx, "acc", "Details", mut expanded)
+    ctx.add_text("Hidden content")
+    acc_w::end_accordion( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(hx, hy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(300.0), types::fit_size()), "root")
+  if acc_w::begin_accordion( mut ctx, "acc", "Details", mut expanded)
+    ctx.add_text("Hidden content")
+    acc_w::end_accordion( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(300.0), types::fit_size()), "root")
+  if acc_w::begin_accordion( mut ctx, "acc", "Details", mut expanded)
+    ctx.add_text("Hidden content")
+    acc_w::end_accordion( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(expanded, "accordion expanded on header click")
+  test::is_true(ctx.node_rect("acc__body").is_some(), "expanded accordion shows body")
+
+test_drawer_and_toolbar = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(800.0, 500.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  tb_w::begin_toolbar( mut ctx, "tb")
+  btn_w::button( mut ctx, "tb_new", "New")
+  tb_w::toolbar_separator( mut ctx)
+  btn_w::button( mut ctx, "tb_del", "Delete")
+  tb_w::end_toolbar( mut ctx)
+  if drw_w::begin_drawer( mut ctx, "side", "Inspector", mut open)
+    ctx.add_text("Drawer body")
+    drw_w::end_drawer( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  dr = ctx.node_rect("side").value()
+  test::is_true(dr.x > 400.0, "right drawer anchored on right edge")
+  test::is_true(ctx.node_rect("tb").is_some(), "toolbar rendered")
+
+  -- Outside click on left closes drawer.
+  ctx.begin_frame(types::Dimensions(800.0, 500.0), types::FrameInput(types::Point(50.0, 200.0), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if drw_w::begin_drawer( mut ctx, "side", "Inspector", mut open)
+    ctx.add_text("Drawer body")
+    drw_w::end_drawer( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(open, "drawer closed on outside click")
+
+test_menu_bar_open_and_pick = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut titles: vector<string> = []
+  titles.push("File")
+  mut file_items: vector<menu_w::MenuItem> = []
+  file_items.push(menu_w::MenuItem("Open"))
+  file_items.push(menu_w::MenuItem("", true))
+  file_items.push(menu_w::MenuItem("Save"))
+  mut menus: vector<vector<menu_w::MenuItem>> = []
+  menus.push(file_items)
+  mut open_menu: size_t? = size_t::from(0)
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  menu_w::menu_bar( mut ctx, "mb", titles, menus, mut open_menu)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  item2 = ctx.node_rect("mb__menu_0__item_2").value()
+  ix = item2.x + item2.width * 0.5
+  iy = item2.y + item2.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(ix, iy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  menu_w::menu_bar( mut ctx, "mb", titles, menus, mut open_menu)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(ix, iy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  menu_w::menu_bar( mut ctx, "mb", titles, menus, mut open_menu)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  act = menu_w::menu_bar( mut ctx, "mb", titles, menus, mut open_menu)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(act.is_some(), "menu_bar returned action")
+  test::is_true(act.value().menu_index == 0 and act.value().item_index == 2, "menu_bar picked File -> Save")
+  test::is_true(open_menu.is_none(), "menu_bar closed menu after selection")
+
+main = -> void
+  test_breadcrumb_click()
+  test_accordion_toggle()
+  test_drawer_and_toolbar()
+  test_menu_bar_open_and_pick()

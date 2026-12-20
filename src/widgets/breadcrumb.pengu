@@ -1,0 +1,70 @@
+-- Reusable immediate-mode Breadcrumb navigation trail widget built on Tesela.
+
+realm breadcrumb
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Breadcrumb.
+rune BreadcrumbTheme
+  text_color: color::Color?
+  active_text_color: color::Color?
+  separator_color: color::Color?
+  hover_bg: color::Color?
+  font_size: double
+  gap: double
+  separator: string
+
+  constructor(text_color: color::Color? = none, active_text_color: color::Color? = none, separator_color: color::Color? = none, hover_bg: color::Color? = none, font_size: double = 14.0, gap: double = 6.0, separator: string = "/")
+    @text_color = text_color
+    @active_text_color = active_text_color
+    @separator_color = separator_color
+    @hover_bg = hover_bg
+    @font_size = font_size
+    @gap = gap
+    @separator = separator
+
+-- Declares a clickable breadcrumb trail. Returns the index of the clicked
+-- segment, or `none` if no segment was clicked on this frame.
+breadcrumb = ( mut ctx: tesela::InterfaceContext, id: string, segments: vector<string>, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BreadcrumbTheme = BreadcrumbTheme()) -> size_t?
+  if #segments == 0
+    return none
+
+  default_txt = color::Color(0.68, 0.76, 0.88, 1.0)
+  default_active = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_sep = color::Color(0.45, 0.52, 0.64, 1.0)
+  default_hov = color::Color(0.20, 0.25, 0.34, 1.0)
+
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_txt
+  atc = if theme.active_text_color.is_some() then theme.active_text_color.value() else default_active
+  sc = if theme.separator_color.is_some() then theme.separator_color.value() else default_sep
+  hbg = if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov
+
+  mut clicked_idx: size_t? = none
+  row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(row_style, id)
+
+  mut i: size_t = 0
+  while i < #segments
+    is_last = i + 1 == #segments
+    seg_id = "#{id}__seg_#{i}"
+    st = ctx.interaction_state(seg_id)
+
+    if not is_last and st.clicked
+      clicked_idx = i
+
+    if not is_last
+      bg = if st.hovered or st.focused then hbg else color::Color(0.0, 0.0, 0.0, 0.0)
+      bc = if st.focused then tc else color::Color(0.0, 0.0, 0.0, 0.0)
+      seg_style = types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 3.0, 3.0)).with_bg(bg).with_border(bc, 1.0).with_radius(4.0)
+      ctx.open_row(seg_style, seg_id, types::NodeOptions(seg_id, true, true, true))
+      ctx.add_text(segments[i], types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+      ctx.close_container()
+      ctx.add_text(theme.separator, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, sc, true))
+    else
+      ctx.add_text(segments[i], types::LayoutStyle().with_padding(types::Padding(4.0, 4.0, 3.0, 3.0)), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, atc, true))
+    i += 1
+
+  ctx.close_container()
+  clicked_idx

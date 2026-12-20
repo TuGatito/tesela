@@ -1,0 +1,84 @@
+-- Reusable immediate-mode Accordion / Collapsible section widget built on Tesela.
+
+realm accordion
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Accordion sections.
+rune AccordionTheme
+  header_bg: color::Color?
+  header_hover_bg: color::Color?
+  body_bg: color::Color?
+  border_color: color::Color?
+  title_color: color::Color?
+  icon_color: color::Color?
+  header_padding: types::Padding
+  body_padding: types::Padding
+  corner_radius: double
+  border_width: double
+  font_size: double
+  gap: double
+
+  constructor(header_bg: color::Color? = none, header_hover_bg: color::Color? = none, body_bg: color::Color? = none, border_color: color::Color? = none, title_color: color::Color? = none, icon_color: color::Color? = none, header_padding: types::Padding = types::Padding(14.0, 14.0, 10.0, 10.0), body_padding: types::Padding = types::Padding(14.0, 14.0, 12.0, 12.0), corner_radius: double = 6.0, border_width: double = 1.0, font_size: double = 15.0, gap: double = 8.0)
+    @header_bg = header_bg
+    @header_hover_bg = header_hover_bg
+    @body_bg = body_bg
+    @border_color = border_color
+    @title_color = title_color
+    @icon_color = icon_color
+    @header_padding = header_padding
+    @body_padding = body_padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @font_size = font_size
+    @gap = gap
+
+-- Declares a collapsible section with a clickable header. Toggles `expanded`
+-- on click. If this returns true, populate body children and call `end_accordion`.
+begin_accordion = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut expanded: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: AccordionTheme = AccordionTheme()) -> bool
+  hdr_id = "#{id}__header"
+  hdr_st = ctx.interaction_state(hdr_id)
+  if hdr_st.clicked
+    expanded = not expanded
+
+  default_hdr = color::Color(0.15, 0.19, 0.26, 1.0)
+  default_hov = color::Color(0.20, 0.25, 0.34, 1.0)
+  default_body = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_border = color::Color(0.25, 0.31, 0.42, 1.0)
+  default_title = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_icon = color::Color(0.65, 0.74, 0.88, 1.0)
+
+  hbg = if hdr_st.hovered then( if theme.header_hover_bg.is_some() then theme.header_hover_bg.value() else default_hov) else( if theme.header_bg.is_some() then theme.header_bg.value() else default_hdr)
+  bbg = if theme.body_bg.is_some() then theme.body_bg.value() else default_body
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_title
+  ic = if theme.icon_color.is_some() then theme.icon_color.value() else default_icon
+
+  mut wrap_style = base_style.with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  if wrap_style.width.mode.is_fit()
+    wrap_style.width = types::percent_size(1.0)
+
+  ctx.open_column(wrap_style, id)
+
+  hdr_bc = if hdr_st.focused then ic else color::Color(0.0, 0.0, 0.0, 0.0)
+  hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(theme.header_padding).with_bg(hbg).with_border(hdr_bc, 1.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
+  ctx.open_row(hdr_style, hdr_id, types::NodeOptions(hdr_id, true, true, true))
+  ctx.add_text(title, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+  ctx.add_text( if expanded then "v" else ">", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, ic, true))
+  ctx.close_container()
+
+  if expanded
+    body_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(theme.body_padding).with_gap(theme.gap).with_bg(bbg)
+    ctx.open_column(body_style, "#{id}__body")
+    return true
+
+  ctx.close_container()
+  false
+
+-- Closes the body and outer container opened by `begin_accordion` (only call
+-- when `begin_accordion` returned true).
+end_accordion = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()
+  ctx.close_container()
