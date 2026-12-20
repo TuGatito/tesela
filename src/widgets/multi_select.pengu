@@ -130,11 +130,12 @@ multi_select = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<
   chips_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_gap(4.0).with_wrap(types::FlexWrap::Wrap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
   ctx.open_row(chips_style)
   mut any_sel: bool = false
+  chip_theme = badge_w::BadgeTheme(types::Padding(8.0, 8.0, 3.0, 3.0), 10.0, 1.0, (theme.font_size - 2.0).max(10.0), 5.0)
   i = 0
   while i < #options
     if contains_idx(selected_indices, i)
       any_sel = true
-      if badge_w::chip( mut ctx, "#{id}__chip_#{i}", options[i], true, badge_w::BadgeVariant::Info)
+      if badge_w::chip( mut ctx, "#{id}__chip_#{i}", options[i], true, badge_w::BadgeVariant::Info, types::LayoutStyle(), chip_theme)
         toggle_idx( mut selected_indices, i)
         changed = true
     i += 1

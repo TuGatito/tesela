@@ -30,7 +30,7 @@ rune DrawerTheme
 
 -- Opens a side drawer overlay on the right (default) or left side of the
 -- viewport when `is_open` is true. Pair with `end_drawer(mut ctx)`.
-begin_drawer = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, right_side: bool = true, base_style: types::LayoutStyle = types::LayoutStyle(), theme: DrawerTheme = DrawerTheme()) -> bool
+begin_drawer = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, right_side: bool = true, base_style: types::LayoutStyle = types::LayoutStyle(), theme: DrawerTheme = DrawerTheme(), close_on_outside_click: bool = true) -> bool
   if not is_open
     return false
 
@@ -46,7 +46,7 @@ begin_drawer = ( mut ctx: tesela::InterfaceContext, id: string, title: string, m
       is_open = false
       return false
     k += 1
-  if fin.pointer_just_pressed
+  if close_on_outside_click and fin.pointer_just_pressed
     dr = ctx.node_rect(id)
     if dr.is_some() and not dr.value().contains(fin.pointer_position)
       is_open = false

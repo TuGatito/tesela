@@ -130,9 +130,18 @@ private month_name = (month: int) -> string
 private pad2 = (v: int) -> string
   if v < 10 then "0#{v}" else "#{v}"
 
+private pad4 = (v: int) -> string
+  if v < 10
+    return "000#{v}"
+  if v < 100
+    return "00#{v}"
+  if v < 1000
+    return "0#{v}"
+  "#{v}"
+
 -- Formats a DateValue as ISO `YYYY-MM-DD`.
 format_date = (d: DateValue) -> string
-  "#{d.year}-#{pad2(d.month)}-#{pad2(d.day)}"
+  "#{pad4(d.year)}-#{pad2(d.month)}-#{pad2(d.day)}"
 
 -- Declares a date picker trigger with an anchored monthly calendar popover.
 -- Updates `value` and `is_open`, returning true when `value` changes.

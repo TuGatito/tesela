@@ -143,6 +143,7 @@ menu_bar = ( mut ctx: tesela::InterfaceContext, id: string, titles: vector<strin
     bar_style.width = types::percent_size(1.0)
 
   mut action: MenuAction? = none
+  fin = ctx.current_input()
   ctx.open_row(bar_style, id)
 
   mut i: size_t = 0
@@ -151,39 +152,30 @@ menu_bar = ( mut ctx: tesela::InterfaceContext, id: string, titles: vector<strin
     tst = ctx.interaction_state(tid)
     is_open = open_menu.is_some() and open_menu.value() == i
 
-    if tst.clicked
+    -- Toggle/switch menu on pointer_just_pressed so releasing on a newly
+    -- opened title does not immediately close it on the next frame.
+    title_rect = ctx.node_rect(tid)
+    pressed_title = fin.pointer_just_pressed and title_rect.is_some() and title_rect.value().contains(fin.pointer_position)
+    if pressed_title
       if is_open
         open_menu = none
       else
         open_menu = i
 
-    tbg = if is_open or tst.hovered or tst.focused then hov else color::Color(0.0, 0.0, 0.0, 0.0)
+    tbg = if(open_menu.is_some() and open_menu.value() == i) or tst.hovered or tst.focused then hov else color::Color(0.0, 0.0, 0.0, 0.0)
     tstyle = types::LayoutStyle().with_padding(types::Padding(10.0, 10.0, 5.0, 5.0)).with_bg(tbg).with_radius(4.0)
     ctx.open_row(tstyle, tid, types::NodeOptions(tid, true, true, true))
     ctx.add_text(titles[i], types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
     ctx.close_container()
 
-    if open_menu.is_some() and open_menu.value() == i and i < #menus
+    if open_menu.is_some() and open_menu.value() == i and i < #menus and not pressed_title
       mut m_open: bool = true
       picked = context_menu( mut ctx, "#{id}__menu_#{i}", tid, menus[i], mut m_open, types::OverlaySide::Bottom, theme)
       if picked.is_some()
         action = MenuAction(i, picked.value())
         open_menu = none
       else if not m_open
-        -- Preserve open state when clicking another title on the same menu bar.
-        fin = ctx.current_input()
-        mut hit_other_title: bool = false
-        mut j: size_t = 0
-        while j < #titles
-          if j != i
-            tr = ctx.node_rect("#{id}__title_#{j}")
-            if tr.is_some() and tr.value().contains(fin.pointer_position)
-              hit_other_title = true
-              open_menu = j
-              break
-          j += 1
-        if not hit_other_title
-          open_menu = none
+        open_menu = none
     i += 1
 
   ctx.close_container()
