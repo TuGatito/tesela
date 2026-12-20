@@ -1,0 +1,162 @@
+-- Reusable immediate-mode Data Table widget with column headers, zebra
+-- rows, row selection, and click-to-sort state for CRUD views.
+
+realm table
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Column definition for Table.
+rune TableColumn
+  title: string
+  width: types::Size
+  sortable: bool
+
+  constructor(title: string, width: types::Size = types::grow_size(1.0), sortable: bool = true)
+    @title = title
+    @width = width
+    @sortable = sortable
+
+-- Retained sort state owned by the caller.
+rune TableSortState
+  column: size_t?
+  ascending: bool
+
+  constructor(column: size_t? = none, ascending: bool = true)
+    @column = column
+    @ascending = ascending
+
+-- Visual theme configuration for Table.
+rune TableTheme
+  header_bg: color::Color?
+  header_hover_bg: color::Color?
+  row_bg: color::Color?
+  alt_row_bg: color::Color?
+  hover_row_bg: color::Color?
+  selected_row_bg: color::Color?
+  border_color: color::Color?
+  divider_color: color::Color?
+  header_text_color: color::Color?
+  cell_text_color: color::Color?
+  cell_padding: types::Padding
+  corner_radius: double
+  border_width: double
+  font_size: double
+
+  constructor(header_bg: color::Color? = none, header_hover_bg: color::Color? = none, row_bg: color::Color? = none, alt_row_bg: color::Color? = none, hover_row_bg: color::Color? = none, selected_row_bg: color::Color? = none, border_color: color::Color? = none, divider_color: color::Color? = none, header_text_color: color::Color? = none, cell_text_color: color::Color? = none, cell_padding: types::Padding = types::Padding(12.0, 12.0, 8.0, 8.0), corner_radius: double = 8.0, border_width: double = 1.0, font_size: double = 14.0)
+    @header_bg = header_bg
+    @header_hover_bg = header_hover_bg
+    @row_bg = row_bg
+    @alt_row_bg = alt_row_bg
+    @hover_row_bg = hover_row_bg
+    @selected_row_bg = selected_row_bg
+    @border_color = border_color
+    @divider_color = divider_color
+    @header_text_color = header_text_color
+    @cell_text_color = cell_text_color
+    @cell_padding = cell_padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @font_size = font_size
+
+-- Declares a data table with clickable sort headers and selectable rows.
+-- Returns true if `selected_row` or `sort_state` changed on this frame.
+table = ( mut ctx: tesela::InterfaceContext, id: string, columns: vector<TableColumn>, rows: vector<vector<string>>, mut selected_row: size_t?, mut sort_state: TableSortState, base_style: types::LayoutStyle = types::LayoutStyle(), theme: TableTheme = TableTheme()) -> bool
+  mut changed: bool = false
+
+  default_hdr_bg = color::Color(0.15, 0.19, 0.26, 1.0)
+  default_hdr_hover = color::Color(0.20, 0.25, 0.34, 1.0)
+  default_row_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_alt_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_hover_bg = color::Color(0.18, 0.23, 0.32, 1.0)
+  default_sel_bg = color::Color(0.20, 0.34, 0.56, 1.0)
+  default_border = color::Color(0.25, 0.31, 0.42, 1.0)
+  default_div = color::Color(0.20, 0.25, 0.34, 1.0)
+  default_hdr_txt = color::Color(0.92, 0.95, 1.0, 1.0)
+  default_cell_txt = color::Color(0.84, 0.88, 0.95, 1.0)
+
+  hdr_bg = if theme.header_bg.is_some() then theme.header_bg.value() else default_hdr_bg
+  hdr_hover = if theme.header_hover_bg.is_some() then theme.header_hover_bg.value() else default_hdr_hover
+  row_bg = if theme.row_bg.is_some() then theme.row_bg.value() else default_row_bg
+  alt_bg = if theme.alt_row_bg.is_some() then theme.alt_row_bg.value() else default_alt_bg
+  hover_bg = if theme.hover_row_bg.is_some() then theme.hover_row_bg.value() else default_hover_bg
+  sel_bg = if theme.selected_row_bg.is_some() then theme.selected_row_bg.value() else default_sel_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  dc = if theme.divider_color.is_some() then theme.divider_color.value() else default_div
+  htc = if theme.header_text_color.is_some() then theme.header_text_color.value() else default_hdr_txt
+  ctc = if theme.cell_text_color.is_some() then theme.cell_text_color.value() else default_cell_txt
+
+  mut tbl_style = base_style.with_bg(row_bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  if tbl_style.width.mode.is_fit()
+    tbl_style.width = types::percent_size(1.0)
+
+  ctx.open_column(tbl_style, id)
+
+  -- Header row
+  hdr_row_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_bg(hdr_bg)
+  ctx.open_row(hdr_row_style, "#{id}__header")
+  mut c: size_t = 0
+  while c < #columns
+    col = columns[c]
+    col_id = "#{id}__col_#{c}"
+    col_st = ctx.interaction_state(col_id)
+    if col.sortable and col_st.clicked
+      if sort_state.column.is_some() and sort_state.column.value() == c
+        sort_state.ascending = not sort_state.ascending
+      else
+        sort_state.column = c
+        sort_state.ascending = true
+      changed = true
+
+    c_bg = if col.sortable and col_st.hovered then hdr_hover else hdr_bg
+    c_style = types::LayoutStyle().with_size(col.width, types::fit_size()).with_padding(theme.cell_padding).with_bg(c_bg).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    mut label = col.title
+    if sort_state.column.is_some() and sort_state.column.value() == c
+      arrow = if sort_state.ascending then " ^" else " v"
+      label = "#{label}#{arrow}"
+
+    ctx.open_row(c_style, col_id, types::NodeOptions(col_id, col.sortable, col.sortable, true))
+    ctx.add_text(label, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, htc, true))
+    ctx.close_container()
+    c += 1
+  ctx.close_container()
+
+  ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(1.0)).with_bg(dc))
+
+  -- Body rows
+  body_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll)
+  ctx.open_column(body_style, "#{id}__body")
+
+  mut r: size_t = 0
+  while r < #rows
+    row_id = "#{id}__row_#{r}"
+    r_st = ctx.interaction_state(row_id)
+    mut is_sel = selected_row.is_some() and selected_row.value() == r
+    if r_st.clicked and not is_sel
+      selected_row = r
+      is_sel = true
+      changed = true
+
+    r_bg = if is_sel then sel_bg else if r_st.hovered then hover_bg else if(r % 2) == 1 then alt_bg else row_bg
+    r_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_bg(r_bg)
+    ctx.open_row(r_style, row_id, types::NodeOptions(row_id, true, true, true))
+
+    row_cells = rows[r]
+    c = 0
+    while c < #columns
+      cell_txt = if c < #row_cells then row_cells[c] else ""
+      cell_style = types::LayoutStyle().with_size(columns[c].width, types::fit_size()).with_padding(theme.cell_padding).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+      ctx.open_row(cell_style)
+      ctx.add_text(cell_txt, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, ctc, true))
+      ctx.close_container()
+      c += 1
+
+    ctx.close_container()
+    if r + 1 < #rows
+      ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(1.0)).with_bg(dc))
+    r += 1
+
+  ctx.close_container()
+  ctx.close_container()
+  changed

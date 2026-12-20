@@ -1,0 +1,109 @@
+-- Reusable immediate-mode Tooltip (hover overlay) and Popover (click-anchored
+-- floating panel) widgets built on Tesela.
+
+realm tooltip
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Tooltip.
+rune TooltipTheme
+  bg: color::Color?
+  border_color: color::Color?
+  text_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  font_size: double
+  max_width: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, text_color: color::Color? = none, padding: types::Padding = types::Padding(10.0, 10.0, 6.0, 6.0), corner_radius: double = 6.0, font_size: double = 13.0, max_width: double = 260.0)
+    @bg = bg
+    @border_color = border_color
+    @text_color = text_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @max_width = max_width
+
+-- Visual theme configuration for Popover.
+rune PopoverTheme
+  bg: color::Color?
+  border_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  gap: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, padding: types::Padding = types::Padding(12.0, 12.0, 10.0, 10.0), corner_radius: double = 8.0, border_width: double = 1.0, gap: double = 8.0)
+    @bg = bg
+    @border_color = border_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @gap = gap
+
+private point_in_rect = (pt: types::Point, r: types::Rect) -> bool
+  pt.x >= r.x and pt.x <= r.x + r.width and pt.y >= r.y and pt.y <= r.y + r.height
+
+-- Displays a floating tooltip anchored to `anchor_id` while `anchor_id` is hovered.
+tooltip = ( mut ctx: tesela::InterfaceContext, id: string, anchor_id: string, text: string, side: types::OverlaySide = types::OverlaySide::Top, theme: TooltipTheme = TooltipTheme()) -> void
+  if text.is_empty()
+    return
+  st = ctx.interaction_state(anchor_id)
+  if not st.hovered
+    return
+
+  default_bg = color::Color(0.08, 0.10, 0.14, 0.96)
+  default_border = color::Color(0.32, 0.39, 0.52, 1.0)
+  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  tip_style = types::LayoutStyle().with_size(types::Size(types::SizeMode::Fit, 0.0, 0.0, theme.max_width), types::fit_size()).with_padding(theme.padding).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_z(210)
+  offset_y = if side.is_top() then -6.0 else if side.is_bottom() then 6.0 else 0.0
+  offset_x = if side.is_left() then -6.0 else if side.is_right() then 6.0 else 0.0
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, anchor_id, side, offset_x, offset_y)
+  ctx.open_overlay(tip_style, id, placement)
+  ctx.add_text(text, types::LayoutStyle(), types::TextStyle("", theme.font_size, true, types::TextAlignment::Left, 0, tc))
+  ctx.close_overlay()
+
+-- Opens an interactive floating Popover anchored to `anchor_id` when `open` is true.
+-- Closes `open` on outside click. If this returns true, populate children and
+-- call `end_popover(mut ctx)`.
+begin_popover = ( mut ctx: tesela::InterfaceContext, id: string, anchor_id: string, mut open: bool, side: types::OverlaySide = types::OverlaySide::Bottom, base_style: types::LayoutStyle = types::LayoutStyle(), theme: PopoverTheme = PopoverTheme()) -> bool
+  if not open
+    return false
+
+  fin = ctx.current_input()
+  if fin.pointer_just_pressed
+    mut inside: bool = false
+    pop_r = ctx.node_rect(id)
+    if pop_r.is_some() and point_in_rect(fin.pointer_position, pop_r.value())
+      inside = true
+    anc_r = ctx.node_rect(anchor_id)
+    if anc_r.is_some() and point_in_rect(fin.pointer_position, anc_r.value())
+      inside = true
+    if not inside
+      open = false
+      return false
+
+  default_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_border = color::Color(0.32, 0.40, 0.54, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  pop_z = if base_style.z_index > 180 then base_style.z_index else 180
+
+  pop_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_z(pop_z)
+  offset_y = if side.is_top() then -6.0 else if side.is_bottom() then 6.0 else 0.0
+  offset_x = if side.is_left() then -6.0 else if side.is_right() then 6.0 else 0.0
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, anchor_id, side, offset_x, offset_y)
+  ctx.open_overlay(pop_style, id, placement, types::NodeOptions(id, false, false, true))
+  true
+
+-- Closes the popover overlay opened by `begin_popover`.
+end_popover = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_overlay()

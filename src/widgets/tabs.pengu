@@ -1,0 +1,89 @@
+-- Reusable immediate-mode Tabs navigation bar widget built on Tesela.
+
+realm tabs
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Tabs.
+rune TabsTheme
+  bar_bg: color::Color?
+  tab_bg: color::Color?
+  active_tab_bg: color::Color?
+  hover_tab_bg: color::Color?
+  border_color: color::Color?
+  indicator_color: color::Color?
+  text_color: color::Color?
+  active_text_color: color::Color?
+  padding: types::Padding
+  font_size: double
+  gap: double
+
+  constructor(bar_bg: color::Color? = none, tab_bg: color::Color? = none, active_tab_bg: color::Color? = none, hover_tab_bg: color::Color? = none, border_color: color::Color? = none, indicator_color: color::Color? = none, text_color: color::Color? = none, active_text_color: color::Color? = none, padding: types::Padding = types::Padding(14.0, 14.0, 8.0, 8.0), font_size: double = 15.0, gap: double = 4.0)
+    @bar_bg = bar_bg
+    @tab_bg = tab_bg
+    @active_tab_bg = active_tab_bg
+    @hover_tab_bg = hover_tab_bg
+    @border_color = border_color
+    @indicator_color = indicator_color
+    @text_color = text_color
+    @active_text_color = active_text_color
+    @padding = padding
+    @font_size = font_size
+    @gap = gap
+
+-- Declares a horizontal tab bar. Updates `active_tab` (0-indexed) when a tab
+-- is clicked and returns true on the frame `active_tab` changed.
+tabs = ( mut ctx: tesela::InterfaceContext, id: string, labels: vector<string>, mut active_tab: size_t, base_style: types::LayoutStyle = types::LayoutStyle(), theme: TabsTheme = TabsTheme()) -> bool
+  mut changed: bool = false
+  if #labels > 0 and active_tab >= #labels
+    active_tab = #labels - 1
+
+  default_bar_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_tab_bg = color::Color(0.14, 0.17, 0.24, 1.0)
+  default_active_bg = color::Color(0.19, 0.24, 0.34, 1.0)
+  default_hover_bg = color::Color(0.17, 0.21, 0.30, 1.0)
+  default_border = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_ind = color::Color(0.32, 0.62, 0.98, 1.0)
+  default_text = color::Color(0.72, 0.78, 0.88, 1.0)
+  default_active_text = color::Color(0.96, 0.98, 1.0, 1.0)
+
+  bar_bg = if theme.bar_bg.is_some() then theme.bar_bg.value() else default_bar_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  ind_c = if theme.indicator_color.is_some() then theme.indicator_color.value() else default_ind
+
+  mut bar_style = base_style.with_gap(theme.gap).with_bg(bar_bg).with_border(bc, 1.0).with_padding(types::Padding(4.0, 4.0, 4.0, 0.0)).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End)
+  if bar_style.width.mode.is_fit()
+    bar_style.width = types::percent_size(1.0)
+
+  ctx.open_row(bar_style, id)
+
+  mut i: size_t = 0
+  while i < #labels
+    tab_id = "#{id}__tab_#{i}"
+    st = ctx.interaction_state(tab_id)
+    is_active = i == active_tab
+
+    if st.clicked and not is_active
+      active_tab = i
+      changed = true
+
+    bg = if is_active then( if theme.active_tab_bg.is_some() then theme.active_tab_bg.value() else default_active_bg) else if st.hovered then( if theme.hover_tab_bg.is_some() then theme.hover_tab_bg.value() else default_hover_bg) else( if theme.tab_bg.is_some() then theme.tab_bg.value() else default_tab_bg)
+    tc = if is_active then( if theme.active_text_color.is_some() then theme.active_text_color.value() else default_active_text) else( if theme.text_color.is_some() then theme.text_color.value() else default_text)
+
+    tab_col_style = types::LayoutStyle().with_bg(bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+    lbl_wrap_style = types::LayoutStyle().with_padding(theme.padding).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    txt_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true)
+
+    ctx.open_column(tab_col_style, tab_id, types::NodeOptions(tab_id, true, true, true))
+    ctx.open_row(lbl_wrap_style)
+    ctx.add_text(labels[i], types::LayoutStyle(), txt_cfg)
+    ctx.close_container()
+    ind_bg = if is_active then ind_c else color::Color(0.0, 0.0, 0.0, 0.0)
+    ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(2.0)).with_bg(ind_bg))
+    ctx.close_container()
+    i += 1
+
+  ctx.close_container()
+  changed

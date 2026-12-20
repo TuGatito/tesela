@@ -1,0 +1,128 @@
+-- Reusable immediate-mode Pagination widget for CRUD list views.
+
+realm pagination
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Pagination.
+rune PaginationTheme
+  btn_bg: color::Color?
+  active_bg: color::Color?
+  hover_bg: color::Color?
+  disabled_bg: color::Color?
+  border_color: color::Color?
+  text_color: color::Color?
+  active_text_color: color::Color?
+  disabled_text_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  font_size: double
+  gap: double
+
+  constructor(btn_bg: color::Color? = none, active_bg: color::Color? = none, hover_bg: color::Color? = none, disabled_bg: color::Color? = none, border_color: color::Color? = none, text_color: color::Color? = none, active_text_color: color::Color? = none, disabled_text_color: color::Color? = none, padding: types::Padding = types::Padding(10.0, 10.0, 6.0, 6.0), corner_radius: double = 6.0, font_size: double = 14.0, gap: double = 6.0)
+    @btn_bg = btn_bg
+    @active_bg = active_bg
+    @hover_bg = hover_bg
+    @disabled_bg = disabled_bg
+    @border_color = border_color
+    @text_color = text_color
+    @active_text_color = active_text_color
+    @disabled_text_color = disabled_text_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @gap = gap
+
+-- Declares a pagination bar with Previous, numbered page buttons, and Next.
+-- `current_page` is 0-indexed in `[0, total_pages - 1]`. Returns true when changed.
+pagination = ( mut ctx: tesela::InterfaceContext, id: string, mut current_page: size_t, total_pages: size_t, max_visible: size_t = 5, base_style: types::LayoutStyle = types::LayoutStyle(), theme: PaginationTheme = PaginationTheme()) -> bool
+  if total_pages == 0
+    return false
+  if current_page >= total_pages
+    current_page = total_pages - 1
+
+  mut changed: bool = false
+  prev_id = "#{id}__prev"
+  next_id = "#{id}__next"
+  prev_st = ctx.interaction_state(prev_id)
+  next_st = ctx.interaction_state(next_id)
+
+  can_prev = current_page > 0
+  can_next = current_page + 1 < total_pages
+
+  if can_prev and prev_st.clicked
+    current_page -= 1
+    changed = true
+  else if can_next and next_st.clicked
+    current_page += 1
+    changed = true
+
+  default_btn = color::Color(0.16, 0.20, 0.27, 1.0)
+  default_active = color::Color(0.26, 0.56, 0.96, 1.0)
+  default_hover = color::Color(0.22, 0.28, 0.38, 1.0)
+  default_dis = color::Color(0.12, 0.14, 0.19, 1.0)
+  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_text = color::Color(0.90, 0.94, 0.98, 1.0)
+  default_active_text = color::Color(0.98, 0.99, 1.0, 1.0)
+  default_dis_text = color::Color(0.45, 0.50, 0.58, 1.0)
+
+  btn_bg = if theme.btn_bg.is_some() then theme.btn_bg.value() else default_btn
+  act_bg = if theme.active_bg.is_some() then theme.active_bg.value() else default_active
+  hov_bg = if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hover
+  dis_bg = if theme.disabled_bg.is_some() then theme.disabled_bg.value() else default_dis
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+  atc = if theme.active_text_color.is_some() then theme.active_text_color.value() else default_active_text
+  dtc = if theme.disabled_text_color.is_some() then theme.disabled_text_color.value() else default_dis_text
+
+  row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(row_style, id)
+
+  -- Previous button
+  p_bg = if not can_prev then dis_bg else if prev_st.hovered then hov_bg else btn_bg
+  p_tc = if can_prev then tc else dtc
+  p_style = types::LayoutStyle().with_padding(theme.padding).with_bg(p_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  ctx.open_row(p_style, prev_id, types::NodeOptions(prev_id, can_prev, can_prev, true))
+  ctx.add_text("<", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, p_tc, true))
+  ctx.close_container()
+
+  -- Windowed page numbers
+  win: size_t = if max_visible > 0 then max_visible else 1
+  mut start_p: size_t = 0
+  if total_pages > win
+    half = win / 2
+    if current_page > half
+      start_p = current_page - half
+    if start_p + win > total_pages
+      start_p = total_pages - win
+  end_p = if start_p + win < total_pages then start_p + win else total_pages
+
+  mut p: size_t = start_p
+  while p < end_p
+    pg_id = "#{id}__page_#{p}"
+    pg_st = ctx.interaction_state(pg_id)
+    is_cur = p == current_page
+    if pg_st.clicked and not is_cur
+      current_page = p
+      changed = true
+
+    pg_bg = if is_cur then act_bg else if pg_st.hovered then hov_bg else btn_bg
+    pg_tc = if is_cur then atc else tc
+    pg_style = types::LayoutStyle().with_padding(theme.padding).with_bg(pg_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    ctx.open_row(pg_style, pg_id, types::NodeOptions(pg_id, true, true, true))
+    ctx.add_text("#{p + 1}", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, pg_tc, true))
+    ctx.close_container()
+    p += 1
+
+  -- Next button
+  n_bg = if not can_next then dis_bg else if next_st.hovered then hov_bg else btn_bg
+  n_tc = if can_next then tc else dtc
+  n_style = types::LayoutStyle().with_padding(theme.padding).with_bg(n_bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  ctx.open_row(n_style, next_id, types::NodeOptions(next_id, can_next, can_next, true))
+  ctx.add_text(">", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, n_tc, true))
+  ctx.close_container()
+
+  ctx.close_container()
+  changed

@@ -1,0 +1,217 @@
+-- Tests for Bloque 3 CRUD data & navigation widgets: tabs, pagination, table,
+-- tooltip, and popover.
+
+realm widgets_forms_block3_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/tabs" as tabs_w
+invoke "../src/widgets/pagination" as page_w
+invoke "../src/widgets/table" as table_w
+invoke "../src/widgets/tooltip" as tip_w
+invoke "../src/widgets/button" as btn_w
+
+test_tabs_switching = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut labels: vector<string> = []
+  labels.push("General")
+  labels.push("Permissions")
+  labels.push("History")
+  mut active: size_t = 0
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  tabs_w::tabs( mut ctx, "nav_tabs", labels, mut active)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  t1 = ctx.node_rect("nav_tabs__tab_1").value()
+  cx = t1.x + t1.width * 0.5
+  cy = t1.y + t1.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0), types::FrameInput(types::Point(cx, cy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  tabs_w::tabs( mut ctx, "nav_tabs", labels, mut active)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0), types::FrameInput(types::Point(cx, cy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  tabs_w::tabs( mut ctx, "nav_tabs", labels, mut active)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  changed = tabs_w::tabs( mut ctx, "nav_tabs", labels, mut active)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "tabs reports change on click")
+  test::is_true(active == 1, "active_tab updated to 1")
+
+test_pagination_navigation = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut cur_page: size_t = 0
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0))
+  ctx.open_row(types::LayoutStyle(), "root")
+  page_w::pagination( mut ctx, "pg", mut cur_page, 8, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  nxt_r = ctx.node_rect("pg__next").value()
+  nx = nxt_r.x + nxt_r.width * 0.5
+  ny = nxt_r.y + nxt_r.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0), types::FrameInput(types::Point(nx, ny), true, true, false))
+  ctx.open_row(types::LayoutStyle(), "root")
+  page_w::pagination( mut ctx, "pg", mut cur_page, 8, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0), types::FrameInput(types::Point(nx, ny), false, false, true))
+  ctx.open_row(types::LayoutStyle(), "root")
+  page_w::pagination( mut ctx, "pg", mut cur_page, 8, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 200.0))
+  ctx.open_row(types::LayoutStyle(), "root")
+  changed = page_w::pagination( mut ctx, "pg", mut cur_page, 8, 5)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "pagination Next reports change")
+  test::is_true(cur_page == 1, "current_page incremented to 1")
+
+test_table_sort_and_row_selection = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut cols: vector<table_w::TableColumn> = []
+  cols.push(table_w::TableColumn("Name"))
+  cols.push(table_w::TableColumn("Role", types::fixed_size(120.0), true))
+
+  mut rows: vector<vector<string>> = []
+  mut r0: vector<string> = []
+  r0.push("Alice")
+  r0.push("Admin")
+  mut r1: vector<string> = []
+  r1.push("Bob")
+  r1.push("Editor")
+  rows.push(r0)
+  rows.push(r1)
+
+  mut selected: size_t? = none
+  mut sort_st = table_w::TableSortState()
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  table_w::table( mut ctx, "users_tbl", cols, rows, mut selected, mut sort_st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  col0_r = ctx.node_rect("users_tbl__col_0").value()
+  row1_r = ctx.node_rect("users_tbl__row_1").value()
+
+  -- Click column 0 header -> sort by col 0 ascending.
+  hx = col0_r.x + col0_r.width * 0.5
+  hy = col0_r.y + col0_r.height * 0.5
+  ctx.begin_frame(types::Dimensions(500.0, 300.0), types::FrameInput(types::Point(hx, hy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  table_w::table( mut ctx, "users_tbl", cols, rows, mut selected, mut sort_st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0), types::FrameInput(types::Point(hx, hy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  table_w::table( mut ctx, "users_tbl", cols, rows, mut selected, mut sort_st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  c_sort = table_w::table( mut ctx, "users_tbl", cols, rows, mut selected, mut sort_st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(c_sort, "clicking header reports change")
+  test::is_true(sort_st.column.is_some() and sort_st.column.value() == 0, "sorted by column 0")
+  test::is_true(sort_st.ascending, "sorted ascending")
+
+  -- Click row 1 -> selected_row == some(1).
+  rx = row1_r.x + row1_r.width * 0.5
+  ry = row1_r.y + row1_r.height * 0.5
+  ctx.begin_frame(types::Dimensions(500.0, 300.0), types::FrameInput(types::Point(rx, ry), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  table_w::table( mut ctx, "users_tbl", cols, rows, mut selected, mut sort_st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0), types::FrameInput(types::Point(rx, ry), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  table_w::table( mut ctx, "users_tbl", cols, rows, mut selected, mut sort_st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  c_row = table_w::table( mut ctx, "users_tbl", cols, rows, mut selected, mut sort_st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(c_row, "clicking row reports change")
+  test::is_true(selected.is_some() and selected.value() == 1, "selected_row updated to 1")
+
+test_tooltip_and_popover = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut pop_open: bool = true
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_padding(types::uniform_padding(80.0)), "root")
+  btn_w::button( mut ctx, "info_btn", "Info")
+  tip_w::tooltip( mut ctx, "info_tip", "info_btn", "Helpful tooltip")
+  if tip_w::begin_popover( mut ctx, "info_pop", "info_btn", mut pop_open)
+    ctx.add_text("Popover content")
+    tip_w::end_popover( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  btn_r = ctx.node_rect("info_btn").value()
+  test::is_true(ctx.node_rect("info_tip").is_none(), "tooltip hidden when not hovered")
+  test::is_true(ctx.node_rect("info_pop").is_some(), "popover visible when open")
+
+  -- Hover button -> tooltip appears next frame.
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(btn_r.x + 10.0, btn_r.y + 10.0), false, false, false))
+  ctx.open_column(types::LayoutStyle().with_padding(types::uniform_padding(80.0)), "root")
+  btn_w::button( mut ctx, "info_btn", "Info")
+  tip_w::tooltip( mut ctx, "info_tip", "info_btn", "Helpful tooltip")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(btn_r.x + 10.0, btn_r.y + 10.0), false, false, false))
+  ctx.open_column(types::LayoutStyle().with_padding(types::uniform_padding(80.0)), "root")
+  btn_w::button( mut ctx, "info_btn", "Info")
+  tip_w::tooltip( mut ctx, "info_tip", "info_btn", "Helpful tooltip")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("info_tip").is_some(), "tooltip visible when hovered")
+
+  -- Outside click closes popover.
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(450.0, 350.0), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_padding(types::uniform_padding(80.0)), "root")
+  btn_w::button( mut ctx, "info_btn", "Info")
+  if tip_w::begin_popover( mut ctx, "info_pop", "info_btn", mut pop_open)
+    ctx.add_text("Popover content")
+    tip_w::end_popover( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(pop_open, "popover closed on outside click")
+
+main = -> void
+  test_tabs_switching()
+  test_pagination_navigation()
+  test_table_sort_and_row_selection()
+  test_tooltip_and_popover()
