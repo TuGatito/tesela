@@ -1,0 +1,59 @@
+-- Reusable immediate-mode SpeedDialFAB overlay (expandable FAB with quick
+-- sub-actions) for mobile/Android and touch web apps.
+
+realm speed_dial_fab
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A quick action item revealed when the SpeedDialFAB is expanded.
+rune DialAction
+  action_id: string
+  label: string
+
+  constructor(action_id: string, label: string)
+    @action_id = action_id
+    @label = label
+
+-- Declares a bottom-right floating action button that toggles a vertical stack
+-- of quick actions. Returns the clicked `action_id`, or `""`.
+speed_dial_fab = ( mut ctx: tesela::InterfaceContext, id: string, actions: vector<DialAction>, mut expanded: bool, margin_x: double = 20.0, margin_y: double = 20.0) -> string
+  main_id = "#{id}__main"
+  main_st = ctx.interaction_state(main_id)
+  if main_st.clicked
+    expanded = not expanded
+
+  mut triggered = ""
+  if expanded
+    mut i: size_t = 0
+    while i < #actions
+      if ctx.interaction_state("#{id}__act_#{i}").clicked
+        triggered = actions[i].action_id
+        expanded = false
+        break
+      i += 1
+
+  placement = types::OverlayPlacement(types::MainAxisAlignment::End, types::MainAxisAlignment::End, "", types::OverlaySide::Bottom, -margin_x, -margin_y)
+  ov_style = types::LayoutStyle().with_gap(10.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::End).with_z(85)
+  ctx.open_overlay(ov_style, id, placement)
+
+  if expanded
+    mut i: size_t = 0
+    while i < #actions
+      act = actions[i]
+      aid = "#{id}__act_#{i}"
+      ast = ctx.interaction_state(aid)
+      abg = if ast.hovered or ast.focused then color::Color(0.22, 0.28, 0.40, 1.0) else color::Color(0.15, 0.19, 0.27, 1.0)
+      ctx.open_row(types::LayoutStyle().with_padding(types::Padding(14.0, 14.0, 8.0, 8.0)).with_bg(abg).with_border(color::Color(0.32, 0.40, 0.54, 1.0), 1.0).with_radius(20.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), aid, types::NodeOptions(aid, true, true, true))
+      ctx.add_text(act.label, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+      ctx.close_container()
+      i += 1
+
+  mbg = if main_st.active then color::Color(0.18, 0.44, 0.80, 1.0) else if main_st.hovered or main_st.focused then color::Color(0.32, 0.62, 1.0, 1.0) else color::Color(0.24, 0.54, 0.94, 1.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(56.0), types::fixed_size(56.0)).with_bg(mbg).with_radius(28.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), main_id, types::NodeOptions(main_id, true, true, true))
+  ctx.add_text( if expanded then "x" else "+", types::LayoutStyle(), types::TextStyle("", 22.0, false, types::TextAlignment::Center, 0, color::Color(0.98, 0.99, 1.0, 1.0), true))
+  ctx.close_container()
+
+  ctx.close_overlay()
+  triggered

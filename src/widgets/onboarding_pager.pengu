@@ -1,0 +1,84 @@
+-- Reusable OnboardingPager widget with title/body slides, dots, Skip, Next,
+-- and Done actions for mobile/Android and web welcome flows.
+
+realm onboarding_pager
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./button" as btn
+
+-- A single slide displayed inside an OnboardingPager.
+rune OnboardingSlide
+  title: string
+  description: string
+
+  constructor(title: string, description: string)
+    @title = title
+    @description = description
+
+-- Result returned by `onboarding_pager` on each frame.
+rune OnboardingEvent
+  skipped: bool
+  completed: bool
+  page_changed: bool
+
+  constructor(skipped: bool = false, completed: bool = false, page_changed: bool = false)
+    @skipped = skipped
+    @completed = completed
+    @page_changed = page_changed
+
+-- Declares a guided onboarding card with slide dots and Skip / Next / Done controls.
+onboarding_pager = ( mut ctx: tesela::InterfaceContext, id: string, slides: vector<OnboardingSlide>, mut current_index: size_t, base_style: types::LayoutStyle = types::LayoutStyle()) -> OnboardingEvent
+  mut ev = OnboardingEvent()
+  if #slides == 0
+    return ev
+
+  if current_index >= #slides
+    current_index = #slides - 1
+    ev.page_changed = true
+
+  is_last = current_index + 1 == #slides
+  skip_id = "#{id}__skip"
+  next_id = "#{id}__next"
+
+  mut root_style = base_style
+  if root_style.width.mode.is_fit()
+    root_style.width = types::percent_size(1.0)
+  root_style = root_style.with_padding(types::uniform_padding(24.0)).with_gap(16.0).with_bg(color::Color(0.11, 0.14, 0.19, 1.0)).with_border(color::Color(0.24, 0.30, 0.40, 1.0), 1.0).with_radius(12.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+
+  ctx.open_column(root_style, id)
+
+  sl = slides[current_index]
+  ctx.add_text(sl.title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 20.0, true, types::TextAlignment::Center, 0, color::Color(0.96, 0.98, 1.0, 1.0)))
+  ctx.add_text(sl.description, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 14.0, true, types::TextAlignment::Center, 0, color::Color(0.70, 0.77, 0.88, 1.0)))
+
+  -- Dots
+  ctx.open_row(types::LayoutStyle().with_gap(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center))
+  mut i: size_t = 0
+  while i < #slides
+    is_act = i == current_index
+    dw = if is_act then 20.0 else 8.0
+    dc = if is_act then color::Color(0.32, 0.62, 0.98, 1.0) else color::Color(0.30, 0.36, 0.46, 1.0)
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(dw), types::fixed_size(8.0)).with_bg(dc).with_radius(4.0))
+    i += 1
+  ctx.close_container()
+
+  -- Footer buttons
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+  if not is_last
+    if btn::button( mut ctx, skip_id, "Skip")
+      ev.skipped = true
+  else
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(1.0), types::fixed_size(1.0)))
+
+  if btn::button( mut ctx, next_id, if is_last then "Done" else "Next")
+    if is_last
+      ev.completed = true
+    else
+      current_index += 1
+      ev.page_changed = true
+  ctx.close_container()
+
+  ctx.close_container()
+  ev

@@ -1,0 +1,92 @@
+-- Reusable immediate-mode WheelPicker selector for touch/mobile and compact
+-- numeric or option selection.
+
+realm wheel_picker
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Declares a vertical drum/wheel picker showing the previous, selected, and
+-- next options. Supports tap, mouse wheel, and Up/Down arrows.
+-- Returns true when `selected_index` changed.
+wheel_picker = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<string>, mut selected_index: size_t, width: double = 120.0, wrap_around: bool = false, base_style: types::LayoutStyle = types::LayoutStyle()) -> bool
+  if #options == 0
+    return false
+
+  mut changed: bool = false
+  if selected_index >= #options
+    selected_index = #options - 1
+    changed = true
+
+  prev_id = "#{id}__prev"
+  next_id = "#{id}__next"
+  wrap_st = ctx.interaction_state(id)
+  prev_st = ctx.interaction_state(prev_id)
+  next_st = ctx.interaction_state(next_id)
+
+  mut move_delta: int = 0
+  if prev_st.clicked
+    move_delta = -1
+  else if next_st.clicked
+    move_delta = 1
+
+  if wrap_st.focused or prev_st.focused or next_st.focused
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_up()
+        move_delta = -1
+      else if kev.key.is_down()
+        move_delta = 1
+      k += 1
+
+  if wrap_st.hovered
+    fin = ctx.current_input()
+    if fin.wheel_delta.y < -0.5
+      move_delta = -1
+    else if fin.wheel_delta.y > 0.5
+      move_delta = 1
+
+  if move_delta < 0
+    if selected_index > 0
+      selected_index -= 1
+      changed = true
+    else if wrap_around
+      selected_index = #options - 1
+      changed = true
+  else if move_delta > 0
+    if selected_index + 1 < #options
+      selected_index += 1
+      changed = true
+    else if wrap_around
+      selected_index = 0
+      changed = true
+
+  prev_lbl = if selected_index > 0 then options[selected_index - 1] else( if wrap_around then options[#options - 1] else "")
+  cur_lbl = options[selected_index]
+  next_lbl = if selected_index + 1 < #options then options[selected_index + 1] else( if wrap_around then options[0] else "")
+
+  bc = if wrap_st.focused then color::Color(0.45, 0.72, 1.0, 1.0) else color::Color(0.24, 0.30, 0.40, 1.0)
+  mut root_style = base_style.with_size(types::fixed_size(width.max(72.0)), types::fit_size()).with_padding(types::uniform_padding(4.0)).with_gap(2.0).with_bg(color::Color(0.10, 0.13, 0.18, 1.0)).with_border(bc, 1.0).with_radius(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Stretch)
+
+  ctx.open_column(root_style, id, types::NodeOptions(id, true, true, true))
+
+  pbg = if prev_st.hovered then color::Color(1.0, 1.0, 1.0, 0.08) else color::Color(0.0, 0.0, 0.0, 0.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(28.0)).with_bg(pbg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), prev_id, types::NodeOptions(prev_id, false, true, true))
+  ctx.add_text(prev_lbl, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(0.50, 0.57, 0.68, 1.0), true))
+  ctx.close_container()
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(34.0)).with_bg(color::Color(0.19, 0.27, 0.42, 1.0)).with_border(color::Color(0.32, 0.62, 0.98, 0.8), 1.0).with_radius(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center))
+  ctx.add_text(cur_lbl, types::LayoutStyle(), types::TextStyle("", 15.0, false, types::TextAlignment::Center, 0, color::Color(0.98, 0.99, 1.0, 1.0), true))
+  ctx.close_container()
+
+  nbg = if next_st.hovered then color::Color(1.0, 1.0, 1.0, 0.08) else color::Color(0.0, 0.0, 0.0, 0.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(28.0)).with_bg(nbg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), next_id, types::NodeOptions(next_id, false, true, true))
+  ctx.add_text(next_lbl, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(0.50, 0.57, 0.68, 1.0), true))
+  ctx.close_container()
+
+  ctx.close_container()
+  changed

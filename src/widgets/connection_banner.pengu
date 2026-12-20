@@ -1,0 +1,48 @@
+-- Reusable ConnectionBanner strip for Offline / Reconnecting / Online states
+-- in mobile/Android and web apps.
+
+realm connection_banner
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Network connectivity state.
+omen ConnectionState
+  Online
+  Reconnecting
+  Offline
+
+-- Displays a compact status strip when `state` is Offline or Reconnecting
+-- (renders nothing when Online unless `show_when_online` is true).
+-- Returns true if the optional Retry button was clicked.
+connection_banner = ( mut ctx: tesela::InterfaceContext, id: string, state: ConnectionState, show_when_online: bool = false, retry_label: string = "Retry") -> bool
+  is_online = match state
+    when ConnectionState::Online then true
+    else
+      false
+  if is_online and not show_when_online
+    return false
+
+  is_offline = match state
+    when ConnectionState::Offline then true
+    else
+      false
+
+  bg = if is_offline then color::Color(0.46, 0.14, 0.16, 1.0) else if is_online then color::Color(0.11, 0.34, 0.22, 1.0) else color::Color(0.44, 0.30, 0.10, 1.0)
+  msg = if is_offline then "No internet connection" else if is_online then "Back online" else "Reconnecting..."
+
+  retry_id = "#{id}__retry"
+  rst = ctx.interaction_state(retry_id)
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(32.0)).with_padding(types::Padding(12.0, 12.0, 0.0, 0.0)).with_gap(10.0).with_bg(bg).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center), id)
+  ctx.add_text(msg, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 12.0, false, types::TextAlignment::Left, 0, color::Color(0.98, 0.98, 1.0, 1.0), true))
+
+  if is_offline and not retry_label.is_empty()
+    rbg = if rst.hovered or rst.focused then color::Color(1.0, 1.0, 1.0, 0.22) else color::Color(1.0, 1.0, 1.0, 0.12)
+    ctx.open_row(types::LayoutStyle().with_padding(types::Padding(8.0, 8.0, 2.0, 2.0)).with_bg(rbg).with_radius(4.0), retry_id, types::NodeOptions(retry_id, true, true, true))
+    ctx.add_text(retry_label, types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, color::Color(1.0, 1.0, 1.0, 1.0), true))
+    ctx.close_container()
+
+  ctx.close_container()
+  is_offline and rst.clicked

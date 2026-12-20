@@ -1,0 +1,76 @@
+-- Reusable immediate-mode ActionSheet overlay for mobile/Android and touch web.
+
+realm action_sheet
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single selectable row in an ActionSheet.
+rune SheetAction
+  action_id: string
+  label: string
+  destructive: bool
+
+  constructor(action_id: string, label: string, destructive: bool = false)
+    @action_id = action_id
+    @label = label
+    @destructive = destructive
+
+-- Declares a compact bottom-anchored action sheet overlay when `is_open` is true.
+-- Closes on Escape, Cancel click, or action selection. Returns the chosen
+-- `action_id` or `""`.
+action_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: string, actions: vector<SheetAction>, mut is_open: bool, cancel_label: string = "Cancel") -> string
+  if not is_open
+    return ""
+
+  fin = ctx.current_input()
+  mut k: size_t = 0
+  while k < #fin.key_events
+    if fin.key_events[k].key.is_escape()
+      is_open = false
+      return ""
+    k += 1
+
+  cancel_id = "#{id}__cancel"
+  if ctx.interaction_state(cancel_id).clicked
+    is_open = false
+    return ""
+
+  mut i: size_t = 0
+  while i < #actions
+    if ctx.interaction_state("#{id}__act_#{i}").clicked
+      chosen = actions[i].action_id
+      is_open = false
+      return chosen
+    i += 1
+
+  scrim = color::Color(0.02, 0.03, 0.05, 0.55)
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::End, "", types::OverlaySide::Bottom, 0.0, 0.0, scrim)
+  sheet_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(12.0, 12.0, 10.0, 14.0)).with_gap(6.0).with_bg(color::Color(0.11, 0.14, 0.19, 1.0)).with_border(color::Color(0.26, 0.32, 0.44, 1.0), 1.0).with_radius(14.0).with_z(120)
+
+  ctx.open_overlay(sheet_style, id, placement, types::NodeOptions(id, false, false, true))
+
+  if not title.is_empty()
+    ctx.add_text(title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(4.0, 4.0, 2.0, 6.0)), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(0.62, 0.70, 0.82, 1.0), true))
+
+  i = 0
+  while i < #actions
+    act = actions[i]
+    aid = "#{id}__act_#{i}"
+    ast = ctx.interaction_state(aid)
+    abg = if ast.hovered or ast.focused then color::Color(0.19, 0.24, 0.34, 1.0) else color::Color(0.15, 0.18, 0.25, 1.0)
+    atc = if act.destructive then color::Color(0.98, 0.42, 0.44, 1.0) else color::Color(0.95, 0.97, 1.0, 1.0)
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(44.0)).with_bg(abg).with_radius(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), aid, types::NodeOptions(aid, true, true, true))
+    ctx.add_text(act.label, types::LayoutStyle(), types::TextStyle("", 15.0, false, types::TextAlignment::Center, 0, atc, true))
+    ctx.close_container()
+    i += 1
+
+  cst = ctx.interaction_state(cancel_id)
+  cbg = if cst.hovered or cst.focused then color::Color(0.22, 0.27, 0.36, 1.0) else color::Color(0.17, 0.21, 0.29, 1.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(44.0)).with_bg(cbg).with_radius(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), cancel_id, types::NodeOptions(cancel_id, true, true, true))
+  ctx.add_text(cancel_label, types::LayoutStyle(), types::TextStyle("", 15.0, false, types::TextAlignment::Center, 0, color::Color(0.84, 0.88, 0.96, 1.0), true))
+  ctx.close_container()
+
+  ctx.close_overlay()
+  ""

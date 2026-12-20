@@ -1,0 +1,137 @@
+-- Tests for Bloque Q mobile/touch widgets: action_sheet, wheel_picker,
+-- speed_dial_fab, connection_banner, and onboarding_pager.
+
+realm widgets_block_q_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/action_sheet" as as_w
+invoke "../src/widgets/wheel_picker" as wp_w
+invoke "../src/widgets/speed_dial_fab" as sd_w
+invoke "../src/widgets/connection_banner" as cb_w
+invoke "../src/widgets/onboarding_pager" as ob_w
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_action_sheet = -> void
+  mut acts: vector<as_w::SheetAction> = []
+  acts.push(as_w::SheetAction("share", "Share"))
+  acts.push(as_w::SheetAction("delete", "Delete", true))
+  mut open: bool = true
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 700.0)
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  as_w::action_sheet( mut ctx, "sh", "Options", acts, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  del_pt = center_of(ctx.node_rect("sh__act_1").value())
+  ctx.begin_frame(vp, types::FrameInput(del_pt, false, true, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  as_w::action_sheet( mut ctx, "sh", "Options", acts, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  chosen = as_w::action_sheet( mut ctx, "sh", "Options", acts, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(chosen == "delete", "action_sheet returns selected action")
+  test::is_true( not open, "action_sheet closes on selection")
+
+test_wheel_picker = -> void
+  mut opts: vector<string> = []
+  opts.push("Small")
+  opts.push("Medium")
+  opts.push("Large")
+  mut sel: size_t = 0
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 600.0)
+  ctx.begin_frame(vp, types::FrameInput())
+  wp_w::wheel_picker( mut ctx, "wp", opts, mut sel, 120.0, true)
+  ctx.finish_frame()
+
+  next_pt = center_of(ctx.node_rect("wp__next").value())
+  ctx.begin_frame(vp, types::FrameInput(next_pt, false, true, true))
+  wp_w::wheel_picker( mut ctx, "wp", opts, mut sel, 120.0, true)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ch = wp_w::wheel_picker( mut ctx, "wp", opts, mut sel, 120.0, true)
+  ctx.finish_frame()
+  test::is_true(ch, "wheel_picker changed on next click")
+  test::is_true(sel == size_t::from(1), "wheel_picker moved to Medium")
+
+test_speed_dial_fab = -> void
+  mut acts: vector<sd_w::DialAction> = []
+  acts.push(sd_w::DialAction("note", "New Note"))
+  mut exp: bool = false
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 700.0)
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  sd_w::speed_dial_fab( mut ctx, "sd", acts, mut exp)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  fab_pt = center_of(ctx.node_rect("sd__main").value())
+  ctx.begin_frame(vp, types::FrameInput(fab_pt, false, true, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  sd_w::speed_dial_fab( mut ctx, "sd", acts, mut exp)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  sd_w::speed_dial_fab( mut ctx, "sd", acts, mut exp)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(exp, "speed_dial_fab expands on click")
+
+test_connection_banner = -> void
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 600.0)
+  ctx.begin_frame(vp)
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  cb_w::connection_banner( mut ctx, "net", cb_w::ConnectionState::Offline)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(ctx.node_rect("net").is_some(), "offline banner rendered")
+  test::is_true(ctx.node_rect("net__retry").is_some(), "retry button rendered")
+
+test_onboarding_pager = -> void
+  mut slides: vector<ob_w::OnboardingSlide> = []
+  slides.push(ob_w::OnboardingSlide("Welcome", "Fast UI"))
+  slides.push(ob_w::OnboardingSlide("Ready", "Let's go"))
+  mut page: size_t = 0
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 600.0)
+  ctx.begin_frame(vp, types::FrameInput())
+  ob_w::onboarding_pager( mut ctx, "ob", slides, mut page)
+  ctx.finish_frame()
+
+  next_pt = center_of(ctx.node_rect("ob__next").value())
+  ctx.begin_frame(vp, types::FrameInput(next_pt, false, true, true))
+  ob_w::onboarding_pager( mut ctx, "ob", slides, mut page)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ev = ob_w::onboarding_pager( mut ctx, "ob", slides, mut page)
+  ctx.finish_frame()
+  test::is_true(ev.page_changed, "next advances page")
+  test::is_true(page == size_t::from(1), "on final slide")
+
+main = -> void
+  test_action_sheet()
+  test_wheel_picker()
+  test_speed_dial_fab()
+  test_connection_banner()
+  test_onboarding_pager()
