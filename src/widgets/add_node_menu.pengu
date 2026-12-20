@@ -1,0 +1,107 @@
+-- Reusable searchable AddNodeMenu overlay for ComfyUI / Blueprints node graphs.
+
+realm add_node_menu
+
+invoke "std/color"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./search_input" as search_w
+invoke "./text_input" as ti
+
+-- Descriptor for a spawnable node type in the add-node menu.
+rune NodeTypeEntry
+  type_id: string
+  label: string
+  category: string
+
+  constructor(type_id: string, label: string, category: string = "General")
+    @type_id = type_id
+    @label = label
+    @category = category
+
+private const LOWER_ALPHA = "abcdefghijklmnopqrstuvwxyz"
+
+private to_lower_utf8 = (s: string) -> string
+  raw_bytes = s.bytes()
+  mut out: string = ""
+  mut i: size_t = 0
+  while i < #raw_bytes
+    b = raw_bytes[i]
+    if b >= uint8_t::from(65) and b <= uint8_t::from(90)
+      idx = size_t::from(int::from(b) - 65)
+      out = "#{out}#{LOWER_ALPHA.substring(idx, idx + 1)}"
+      i += 1
+    else
+      mut next_i = i + 1
+      while next_i < #raw_bytes and raw_bytes[next_i] >= uint8_t::from(128) and raw_bytes[next_i] < uint8_t::from(192)
+        next_i += 1
+      out = "#{out}#{s.substring(i, next_i)}"
+      i = next_i
+  out
+
+-- Declares a searchable popup menu anchored at `anchor` for adding nodes.
+-- Closes on Escape or selection. Returns the chosen `type_id`, or `""`.
+add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector<NodeTypeEntry>, mut query: ti::TextInputState, mut is_open: bool, anchor: types::Point = types::Point(120.0, 120.0)) -> string
+  if not is_open
+    return ""
+
+  q_low = to_lower_utf8(query.text)
+  mut filtered: vector<NodeTypeEntry> = []
+  mut i: size_t = 0
+  while i < #entries
+    e = entries[i]
+    if q_low.is_empty() or to_lower_utf8(e.label).contains(q_low) or to_lower_utf8(e.category).contains(q_low) or to_lower_utf8(e.type_id).contains(q_low)
+      filtered.push(e)
+    i += 1
+
+  i = 0
+  while i < #filtered
+    if ctx.interaction_state("#{id}__item_#{i}").clicked
+      chosen = filtered[i].type_id
+      is_open = false
+      query.text = ""
+      query.cursor_char = 0
+      query.scroll_x = 0.0
+      return chosen
+    i += 1
+
+  fin = ctx.current_input()
+  mut ek: size_t = 0
+  while ek < #fin.key_events
+    if fin.key_events[ek].key.is_escape()
+      if not query.text.is_empty()
+        query.text = ""
+        query.cursor_char = 0
+        query.scroll_x = 0.0
+      else
+        is_open = false
+        return ""
+      break
+    ek += 1
+
+  menu_style = types::LayoutStyle().with_size(types::fixed_size(260.0), types::fit_size().with_bounds(0.0, 300.0)).with_padding(types::uniform_padding(8.0)).with_gap(6.0).with_bg(color::Color(0.11, 0.14, 0.19, 0.98)).with_border(color::Color(0.30, 0.37, 0.50, 1.0), 1.0).with_radius(8.0).with_z(130)
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Start, types::MainAxisAlignment::Start, "", types::OverlaySide::Bottom, anchor.x, anchor.y)
+
+  ctx.open_overlay(menu_style, id, placement, types::NodeOptions(id, false, false, true))
+  search_w::search_input( mut ctx, "#{id}__search", mut query, "Add node...", types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+
+  ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size().with_bounds(0.0, 220.0)).with_gap(3.0).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll), "#{id}__list")
+  if #filtered == 0
+    ctx.add_text("No matching nodes", types::LayoutStyle().with_padding(types::uniform_padding(8.0)), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, color::Color(0.58, 0.65, 0.76, 1.0), true))
+  else
+    i = 0
+    while i < #filtered
+      e = filtered[i]
+      iid = "#{id}__item_#{i}"
+      ist = ctx.interaction_state(iid)
+      ibg = if ist.hovered or ist.focused then color::Color(0.20, 0.28, 0.42, 1.0) else color::Color(0.14, 0.17, 0.24, 1.0)
+      ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(10.0, 10.0, 6.0, 6.0)).with_gap(8.0).with_bg(ibg).with_radius(5.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center), iid, types::NodeOptions(iid, true, true, true))
+      ctx.add_text(e.label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 1, color::Color(0.95, 0.97, 1.0, 1.0), true))
+      ctx.add_text(e.category, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Right, 0, color::Color(0.58, 0.68, 0.82, 1.0), true))
+      ctx.close_container()
+      i += 1
+  ctx.close_container()
+
+  ctx.close_overlay()
+  ""

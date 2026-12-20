@@ -1,0 +1,71 @@
+-- Compact inline parameter controls (numeric stepper + boolean toggle)
+-- designed to live inside GraphNode cards or PropertyInspectors.
+
+realm node_inline_control
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./number_input" as num_in
+
+-- Declares a compact inline numeric control (`label`, `-`, `value`, `+`).
+-- Updates `value` clamped to `[min_val, max_val]` and returns true if changed.
+inline_number = ( mut ctx: tesela::InterfaceContext, id: string, label: string, mut value: double, min_val: double = 0.0, max_val: double = 100.0, step: double = 1.0, decimals: size_t = 0) -> bool
+  lo = min_val.min(max_val)
+  hi = min_val.max(max_val)
+  mut changed: bool = false
+  clamped = value.clamp(lo, hi)
+  if(clamped - value).abs() > 0.000001
+    value = clamped
+    changed = true
+
+  dec_id = "#{id}__dec"
+  inc_id = "#{id}__inc"
+  dec_st = ctx.interaction_state(dec_id)
+  inc_st = ctx.interaction_state(inc_id)
+
+  if dec_st.clicked
+    next_v = (value - step).clamp(lo, hi)
+    if(next_v - value).abs() > 0.000001
+      value = next_v
+      changed = true
+  else if inc_st.clicked
+    next_v = (value + step).clamp(lo, hi)
+    if(next_v - value).abs() > 0.000001
+      value = next_v
+      changed = true
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(4.0, 4.0, 2.0, 2.0)).with_gap(4.0).with_bg(color::Color(0.09, 0.11, 0.16, 1.0)).with_radius(4.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center), id)
+  ctx.add_text(label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 11.0, false, types::TextAlignment::Left, 1, color::Color(0.76, 0.82, 0.92, 1.0), true))
+
+  dbg = if dec_st.hovered then color::Color(0.24, 0.30, 0.42, 1.0) else color::Color(0.16, 0.20, 0.28, 1.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(18.0), types::fixed_size(18.0)).with_bg(dbg).with_radius(3.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), dec_id, types::NodeOptions(dec_id, false, true, true))
+  ctx.add_text("-", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+  ctx.close_container()
+
+  ctx.add_text(num_in::format_number(value, decimals), types::LayoutStyle().with_size(types::fixed_size(38.0), types::fit_size()), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 0, color::Color(0.96, 0.98, 1.0, 1.0), true))
+
+  ibg = if inc_st.hovered then color::Color(0.24, 0.30, 0.42, 1.0) else color::Color(0.16, 0.20, 0.28, 1.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(18.0), types::fixed_size(18.0)).with_bg(ibg).with_radius(3.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), inc_id, types::NodeOptions(inc_id, false, true, true))
+  ctx.add_text("+", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+  ctx.close_container()
+
+  ctx.close_container()
+  changed
+
+-- Declares a compact inline boolean toggle row for graph nodes.
+inline_toggle = ( mut ctx: tesela::InterfaceContext, id: string, label: string, mut value: bool) -> bool
+  st = ctx.interaction_state(id)
+  mut changed: bool = false
+  if st.clicked
+    value = not value
+    changed = true
+
+  bg = if st.hovered or st.focused then color::Color(0.14, 0.17, 0.24, 1.0) else color::Color(0.09, 0.11, 0.16, 1.0)
+  dot_c = if value then color::Color(0.32, 0.78, 0.52, 1.0) else color::Color(0.36, 0.42, 0.54, 1.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(6.0, 6.0, 3.0, 3.0)).with_gap(6.0).with_bg(bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center), id, types::NodeOptions(id, true, true, true))
+  ctx.add_text(label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 11.0, false, types::TextAlignment::Left, 1, color::Color(0.80, 0.86, 0.96, 1.0), true))
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(10.0), types::fixed_size(10.0)).with_bg(dot_c).with_radius(5.0))
+  ctx.close_container()
+  changed

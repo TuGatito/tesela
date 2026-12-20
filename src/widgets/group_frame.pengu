@@ -1,0 +1,89 @@
+-- Reusable GroupFrame backdrop container for grouping nodes on a NodeCanvas.
+
+realm group_frame
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./node_canvas" as nc
+
+-- Caller-owned model for a node group backdrop frame.
+rune GroupFrameData
+  frame_id: string
+  title: string
+  x: double
+  y: double
+  width: double
+  height: double
+  frame_color: color::Color?
+
+  constructor(frame_id: string, title: string, x: double = 0.0, y: double = 0.0, width: double = 360.0, height: double = 220.0, frame_color: color::Color? = none)
+    @frame_id = frame_id
+    @title = title
+    @x = x
+    @y = y
+    @width = width
+    @height = height
+    @frame_color = frame_color
+
+-- Retained drag state for moving a GroupFrame.
+rune GroupFrameDrag
+  active: bool
+  offset_x: double
+  offset_y: double
+
+  constructor()
+    @active = false
+    @offset_x = 0.0
+    @offset_y = 0.0
+
+-- Declares a draggable titled backdrop frame inside an open `node_canvas`.
+-- Returns the world-space `(dx, dy)` displacement this frame so callers can
+-- move nodes contained inside the group in lockstep.
+group_frame = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCanvasState, canvas_rect: types::Rect, mut frame: GroupFrameData, mut drag: GroupFrameDrag) -> types::Point
+  fin = ctx.current_input()
+  hdr_id = "#{frame.frame_id}__header"
+  hdr_st = ctx.interaction_state(hdr_id)
+  mut delta = types::Point(0.0, 0.0)
+
+  if hdr_st.pressed
+    drag.active = true
+    w_pt = nc::screen_to_world(canvas_state, canvas_rect, fin.pointer_position)
+    drag.offset_x = w_pt.x - frame.x
+    drag.offset_y = w_pt.y - frame.y
+
+  if drag.active
+    if fin.pointer_down
+      w_pt = nc::screen_to_world(canvas_state, canvas_rect, fin.pointer_position)
+      nx = w_pt.x - drag.offset_x
+      ny = w_pt.y - drag.offset_y
+      dx = nx - frame.x
+      dy = ny - frame.y
+      if dx.abs() > 0.01 or dy.abs() > 0.01
+        frame.x = nx
+        frame.y = ny
+        delta = types::Point(dx, dy)
+    else
+      drag.active = false
+
+  z = canvas_state.zoom.max(0.1)
+  lx = canvas_state.pan_x + frame.x * z
+  ly = canvas_state.pan_y + frame.y * z
+  w_px = (frame.width * z).max(100.0)
+  h_px = (frame.height * z).max(60.0)
+  base_fc = if frame.frame_color.is_some() then frame.frame_color.value() else color::Color(0.22, 0.36, 0.58, 1.0)
+  bg = base_fc.with_alpha(0.18)
+  hdr_bg = base_fc.with_alpha(0.55)
+  bc = base_fc.with_alpha(0.75)
+
+  frame_style = types::LayoutStyle().with_size(types::fixed_size(w_px), types::fixed_size(h_px)).with_bg(bg).with_border(bc, 1.5).with_radius((10.0 * z).max(4.0)).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_position(types::PositionType::Absolute, types::InsetEdges(lx, none, ly, none))
+  ctx.open_column(frame_style, frame.frame_id)
+
+  hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(10.0 * z, 10.0 * z, 5.0 * z, 5.0 * z)).with_bg(hdr_bg)
+  ctx.open_row(hdr_style, hdr_id, types::NodeOptions(hdr_id, true, true, true))
+  ctx.add_text(frame.title, types::LayoutStyle(), types::TextStyle("", (13.0 * z).max(9.0), false, types::TextAlignment::Left, 0, color::Color(0.96, 0.98, 1.0, 1.0), true))
+  ctx.close_container()
+
+  ctx.close_container()
+  delta

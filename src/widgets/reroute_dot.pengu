@@ -1,0 +1,61 @@
+-- Reusable minimal draggable RerouteDot node for organizing long wires on a
+-- NodeCanvas (ComfyUI / Blueprints style).
+
+realm reroute_dot
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./node_canvas" as nc
+invoke "./graph_node" as gn
+
+-- Caller-owned position and type for a reroute dot.
+rune RerouteDotData
+  dot_id: string
+  x: double
+  y: double
+  kind: gn::PinKind
+
+  constructor(dot_id: string, x: double = 0.0, y: double = 0.0, kind: gn::PinKind = gn::PinKind::Any)
+    @dot_id = dot_id
+    @x = x
+    @y = y
+    @kind = kind
+
+-- Declares a draggable circular reroute dot inside an open `node_canvas`.
+-- Returns true if the dot was moved this frame.
+reroute_dot = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCanvasState, canvas_rect: types::Rect, mut dot: RerouteDotData, mut graph_state: gn::NodeGraphState) -> bool
+  fin = ctx.current_input()
+  st = ctx.interaction_state(dot.dot_id)
+  mut changed: bool = false
+
+  if st.pressed
+    graph_state.selected_node_id = dot.dot_id
+    graph_state.dragging_node_id = dot.dot_id
+    w_pt = nc::screen_to_world(canvas_state, canvas_rect, fin.pointer_position)
+    graph_state.drag_offset_x = w_pt.x - dot.x
+    graph_state.drag_offset_y = w_pt.y - dot.y
+
+  if graph_state.dragging_node_id == dot.dot_id
+    if fin.pointer_down
+      w_pt = nc::screen_to_world(canvas_state, canvas_rect, fin.pointer_position)
+      nx = w_pt.x - graph_state.drag_offset_x
+      ny = w_pt.y - graph_state.drag_offset_y
+      if(nx - dot.x).abs() > 0.01 or(ny - dot.y).abs() > 0.01
+        dot.x = nx
+        dot.y = ny
+        changed = true
+    else
+      graph_state.dragging_node_id = ""
+
+  z = canvas_state.zoom.max(0.1)
+  sz = (16.0 * z).max(10.0)
+  lx = canvas_state.pan_x + dot.x * z - sz * 0.5
+  ly = canvas_state.pan_y + dot.y * z - sz * 0.5
+  is_sel = graph_state.selected_node_id == dot.dot_id
+  bc = if is_sel then color::Color(0.95, 0.78, 0.28, 1.0) else color::Color(0.12, 0.14, 0.19, 1.0)
+
+  dot_style = types::LayoutStyle().with_size(types::fixed_size(sz), types::fixed_size(sz)).with_bg(gn::pin_color(dot.kind)).with_border(bc, if is_sel then 2.0 else 1.5).with_radius(sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(lx, none, ly, none))
+  ctx.add_box(dot_style, dot.dot_id, types::NodeOptions(dot.dot_id, true, true, true))
+  changed

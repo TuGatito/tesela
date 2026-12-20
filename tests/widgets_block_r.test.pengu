@@ -1,0 +1,124 @@
+-- Tests for Bloque R advanced node-graph widgets: add_node_menu, group_frame,
+-- reroute_dot, and node_inline_control.
+
+realm widgets_block_r_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/text_input" as ti
+invoke "../src/widgets/node_canvas" as nc_w
+invoke "../src/widgets/graph_node" as gn_w
+invoke "../src/widgets/add_node_menu" as anm_w
+invoke "../src/widgets/group_frame" as gf_w
+invoke "../src/widgets/reroute_dot" as rd_w
+invoke "../src/widgets/node_inline_control" as nic_w
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_add_node_menu = -> void
+  mut entries: vector<anm_w::NodeTypeEntry> = []
+  entries.push(anm_w::NodeTypeEntry("ksampler", "KSampler", "Sampling"))
+  entries.push(anm_w::NodeTypeEntry("clip", "CLIP Text", "Text"))
+  mut q = ti::TextInputState("sam")
+  mut open: bool = true
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  anm_w::add_node_menu( mut ctx, "anm", entries, mut q, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  it0_pt = center_of(ctx.node_rect("anm__item_0").value())
+  ctx.begin_frame(vp, types::FrameInput(it0_pt, false, true, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  anm_w::add_node_menu( mut ctx, "anm", entries, mut q, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  chosen = anm_w::add_node_menu( mut ctx, "anm", entries, mut q, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(chosen == "ksampler", "add_node_menu filters and spawns ksampler")
+  test::is_true( not open, "add_node_menu closes on selection")
+
+test_group_frame_and_reroute_dot = -> void
+  mut cam = nc_w::NodeCanvasState(0.0, 0.0, 1.0)
+  mut grp = gf_w::GroupFrameData("grp1", "Prompt Stage", 40.0, 40.0, 300.0, 200.0)
+  mut drag = gf_w::GroupFrameDrag()
+  mut dot = rd_w::RerouteDotData("rd1", 200.0, 120.0, gn_w::PinKind::Text)
+  mut gs = gn_w::NodeGraphState()
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(800.0, 600.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  crect = nc_w::begin_node_canvas( mut ctx, "cv", mut cam)
+  gf_w::group_frame( mut ctx, cam, crect, mut grp, mut drag)
+  rd_w::reroute_dot( mut ctx, cam, crect, mut dot, mut gs)
+  nc_w::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  hdr_pt = center_of(ctx.node_rect("grp1__header").value())
+  ctx.begin_frame(vp, types::FrameInput(hdr_pt, true, true, false))
+  crect2 = nc_w::begin_node_canvas( mut ctx, "cv", mut cam)
+  gf_w::group_frame( mut ctx, cam, crect2, mut grp, mut drag)
+  rd_w::reroute_dot( mut ctx, cam, crect2, mut dot, mut gs)
+  nc_w::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput(hdr_pt, true, false, false))
+  crect2b = nc_w::begin_node_canvas( mut ctx, "cv", mut cam)
+  gf_w::group_frame( mut ctx, cam, crect2b, mut grp, mut drag)
+  rd_w::reroute_dot( mut ctx, cam, crect2b, mut dot, mut gs)
+  nc_w::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput(types::Point(hdr_pt.x + 50.0, hdr_pt.y + 30.0), true, false, false))
+  crect3 = nc_w::begin_node_canvas( mut ctx, "cv", mut cam)
+  delta = gf_w::group_frame( mut ctx, cam, crect3, mut grp, mut drag)
+  rd_w::reroute_dot( mut ctx, cam, crect3, mut dot, mut gs)
+  nc_w::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+  test::is_true(delta.x > 40.0 and delta.y > 20.0, "group_frame returns drag delta")
+
+test_node_inline_controls = -> void
+  mut val: double = 10.0
+  mut enabled: bool = false
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(400.0, 300.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(200.0), types::fit_size()).with_gap(6.0), "root")
+  nic_w::inline_number( mut ctx, "steps", "Steps", mut val, 1.0, 50.0, 5.0)
+  nic_w::inline_toggle( mut ctx, "denoise", "Denoise", mut enabled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  inc_pt = center_of(ctx.node_rect("steps__inc").value())
+  ctx.begin_frame(vp, types::FrameInput(inc_pt, false, true, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(200.0), types::fit_size()).with_gap(6.0), "root")
+  nic_w::inline_number( mut ctx, "steps", "Steps", mut val, 1.0, 50.0, 5.0)
+  nic_w::inline_toggle( mut ctx, "denoise", "Denoise", mut enabled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(200.0), types::fit_size()).with_gap(6.0), "root")
+  ch = nic_w::inline_number( mut ctx, "steps", "Steps", mut val, 1.0, 50.0, 5.0)
+  nic_w::inline_toggle( mut ctx, "denoise", "Denoise", mut enabled)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(ch, "inline_number changed on + click")
+  test::is_true(val > 14.5 and val < 15.5, "inline_number incremented to 15")
+
+main = -> void
+  test_add_node_menu()
+  test_group_frame_and_reroute_dot()
+  test_node_inline_controls()
