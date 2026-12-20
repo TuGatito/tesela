@@ -1,0 +1,161 @@
+-- Reusable immediate-mode MaskedInput widget for formatted text (phone, zip,
+-- card number, IP, etc.).
+--
+-- Mask tokens:
+--   `#` = ASCII digit (`0`-`9`)
+--   `A` = ASCII letter (`A`-`Z`, `a`-`z`)
+--   `*` = ASCII alphanumeric
+--   any other character = literal separator inserted automatically
+
+realm masked_input
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for MaskedInput.
+rune MaskedInputTheme
+  bg: color::Color?
+  focus_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  placeholder_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  font_size: double
+  default_width: double
+
+  constructor(bg: color::Color? = none, focus_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, placeholder_color: color::Color? = none, padding: types::Padding = types::Padding(10.0, 10.0, 8.0, 8.0), corner_radius: double = 6.0, font_size: double = 15.0, default_width: double = 220.0)
+    @bg = bg
+    @focus_bg = focus_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @placeholder_color = placeholder_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @default_width = default_width
+
+private is_digit = (b: uint8_t) -> bool
+  b >= uint8_t::from(48) and b <= uint8_t::from(57)
+
+private is_alpha = (b: uint8_t) -> bool
+  (b >= uint8_t::from(65) and b <= uint8_t::from(90)) or(b >= uint8_t::from(97) and b <= uint8_t::from(122))
+
+private is_token = (b: uint8_t) -> bool
+  b == uint8_t::from(35) or b == uint8_t::from(65) or b == uint8_t::from(42)
+
+private matches_token = (ch: uint8_t, token: uint8_t) -> bool
+  if token == uint8_t::from(35)
+    return is_digit(ch)
+  if token == uint8_t::from(65)
+    return is_alpha(ch)
+  if token == uint8_t::from(42)
+    return is_digit(ch) or is_alpha(ch)
+  false
+
+-- Applies `mask` to `raw_input`, keeping only valid characters and inserting
+-- literal separators automatically.
+apply_mask = (raw_input: string, mask: string) -> string
+  m_bytes = mask.bytes()
+  r_bytes = raw_input.bytes()
+  mut out: string = ""
+  mut mi: size_t = 0
+  mut ri: size_t = 0
+
+  while mi < #m_bytes and ri < #r_bytes
+    mb = m_bytes[mi]
+    if is_token(mb)
+      mut found: bool = false
+      while ri < #r_bytes
+        rb = r_bytes[ri]
+        ri += 1
+        if matches_token(rb, mb)
+          out = "#{out}#{raw_input.substring(ri - 1, ri)}"
+          found = true
+          break
+      if not found
+        break
+      mi += 1
+    else
+      out = "#{out}#{mask.substring(mi, mi + 1)}"
+      if r_bytes[ri] == mb
+        ri += 1
+      mi += 1
+
+  out
+
+-- Extracts raw alphanumeric/token characters matching `mask` from a formatted string.
+strip_mask = (formatted: string, mask: string) -> string
+  m_bytes = mask.bytes()
+  f_bytes = formatted.bytes()
+  mut out: string = ""
+  mut i: size_t = 0
+  while i < #f_bytes and i < #m_bytes
+    if is_token(m_bytes[i]) and matches_token(f_bytes[i], m_bytes[i])
+      out = "#{out}#{formatted.substring(i, i + 1)}"
+    i += 1
+  out
+
+-- Declares a focusable masked text field. Updates `value` with the formatted
+-- text matching `mask` and returns true when `value` changed this frame.
+masked_input = ( mut ctx: tesela::InterfaceContext, id: string, mut value: string, mask: string, placeholder: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: MaskedInputTheme = MaskedInputTheme()) -> bool
+  st = ctx.interaction_state(id)
+  mut changed: bool = false
+
+  formatted = apply_mask(value, mask)
+  if formatted != value
+    value = formatted
+    changed = true
+
+  if st.focused
+    fin = ctx.current_input()
+    mut raw = strip_mask(value, mask)
+    mut raw_changed: bool = false
+
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_backspace() and #raw > 0
+        raw = raw.substring(0, #raw - 1)
+        raw_changed = true
+      k += 1
+
+    if not fin.text_input.is_empty()
+      raw = "#{raw}#{fin.text_input}"
+      raw_changed = true
+
+    if raw_changed
+      next_val = apply_mask(raw, mask)
+      if next_val != value
+        value = next_val
+        changed = true
+
+  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
+  default_fbg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_bc = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_fbc = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_pc = color::Color(0.50, 0.56, 0.66, 1.0)
+
+  bg = if st.focused then( if theme.focus_bg.is_some() then theme.focus_bg.value() else default_fbg) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
+  bc = if st.focused or st.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc) else( if theme.border_color.is_some() then theme.border_color.value() else default_bc)
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+  pc = if theme.placeholder_color.is_some() then theme.placeholder_color.value() else default_pc
+
+  mut box_style = base_style
+  if box_style.width.mode.is_fit()
+    box_style.width = types::fixed_size(theme.default_width)
+  box_style = box_style.with_padding(theme.padding).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+
+  ctx.open_row(box_style, id, types::NodeOptions(id, true, true, true))
+  eff_ph = if not placeholder.is_empty() then placeholder else mask
+  if value.is_empty()
+    ctx.add_text(eff_ph, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, pc, true))
+  else
+    ctx.add_text(value, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+  ctx.close_container()
+  changed

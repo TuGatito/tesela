@@ -1,0 +1,121 @@
+-- Reusable immediate-mode AttachmentList widget for displaying and removing
+-- uploaded/selected files (companion to DropZone).
+
+realm attachment_list
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single file attachment entry.
+rune AttachmentItem
+  name: string
+  size_bytes: int
+  status_label: string
+
+  constructor(name: string, size_bytes: int = 0, status_label: string = "")
+    @name = name
+    @size_bytes = size_bytes
+    @status_label = status_label
+
+-- Formats a byte count as a compact human-readable label (B, KB, MB).
+format_file_size = (bytes: int) -> string
+  if bytes <= 0
+    return "0 B"
+  if bytes < 1024
+    return "#{bytes} B"
+  kb = bytes / 1024
+  if kb < 1024
+    return "#{kb} KB"
+  mb = kb / 1024
+  "#{mb} MB"
+
+-- Visual theme configuration for AttachmentList.
+rune AttachmentListTheme
+  row_bg: color::Color?
+  border_color: color::Color?
+  name_color: color::Color?
+  meta_color: color::Color?
+  remove_hover_bg: color::Color?
+  corner_radius: double
+  font_size: double
+  gap: double
+
+  constructor(row_bg: color::Color? = none, border_color: color::Color? = none, name_color: color::Color? = none, meta_color: color::Color? = none, remove_hover_bg: color::Color? = none, corner_radius: double = 6.0, font_size: double = 13.0, gap: double = 6.0)
+    @row_bg = row_bg
+    @border_color = border_color
+    @name_color = name_color
+    @meta_color = meta_color
+    @remove_hover_bg = remove_hover_bg
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @gap = gap
+
+-- Declares a vertical list of file attachments with remove buttons.
+-- Removes the clicked item from `items` and returns its former index (or `none`).
+attachment_list = ( mut ctx: tesela::InterfaceContext, id: string, mut items: vector<AttachmentItem>, base_style: types::LayoutStyle = types::LayoutStyle(), theme: AttachmentListTheme = AttachmentListTheme()) -> size_t?
+  if #items == 0
+    return none
+
+  mut removed_idx: size_t? = none
+  mut i: size_t = 0
+  while i < #items
+    if ctx.interaction_state("#{id}__rm_#{i}").clicked
+      removed_idx = i
+      break
+    i += 1
+
+  if removed_idx.is_some()
+    drop_i = removed_idx.value()
+    mut kept: vector<AttachmentItem> = []
+    i = 0
+    while i < #items
+      if i != drop_i
+        kept.push(items[i])
+      i += 1
+    items = kept
+
+  default_bg = color::Color(0.12, 0.15, 0.21, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_nc = color::Color(0.94, 0.96, 1.0, 1.0)
+  default_mc = color::Color(0.60, 0.68, 0.80, 1.0)
+  default_rm = color::Color(0.84, 0.28, 0.30, 0.32)
+
+  rbg = if theme.row_bg.is_some() then theme.row_bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  nc = if theme.name_color.is_some() then theme.name_color.value() else default_nc
+  mc = if theme.meta_color.is_some() then theme.meta_color.value() else default_mc
+  rm_hov = if theme.remove_hover_bg.is_some() then theme.remove_hover_bg.value() else default_rm
+
+  mut col_style = base_style.with_gap(theme.gap)
+  if col_style.width.mode.is_fit()
+    col_style.width = types::percent_size(1.0)
+  ctx.open_column(col_style, id)
+
+  i = 0
+  while i < #items
+    it = items[i]
+    rm_id = "#{id}__rm_#{i}"
+    rm_st = ctx.interaction_state(rm_id)
+    meta = if not it.status_label.is_empty() then "#{format_file_size(it.size_bytes)} - #{it.status_label}" else format_file_size(it.size_bytes)
+
+    row_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(10.0, 8.0, 7.0, 7.0)).with_gap(8.0).with_bg(rbg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    ctx.open_row(row_style, "#{id}__row_#{i}")
+
+    ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_gap(2.0))
+    ctx.add_text(it.name, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 1, nc, true))
+    ctx.add_text(meta, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", (theme.font_size - 1.0).max(10.0), false, types::TextAlignment::Left, 1, mc, true))
+    ctx.close_container()
+
+    x_bg = if rm_st.hovered or rm_st.focused then rm_hov else color::Color(0.0, 0.0, 0.0, 0.0)
+    x_bc = if rm_st.focused then color::Color(0.92, 0.45, 0.45, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+    ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(24.0), types::fixed_size(24.0)).with_bg(x_bg).with_border(x_bc, 1.0).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), rm_id, types::NodeOptions(rm_id, true, true, true))
+    ctx.add_text("x", types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, mc, true))
+    ctx.close_container()
+
+    ctx.close_container()
+    i += 1
+
+  ctx.close_container()
+  removed_idx

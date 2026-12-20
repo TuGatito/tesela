@@ -1,0 +1,202 @@
+-- Reusable immediate-mode TimePicker widget (12h/24h) built on Tesela.
+
+realm time_picker
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+private clamp_int = (v: int, lo: int, hi: int) -> int
+  if v < lo then lo else if v > hi then hi else v
+
+private pad2 = (v: int) -> string
+  if v < 10 then "0#{v}" else "#{v}"
+
+-- Retained time value owned by the caller (`hour` stored in 0..23).
+rune TimeValue
+  hour: int
+  minute: int
+
+  constructor(hour: int = 0, minute: int = 0)
+    @hour = if hour < 0 then 0 else if hour > 23 then 23 else hour
+    @minute = if minute < 0 then 0 else if minute > 59 then 59 else minute
+
+-- Formats a TimeValue as "HH:MM" (24h) or "HH:MM AM/PM" (12h).
+format_time = (t: TimeValue, use_24h: bool = true) -> string
+  h24 = clamp_int(t.hour, 0, 23)
+  m = clamp_int(t.minute, 0, 59)
+  if use_24h
+    return "#{pad2(h24)}:#{pad2(m)}"
+  suffix = if h24 < 12 then "AM" else "PM"
+  mut h12 = h24 % 12
+  if h12 == 0
+    h12 = 12
+  "#{pad2(h12)}:#{pad2(m)} #{suffix}"
+
+-- Visual theme configuration for TimePicker.
+rune TimePickerTheme
+  bg: color::Color?
+  btn_bg: color::Color?
+  btn_hover_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  muted_color: color::Color?
+  corner_radius: double
+  font_size: double
+  padding: types::Padding
+
+  constructor(bg: color::Color? = none, btn_bg: color::Color? = none, btn_hover_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, muted_color: color::Color? = none, corner_radius: double = 8.0, font_size: double = 15.0, padding: types::Padding = types::Padding(8.0, 8.0, 6.0, 6.0))
+    @bg = bg
+    @btn_bg = btn_bg
+    @btn_hover_bg = btn_hover_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @muted_color = muted_color
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @padding = padding
+
+-- Declares an interactive time picker with hour/minute steppers and optional
+-- AM/PM toggle. Updates `time` and returns true when changed.
+time_picker = ( mut ctx: tesela::InterfaceContext, id: string, mut time: TimeValue, use_24h: bool = true, minute_step: int = 1, base_style: types::LayoutStyle = types::LayoutStyle(), theme: TimePickerTheme = TimePickerTheme()) -> bool
+  eff_step = if minute_step < 1 then 1 else if minute_step > 30 then 30 else minute_step
+  mut changed: bool = false
+
+  clamped_h = clamp_int(time.hour, 0, 23)
+  clamped_m = clamp_int(time.minute, 0, 59)
+  if clamped_h != time.hour or clamped_m != time.minute
+    time.hour = clamped_h
+    time.minute = clamped_m
+    changed = true
+
+  h_up_id = "#{id}__h_up"
+  h_dn_id = "#{id}__h_dn"
+  m_up_id = "#{id}__m_up"
+  m_dn_id = "#{id}__m_dn"
+  ampm_id = "#{id}__ampm"
+  h_val_id = "#{id}__h_val"
+  m_val_id = "#{id}__m_val"
+
+  h_up_st = ctx.interaction_state(h_up_id)
+  h_dn_st = ctx.interaction_state(h_dn_id)
+  m_up_st = ctx.interaction_state(m_up_id)
+  m_dn_st = ctx.interaction_state(m_dn_id)
+  ampm_st = ctx.interaction_state(ampm_id)
+  h_val_st = ctx.interaction_state(h_val_id)
+  m_val_st = ctx.interaction_state(m_val_id)
+
+  if h_up_st.clicked
+    time.hour = (time.hour + 1) % 24
+    changed = true
+  else if h_dn_st.clicked
+    time.hour = (time.hour + 23) % 24
+    changed = true
+
+  if m_up_st.clicked
+    time.minute = (time.minute + eff_step) % 60
+    changed = true
+  else if m_dn_st.clicked
+    time.minute = (time.minute + 60 - eff_step) % 60
+    changed = true
+
+  if not use_24h and ampm_st.clicked
+    time.hour = (time.hour + 12) % 24
+    changed = true
+
+  if h_val_st.focused or m_val_st.focused
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if h_val_st.focused
+        if kev.key.is_up()
+          time.hour = (time.hour + 1) % 24
+          changed = true
+        else if kev.key.is_down()
+          time.hour = (time.hour + 23) % 24
+          changed = true
+      else if m_val_st.focused
+        if kev.key.is_up()
+          time.minute = (time.minute + eff_step) % 60
+          changed = true
+        else if kev.key.is_down()
+          time.minute = (time.minute + 60 - eff_step) % 60
+          changed = true
+      k += 1
+
+  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_btn = color::Color(0.17, 0.21, 0.30, 1.0)
+  default_hov = color::Color(0.24, 0.30, 0.42, 1.0)
+  default_bc = color::Color(0.26, 0.32, 0.44, 1.0)
+  default_fbc = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_mc = color::Color(0.62, 0.70, 0.82, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  btn_bg = if theme.btn_bg.is_some() then theme.btn_bg.value() else default_btn
+  hov_bg = if theme.btn_hover_bg.is_some() then theme.btn_hover_bg.value() else default_hov
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  fbc = if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+  mc = if theme.muted_color.is_some() then theme.muted_color.value() else default_mc
+
+  mut display_h = time.hour
+  if not use_24h
+    display_h = time.hour % 12
+    if display_h == 0
+      display_h = 12
+
+  wrap_style = base_style.with_padding(theme.padding).with_gap(8.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(wrap_style, id)
+
+  -- Hour column
+  ctx.open_column(types::LayoutStyle().with_gap(3.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center))
+  hu_bg = if h_up_st.hovered or h_up_st.focused then hov_bg else btn_bg
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(38.0), types::fixed_size(22.0)).with_bg(hu_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), h_up_id, types::NodeOptions(h_up_id, true, true, true))
+  ctx.add_text("^", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, mc, true))
+  ctx.close_container()
+
+  hv_bc = if h_val_st.focused then fbc else color::Color(0.0, 0.0, 0.0, 0.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(38.0), types::fixed_size(28.0)).with_border(hv_bc, 1.0).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), h_val_id, types::NodeOptions(h_val_id, true, true, true))
+  ctx.add_text(pad2(display_h), types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true))
+  ctx.close_container()
+
+  hd_bg = if h_dn_st.hovered or h_dn_st.focused then hov_bg else btn_bg
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(38.0), types::fixed_size(22.0)).with_bg(hd_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), h_dn_id, types::NodeOptions(h_dn_id, true, true, true))
+  ctx.add_text("v", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, mc, true))
+  ctx.close_container()
+  ctx.close_container()
+
+  ctx.add_text(":", types::LayoutStyle(), types::TextStyle("", theme.font_size + 2.0, false, types::TextAlignment::Center, 0, tc, true))
+
+  -- Minute column
+  ctx.open_column(types::LayoutStyle().with_gap(3.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center))
+  mu_bg = if m_up_st.hovered or m_up_st.focused then hov_bg else btn_bg
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(38.0), types::fixed_size(22.0)).with_bg(mu_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), m_up_id, types::NodeOptions(m_up_id, true, true, true))
+  ctx.add_text("^", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, mc, true))
+  ctx.close_container()
+
+  mv_bc = if m_val_st.focused then fbc else color::Color(0.0, 0.0, 0.0, 0.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(38.0), types::fixed_size(28.0)).with_border(mv_bc, 1.0).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), m_val_id, types::NodeOptions(m_val_id, true, true, true))
+  ctx.add_text(pad2(time.minute), types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true))
+  ctx.close_container()
+
+  md_bg = if m_dn_st.hovered or m_dn_st.focused then hov_bg else btn_bg
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(38.0), types::fixed_size(22.0)).with_bg(md_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), m_dn_id, types::NodeOptions(m_dn_id, true, true, true))
+  ctx.add_text("v", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, mc, true))
+  ctx.close_container()
+  ctx.close_container()
+
+  if not use_24h
+    ap_lbl = if time.hour < 12 then "AM" else "PM"
+    ap_bg = if ampm_st.hovered or ampm_st.focused then hov_bg else btn_bg
+    ap_bc = if ampm_st.focused then fbc else bc
+    ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(44.0), types::fixed_size(34.0)).with_bg(ap_bg).with_border(ap_bc, 1.0).with_radius(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), ampm_id, types::NodeOptions(ampm_id, true, true, true))
+    ctx.add_text(ap_lbl, types::LayoutStyle(), types::TextStyle("", (theme.font_size - 1.0).max(10.0), false, types::TextAlignment::Center, 0, tc, true))
+    ctx.close_container()
+
+  ctx.close_container()
+  changed

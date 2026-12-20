@@ -1,0 +1,125 @@
+-- Reusable immediate-mode OTP / PIN verification code input (4-6 digits).
+
+realm otp_input
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for OtpInput.
+rune OtpTheme
+  bg: color::Color?
+  focus_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  box_size: double
+  gap: double
+  corner_radius: double
+  font_size: double
+
+  constructor(bg: color::Color? = none, focus_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, box_size: double = 44.0, gap: double = 8.0, corner_radius: double = 8.0, font_size: double = 18.0)
+    @bg = bg
+    @focus_bg = focus_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @box_size = box_size
+    @gap = gap
+    @corner_radius = corner_radius
+    @font_size = font_size
+
+private is_ascii_digit_byte = (b: uint8_t) -> bool
+  b >= uint8_t::from(48) and b <= uint8_t::from(57)
+
+private filter_digits = (s: string, max_len: size_t) -> string
+  raw = s.bytes()
+  mut out: string = ""
+  mut count: size_t = 0
+  mut i: size_t = 0
+  while i < #raw and count < max_len
+    if is_ascii_digit_byte(raw[i])
+      out = "#{out}#{s.substring(i, i + 1)}"
+      count += 1
+    i += 1
+  out
+
+-- Declares a multi-box numeric OTP/PIN input with automatic focus advance.
+-- Updates `code` (digits only, capped at `digit_count`) and returns true
+-- whenever `code` changed this frame.
+otp_input = ( mut ctx: tesela::InterfaceContext, id: string, mut code: string, digit_count: size_t = 6, masked: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: OtpTheme = OtpTheme()) -> bool
+  eff_count: size_t = if digit_count < 1 then 1 else if digit_count > 12 then 12 else digit_count
+  mut changed: bool = false
+  sanitized = filter_digits(code, eff_count)
+  if sanitized != code
+    code = sanitized
+    changed = true
+
+  mut focused_slot: size_t? = none
+  mut i: size_t = 0
+  while i < eff_count
+    if ctx.interaction_state("#{id}__slot_#{i}").focused
+      focused_slot = i
+      break
+    i += 1
+
+  if focused_slot.is_some()
+    fin = ctx.current_input()
+    cur_slot = focused_slot.value()
+
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_backspace() and #code > 0
+        code = code.substring(0, #code - 1)
+        changed = true
+        next_s: size_t = if #code < eff_count then #code else eff_count - 1
+        ctx.set_focus("#{id}__slot_#{next_s}")
+      else if kev.key.is_left() and cur_slot > 0
+        ctx.set_focus("#{id}__slot_#{cur_slot - 1}")
+      else if kev.key.is_right() and cur_slot + 1 < eff_count
+        ctx.set_focus("#{id}__slot_#{cur_slot + 1}")
+      k += 1
+
+    if not fin.text_input.is_empty()
+      digits = filter_digits(fin.text_input, eff_count)
+      if not digits.is_empty()
+        combined = filter_digits("#{code}#{digits}", eff_count)
+        if combined != code
+          code = combined
+          changed = true
+        next_s: size_t = if #code < eff_count then #code else eff_count - 1
+        ctx.set_focus("#{id}__slot_#{next_s}")
+
+  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_fbg = color::Color(0.14, 0.18, 0.26, 1.0)
+  default_bc = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_fbc = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  fbg = if theme.focus_bg.is_some() then theme.focus_bg.value() else default_fbg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  fbc = if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+
+  eff_sz = theme.box_size.max(28.0)
+  ctx.open_row(base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center), id)
+
+  i = 0
+  while i < eff_count
+    sid = "#{id}__slot_#{i}"
+    sst = ctx.interaction_state(sid)
+    s_bg = if sst.focused then fbg else bg
+    s_bc = if sst.focused or sst.hovered then fbc else bc
+    ch_txt = if i < #code then( if masked then "*" else code.substring(i, i + 1)) else ""
+
+    ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(eff_sz), types::fixed_size(eff_sz)).with_bg(s_bg).with_border(s_bc, if sst.focused then 2.0 else 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), sid, types::NodeOptions(sid, true, true, true))
+    ctx.add_text(ch_txt, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true))
+    ctx.close_container()
+    i += 1
+
+  ctx.close_container()
+  changed

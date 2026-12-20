@@ -1,0 +1,142 @@
+-- Tests for Bloque M advanced form widgets: time_picker, otp_input,
+-- masked_input, and attachment_list.
+
+realm widgets_block_m_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/time_picker" as tp_w
+invoke "../src/widgets/otp_input" as otp_w
+invoke "../src/widgets/masked_input" as msk_w
+invoke "../src/widgets/attachment_list" as att_w
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_time_picker_and_format = -> void
+  test::is_true(tp_w::format_time(tp_w::TimeValue(0, 5), true) == "00:05", "24h format 00:05")
+  test::is_true(tp_w::format_time(tp_w::TimeValue(0, 5), false) == "12:05 AM", "12h midnight format")
+  test::is_true(tp_w::format_time(tp_w::TimeValue(13, 30), false) == "01:30 PM", "12h afternoon format")
+
+  mut ctx = tesela::InterfaceContext()
+  mut t = tp_w::TimeValue(23, 55)
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  tp_w::time_picker( mut ctx, "tp", mut t, false, 5)
+  ctx.finish_frame()
+
+  h_up_pt = center_of(ctx.node_rect("tp__h_up").value())
+  ctx.begin_frame(vp, types::FrameInput(h_up_pt, false, true, true))
+  tp_w::time_picker( mut ctx, "tp", mut t, false, 5)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ch = tp_w::time_picker( mut ctx, "tp", mut t, false, 5)
+  ctx.finish_frame()
+  test::is_true(ch, "hour up triggers change")
+  test::is_true(t.hour == 0, "hour wraps 23 -> 0")
+
+  m_up_pt = center_of(ctx.node_rect("tp__m_up").value())
+  ctx.begin_frame(vp, types::FrameInput(m_up_pt, false, true, true))
+  tp_w::time_picker( mut ctx, "tp", mut t, false, 5)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  tp_w::time_picker( mut ctx, "tp", mut t, false, 5)
+  ctx.finish_frame()
+  test::is_true(t.minute == 0, "minute wraps 55 -> 0")
+
+  ampm_pt = center_of(ctx.node_rect("tp__ampm").value())
+  ctx.begin_frame(vp, types::FrameInput(ampm_pt, false, true, true))
+  tp_w::time_picker( mut ctx, "tp", mut t, false, 5)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  tp_w::time_picker( mut ctx, "tp", mut t, false, 5)
+  ctx.finish_frame()
+  test::is_true(t.hour == 12, "AM/PM toggle flips 0 -> 12")
+
+test_otp_input = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut code = ""
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  otp_w::otp_input( mut ctx, "otp", mut code, 4)
+  ctx.finish_frame()
+
+  no_keys: vector<types::KeyEvent> = []
+  ctx.set_focus("otp__slot_0")
+  ctx.begin_frame(vp, types::FrameInput(types::Point(), false, false, false, types::Point(), no_keys, "1a2"))
+  ch = otp_w::otp_input( mut ctx, "otp", mut code, 4)
+  ctx.finish_frame()
+  test::is_true(ch, "otp reports change on digits")
+  test::is_true(code == "12", "otp filters non-digits")
+  test::is_true(ctx.focused_id() == "otp__slot_2", "otp auto-advances focus")
+
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Backspace))
+  ctx.begin_frame(vp, types::FrameInput(types::Point(), false, false, false, types::Point(), keys, ""))
+  ch2 = otp_w::otp_input( mut ctx, "otp", mut code, 4)
+  ctx.finish_frame()
+  test::is_true(ch2, "otp reports change on backspace")
+  test::is_true(code == "1", "otp removes last digit")
+  test::is_true(ctx.focused_id() == "otp__slot_1", "otp moves focus back")
+
+test_masked_input = -> void
+  test::is_true(msk_w::apply_mask("5551234567", "(###) ###-####") == "(555) 123-4567", "phone mask applied")
+  test::is_true(msk_w::strip_mask("(555) 123-4567", "(###) ###-####") == "5551234567", "phone mask stripped")
+  test::is_true(msk_w::apply_mask("ab123", "AA-###") == "ab-123", "alpha+digit mask applied")
+
+  mut ctx = tesela::InterfaceContext()
+  mut val = ""
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  msk_w::masked_input( mut ctx, "phone", mut val, "###-###")
+  ctx.finish_frame()
+
+  no_keys: vector<types::KeyEvent> = []
+  ctx.set_focus("phone")
+  ctx.begin_frame(vp, types::FrameInput(types::Point(), false, false, false, types::Point(), no_keys, "42x79"))
+  ch = msk_w::masked_input( mut ctx, "phone", mut val, "###-###")
+  ctx.finish_frame()
+  test::is_true(ch, "masked_input reports change")
+  test::is_true(val == "427-9", "masked_input filters and formats")
+
+test_attachment_list = -> void
+  test::is_true(att_w::format_file_size(0) == "0 B", "0 bytes")
+  test::is_true(att_w::format_file_size(512) == "512 B", "512 bytes")
+  test::is_true(att_w::format_file_size(2048) == "2 KB", "2 KB")
+  test::is_true(att_w::format_file_size(3145728) == "3 MB", "3 MB")
+
+  mut ctx = tesela::InterfaceContext()
+  mut items: vector<att_w::AttachmentItem> = []
+  items.push(att_w::AttachmentItem("a.png", 1024, "Ready"))
+  items.push(att_w::AttachmentItem("b.pdf", 4096, "Uploading"))
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  att_w::attachment_list( mut ctx, "att", mut items)
+  ctx.finish_frame()
+
+  rm0_pt = center_of(ctx.node_rect("att__rm_0").value())
+  ctx.begin_frame(vp, types::FrameInput(rm0_pt, false, true, true))
+  att_w::attachment_list( mut ctx, "att", mut items)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  removed = att_w::attachment_list( mut ctx, "att", mut items)
+  ctx.finish_frame()
+  test::is_true(removed.is_some(), "attachment removed on click")
+  test::is_true(removed.value() == size_t::from(0), "removed index 0")
+  test::is_true(#items == size_t::from(1), "1 item remaining")
+  test::is_true(items[0].name == "b.pdf", "b.pdf remains")
+
+main = -> void
+  test_time_picker_and_format()
+  test_otp_input()
+  test_masked_input()
+  test_attachment_list()
