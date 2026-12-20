@@ -1,0 +1,81 @@
+-- Reusable immediate-mode Heatmap matrix widget (GitHub contributions style).
+
+realm heatmap
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Heatmap.
+rune HeatmapTheme
+  empty_color: color::Color?
+  active_color: color::Color?
+  bg: color::Color?
+  border_color: color::Color?
+  cell_size: double
+  gap: double
+  corner_radius: double
+
+  constructor(empty_color: color::Color? = none, active_color: color::Color? = none, bg: color::Color? = none, border_color: color::Color? = none, cell_size: double = 14.0, gap: double = 3.0, corner_radius: double = 3.0)
+    @empty_color = empty_color
+    @active_color = active_color
+    @bg = bg
+    @border_color = border_color
+    @cell_size = cell_size
+    @gap = gap
+    @corner_radius = corner_radius
+
+-- Computes the interpolated cell color for a normalized intensity in `[0, 1]`.
+heatmap_cell_color = (intensity: double, empty_c: color::Color, active_c: color::Color) -> color::Color
+  t = intensity.clamp(0.0, 1.0)
+  r = empty_c.r + (active_c.r - empty_c.r) * t
+  g = empty_c.g + (active_c.g - empty_c.g) * t
+  b = empty_c.b + (active_c.b - empty_c.b) * t
+  a = empty_c.a + (active_c.a - empty_c.a) * t
+  color::Color(r, g, b, a)
+
+-- Declares a 2D heatmap grid where each row is a `vector<double>`.
+heatmap = ( mut ctx: tesela::InterfaceContext, id: string, matrix: vector<vector<double>>, base_style: types::LayoutStyle = types::LayoutStyle(), theme: HeatmapTheme = HeatmapTheme()) -> void
+  default_empty = color::Color(0.14, 0.17, 0.23, 1.0)
+  default_active = color::Color(0.22, 0.78, 0.48, 1.0)
+  default_bg = color::Color(0.10, 0.12, 0.17, 1.0)
+  default_bc = color::Color(0.22, 0.27, 0.36, 1.0)
+
+  empty_c = if theme.empty_color.is_some() then theme.empty_color.value() else default_empty
+  active_c = if theme.active_color.is_some() then theme.active_color.value() else default_active
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+
+  mut max_v: double = 0.0
+  mut r: size_t = 0
+  while r < #matrix
+    row = matrix[r]
+    mut c: size_t = 0
+    while c < #row
+      v = if row[c] == row[c] and row[c] > 0.0 then row[c] else 0.0
+      if v > max_v
+        max_v = v
+      c += 1
+    r += 1
+  if max_v <= 0.0
+    max_v = 1.0
+
+  csz = theme.cell_size.max(4.0)
+  wrap_style = base_style.with_padding(types::uniform_padding(10.0)).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_radius(6.0).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden)
+  ctx.open_column(wrap_style, id)
+
+  r = 0
+  while r < #matrix
+    row = matrix[r]
+    ctx.open_row(types::LayoutStyle().with_gap(theme.gap))
+    mut c: size_t = 0
+    while c < #row
+      v = if row[c] == row[c] and row[c] > 0.0 then row[c] else 0.0
+      cell_c = heatmap_cell_color(v / max_v, empty_c, active_c)
+      ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(csz), types::fixed_size(csz)).with_bg(cell_c).with_radius(theme.corner_radius), "#{id}__r#{r}_c#{c}")
+      c += 1
+    ctx.close_container()
+    r += 1
+
+  ctx.close_container()

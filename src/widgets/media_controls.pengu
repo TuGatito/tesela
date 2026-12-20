@@ -1,0 +1,82 @@
+-- Reusable immediate-mode MediaControls playback bar (play/pause, scrubber,
+-- elapsed/duration clock, mute toggle).
+
+realm media_controls
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./slider" as slider_w
+
+-- Retained playback state owned by the caller.
+rune MediaState
+  playing: bool
+  position_secs: double
+  duration_secs: double
+  volume: double
+  muted: bool
+
+  constructor(duration_secs: double = 0.0, position_secs: double = 0.0, playing: bool = false, volume: double = 1.0, muted: bool = false)
+    d = if duration_secs > 0.0 then duration_secs else 0.0
+    @duration_secs = d
+    @position_secs = position_secs.clamp(0.0, d)
+    @playing = playing
+    @volume = volume.clamp(0.0, 1.0)
+    @muted = muted
+
+-- Formats seconds as "MM:SS".
+format_duration = (secs: double) -> string
+  safe = if secs > 0.0 then secs else 0.0
+  total_i = math::floor(safe).to_int().value()
+  mins = total_i / 60
+  rem = total_i % 60
+  m_txt = if mins < 10 then "0#{mins}" else "#{mins}"
+  s_txt = if rem < 10 then "0#{rem}" else "#{rem}"
+  "#{m_txt}:#{s_txt}"
+
+-- Declares a compact audio/video playback bar. Updates `media` in place and
+-- returns true when any playback control changed this frame.
+media_controls = ( mut ctx: tesela::InterfaceContext, id: string, mut media: MediaState, base_style: types::LayoutStyle = types::LayoutStyle()) -> bool
+  mut changed: bool = false
+  play_id = "#{id}__play"
+  mute_id = "#{id}__mute"
+  play_st = ctx.interaction_state(play_id)
+  mute_st = ctx.interaction_state(mute_id)
+
+  if play_st.clicked
+    media.playing = not media.playing
+    changed = true
+
+  if mute_st.clicked
+    media.muted = not media.muted
+    changed = true
+
+  mut bar_style = base_style.with_padding(types::Padding(12.0, 12.0, 8.0, 8.0)).with_gap(10.0).with_bg(color::Color(0.11, 0.14, 0.19, 1.0)).with_border(color::Color(0.24, 0.30, 0.40, 1.0), 1.0).with_radius(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  if bar_style.width.mode.is_fit()
+    bar_style.width = types::percent_size(1.0)
+
+  ctx.open_row(bar_style, id)
+
+  p_bg = if play_st.hovered or play_st.focused then color::Color(0.32, 0.62, 0.98, 1.0) else color::Color(0.24, 0.52, 0.90, 1.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(34.0), types::fixed_size(34.0)).with_bg(p_bg).with_radius(17.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), play_id, types::NodeOptions(play_id, true, true, true))
+  ctx.add_text( if media.playing then "||" else ">", types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(1.0, 1.0, 1.0, 1.0), true))
+  ctx.close_container()
+
+  ctx.add_text(format_duration(media.position_secs), types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Right, 0, color::Color(0.76, 0.82, 0.92, 1.0), true))
+
+  max_pos = if media.duration_secs > 0.0 then media.duration_secs else 1.0
+  scrubbed = slider_w::slider( mut ctx, "#{id}__seek", mut media.position_secs, 0.0, max_pos, 0.0, false, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
+  if scrubbed
+    changed = true
+
+  ctx.add_text(format_duration(media.duration_secs), types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Left, 0, color::Color(0.60, 0.68, 0.80, 1.0), true))
+
+  m_bg = if mute_st.hovered or mute_st.focused then color::Color(0.22, 0.27, 0.36, 1.0) else color::Color(0.16, 0.20, 0.27, 1.0)
+  ctx.open_row(types::LayoutStyle().with_padding(types::Padding(8.0, 8.0, 4.0, 4.0)).with_bg(m_bg).with_radius(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), mute_id, types::NodeOptions(mute_id, true, true, true))
+  ctx.add_text( if media.muted then "Mute" else "Vol", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, color::Color(0.86, 0.90, 0.98, 1.0), true))
+  ctx.close_container()
+
+  ctx.close_container()
+  changed

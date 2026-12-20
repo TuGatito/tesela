@@ -1,0 +1,135 @@
+-- Tests for Bloque N chart and media widgets: line_chart, donut_chart,
+-- heatmap, and media_controls.
+
+realm widgets_block_n_test
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/commands" as commands
+invoke "../src/types" as types
+invoke "../src/widgets/line_chart" as lc_w
+invoke "../src/widgets/donut_chart" as dc_w
+invoke "../src/widgets/heatmap" as hm_w
+invoke "../src/widgets/media_controls" as mc_w
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_line_chart_emits_lines = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut vals: vector<double> = []
+  vals.push(10.0)
+  vals.push(40.0)
+  vals.push(25.0)
+  vals.push(60.0)
+  mut lbls: vector<string> = []
+  lbls.push("Q1")
+  lbls.push("Q4")
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp)
+  lc_w::line_chart( mut ctx, "lc", vals, lbls)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp)
+  lc_w::line_chart( mut ctx, "lc", vals, lbls)
+  ctx.finish_frame()
+  cmds = ctx.render_commands()
+
+  mut line_count: size_t = 0
+  mut i: size_t = 0
+  while i < #cmds
+    if cmds[i].as_line().is_some()
+      line_count += 1
+    i += 1
+  -- 4 guide lines + 3 data segments
+  test::is_true(line_count >= 7, "line_chart emits guide and series lines")
+
+test_donut_chart_emits_segments = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut slices: vector<dc_w::DonutSlice> = []
+  slices.push(dc_w::DonutSlice("PC", 60.0, color::Color(0.3, 0.6, 0.95, 1.0)))
+  slices.push(dc_w::DonutSlice("Mobile", 40.0, color::Color(0.25, 0.78, 0.5, 1.0)))
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp)
+  dc_w::donut_chart( mut ctx, "dc", slices, "100%")
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp)
+  dc_w::donut_chart( mut ctx, "dc", slices, "100%")
+  ctx.finish_frame()
+  cmds = ctx.render_commands()
+
+  mut line_count: size_t = 0
+  mut i: size_t = 0
+  while i < #cmds
+    if cmds[i].as_line().is_some()
+      line_count += 1
+    i += 1
+  test::is_true(line_count >= 10, "donut_chart emits arc segments")
+  test::is_true(ctx.node_rect("dc__legend").is_some(), "donut_chart renders legend")
+
+test_heatmap_cells = -> void
+  empty_c = color::Color(0.0, 0.0, 0.0, 1.0)
+  active_c = color::Color(1.0, 0.5, 0.0, 1.0)
+  mid = hm_w::heatmap_cell_color(0.5, empty_c, active_c)
+  test::is_true(mid.r > 0.45 and mid.r < 0.55, "heatmap interpolates color")
+
+  mut ctx = tesela::InterfaceContext()
+  mut row0: vector<double> = []
+  row0.push(0.0)
+  row0.push(5.0)
+  mut row1: vector<double> = []
+  row1.push(10.0)
+  row1.push(2.0)
+  mut mat: vector<vector<double>> = []
+  mat.push(row0)
+  mat.push(row1)
+
+  ctx.begin_frame(types::Dimensions(640.0, 480.0))
+  hm_w::heatmap( mut ctx, "hm", mat)
+  ctx.finish_frame()
+  test::is_true(ctx.node_rect("hm__r0_c0").is_some(), "cell 0,0 rendered")
+  test::is_true(ctx.node_rect("hm__r1_c1").is_some(), "cell 1,1 rendered")
+
+test_media_controls_play_mute = -> void
+  test::is_true(mc_w::format_duration(0.0) == "00:00", "0s format")
+  test::is_true(mc_w::format_duration(125.9) == "02:05", "125s format")
+
+  mut ctx = tesela::InterfaceContext()
+  mut ms = mc_w::MediaState(180.0, 30.0)
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  mc_w::media_controls( mut ctx, "mc", mut ms)
+  ctx.finish_frame()
+
+  play_pt = center_of(ctx.node_rect("mc__play").value())
+  ctx.begin_frame(vp, types::FrameInput(play_pt, false, true, true))
+  mc_w::media_controls( mut ctx, "mc", mut ms)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ch1 = mc_w::media_controls( mut ctx, "mc", mut ms)
+  ctx.finish_frame()
+  test::is_true(ch1, "play click triggers change")
+  test::is_true(ms.playing, "media starts playing")
+
+  mute_pt = center_of(ctx.node_rect("mc__mute").value())
+  ctx.begin_frame(vp, types::FrameInput(mute_pt, false, true, true))
+  mc_w::media_controls( mut ctx, "mc", mut ms)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ch2 = mc_w::media_controls( mut ctx, "mc", mut ms)
+  ctx.finish_frame()
+  test::is_true(ch2, "mute click triggers change")
+  test::is_true(ms.muted, "media becomes muted")
+
+main = -> void
+  test_line_chart_emits_lines()
+  test_donut_chart_emits_segments()
+  test_heatmap_cells()
+  test_media_controls_play_mute()

@@ -1,0 +1,118 @@
+-- Reusable backend-agnostic LineChart widget built on Tesela's emit_line
+-- command primitive (auto-scaled Y axis, grid lines, optional point dots).
+
+realm line_chart
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for LineChart.
+rune LineChartTheme
+  line_color: color::Color?
+  grid_color: color::Color?
+  bg: color::Color?
+  border_color: color::Color?
+  label_color: color::Color?
+  line_thickness: double
+  show_dots: bool
+  corner_radius: double
+  font_size: double
+
+  constructor(line_color: color::Color? = none, grid_color: color::Color? = none, bg: color::Color? = none, border_color: color::Color? = none, label_color: color::Color? = none, line_thickness: double = 2.0, show_dots: bool = true, corner_radius: double = 8.0, font_size: double = 12.0)
+    @line_color = line_color
+    @grid_color = grid_color
+    @bg = bg
+    @border_color = border_color
+    @label_color = label_color
+    @line_thickness = line_thickness
+    @show_dots = show_dots
+    @corner_radius = corner_radius
+    @font_size = font_size
+
+-- Declares an auto-scaled line chart using `values` and optional X-axis `labels`.
+line_chart = ( mut ctx: tesela::InterfaceContext, id: string, values: vector<double>, labels: vector<string> = [], chart_height: double = 160.0, base_style: types::LayoutStyle = types::LayoutStyle(), theme: LineChartTheme = LineChartTheme()) -> void
+  default_line = color::Color(0.32, 0.68, 0.98, 1.0)
+  default_grid = color::Color(0.20, 0.24, 0.32, 0.8)
+  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_lc = color::Color(0.68, 0.75, 0.86, 1.0)
+
+  line_c = if theme.line_color.is_some() then theme.line_color.value() else default_line
+  grid_c = if theme.grid_color.is_some() then theme.grid_color.value() else default_grid
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  lc = if theme.label_color.is_some() then theme.label_color.value() else default_lc
+
+  mut min_v: double = 0.0
+  mut max_v: double = 1.0
+  if #values > 0
+    first_safe = if values[0] == values[0] then values[0] else 0.0
+    min_v = first_safe
+    max_v = first_safe
+    mut i: size_t = 1
+    while i < #values
+      v = if values[i] == values[i] then values[i] else 0.0
+      if v < min_v
+        min_v = v
+      if v > max_v
+        max_v = v
+      i += 1
+  if(max_v - min_v).abs() < 0.0001
+    max_v = min_v + 1.0
+  span = max_v - min_v
+
+  mut wrap_style = base_style.with_padding(types::uniform_padding(12.0)).with_gap(6.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius)
+  if wrap_style.width.mode.is_fit()
+    wrap_style.width = types::percent_size(1.0)
+
+  ctx.open_column(wrap_style, id)
+
+  eff_h = chart_height.max(48.0)
+  plot_id = "#{id}__plot"
+  plot_rect_opt = ctx.node_rect(plot_id)
+  ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden), plot_id)
+
+  if plot_rect_opt.is_some()
+    pr = plot_rect_opt.value()
+    pad = 8.0
+    usable_w = (pr.width - pad * 2.0).max(1.0)
+    usable_h = (pr.height - pad * 2.0).max(1.0)
+    x0 = pr.x + pad
+    y0 = pr.y + pad
+
+    -- Subtle horizontal guide lines
+    mut g: int = 0
+    while g <= 3
+      gy = y0 + (usable_h * (g as double)) / 3.0
+      ctx.emit_line(types::Point(x0, gy), types::Point(x0 + usable_w, gy), grid_c, 1.0, pr)
+      g += 1
+
+    if #values > 0
+      mut prev_pt = types::Point()
+      mut i: size_t = 0
+      while i < #values
+        v = if values[i] == values[i] then values[i] else min_v
+        t_x: double = if #values > 1 then(i as double) / ((#values - 1) as double) else 0.5
+        t_y: double = ((v - min_v) / span).clamp(0.0, 1.0)
+        pt = types::Point(x0 + t_x * usable_w, y0 + (1.0 - t_y) * usable_h)
+        if i > 0
+          ctx.emit_line(prev_pt, pt, line_c, theme.line_thickness.max(1.0), pr)
+        if theme.show_dots
+          dot_sz: double = (theme.line_thickness * 2.5).max(5.0)
+          ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(dot_sz), types::fixed_size(dot_sz)).with_bg(line_c).with_radius(dot_sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges((pt.x - pr.x) - dot_sz * 0.5, none, (pt.y - pr.y) - dot_sz * 0.5, none)))
+        prev_pt = pt
+        i += 1
+
+  ctx.close_container()
+
+  if #labels > 0
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+    mut li: size_t = 0
+    while li < #labels
+      ctx.add_text(labels[li], types::LayoutStyle(), types::TextStyle("", theme.font_size.max(8.0), false, types::TextAlignment::Center, 0, lc, true))
+      li += 1
+    ctx.close_container()
+
+  ctx.close_container()

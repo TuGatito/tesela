@@ -1,0 +1,88 @@
+-- Reusable backend-agnostic DonutChart widget rendered with ring segments via
+-- Tesela's emit_line primitive plus a percentage legend.
+
+realm donut_chart
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single labeled slice in a DonutChart.
+rune DonutSlice
+  label: string
+  value: double
+  slice_color: color::Color
+
+  constructor(label: string, value: double, slice_color: color::Color)
+    @label = label
+    @value = value
+    @slice_color = slice_color
+
+-- Declares a ring/donut chart with optional center text and right-hand legend.
+donut_chart = ( mut ctx: tesela::InterfaceContext, id: string, slices: vector<DonutSlice>, center_label: string = "", diameter: double = 120.0, thickness: double = 16.0, show_legend: bool = true, base_style: types::LayoutStyle = types::LayoutStyle()) -> void
+  mut total: double = 0.0
+  mut i: size_t = 0
+  while i < #slices
+    v = if slices[i].value == slices[i].value and slices[i].value > 0.0 then slices[i].value else 0.0
+    total += v
+    i += 1
+
+  eff_d = diameter.max(48.0)
+  eff_t = thickness.max(4.0).min(eff_d * 0.45)
+
+  wrap_style = base_style.with_gap(16.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(wrap_style, id)
+
+  ring_id = "#{id}__ring"
+  ring_rect_opt = ctx.node_rect(ring_id)
+  ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(eff_d), types::fixed_size(eff_d)).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), ring_id)
+
+  if ring_rect_opt.is_some() and total > 0.0
+    rr = ring_rect_opt.value()
+    cx = rr.x + rr.width * 0.5
+    cy = rr.y + rr.height * 0.5
+    rad = (rr.width.min(rr.height) * 0.5 - eff_t * 0.5).max(8.0)
+    two_pi = 6.283185307179586
+    mut angle = -1.5707963267948966
+
+    i = 0
+    while i < #slices
+      sl = slices[i]
+      v = if sl.value == sl.value and sl.value > 0.0 then sl.value else 0.0
+      if v > 0.0
+        sweep = (v / total) * two_pi
+        segs_raw = math::ceil(sweep * 10.0).to_int().value()
+        segs: size_t = if segs_raw < 2 then 2 else size_t::from(segs_raw)
+        mut prev = types::Point(cx + math::cos(angle) * rad, cy + math::sin(angle) * rad)
+        mut s: size_t = 1
+        while s <= segs
+          a = angle + sweep * ((s as double) / (segs as double))
+          cur = types::Point(cx + math::cos(a) * rad, cy + math::sin(a) * rad)
+          ctx.emit_line(prev, cur, sl.slice_color, eff_t, rr)
+          prev = cur
+          s += 1
+        angle += sweep
+      i += 1
+
+  if not center_label.is_empty()
+    ctx.add_text(center_label, types::LayoutStyle(), types::TextStyle("", 14.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+
+  ctx.close_container()
+
+  if show_legend and #slices > 0
+    ctx.open_column(types::LayoutStyle().with_gap(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Start), "#{id}__legend")
+    i = 0
+    while i < #slices
+      sl = slices[i]
+      v = if sl.value == sl.value and sl.value > 0.0 then sl.value else 0.0
+      pct = if total > 0.0 then math::round((v / total) * 100.0).to_int().value() else 0
+      ctx.open_row(types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
+      ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(10.0), types::fixed_size(10.0)).with_bg(sl.slice_color).with_radius(2.0))
+      ctx.add_text("#{sl.label} (#{pct}%)", types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.96, 1.0), true))
+      ctx.close_container()
+      i += 1
+    ctx.close_container()
+
+  ctx.close_container()
