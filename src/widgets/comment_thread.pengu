@@ -1,0 +1,72 @@
+-- Reusable immediate-mode CommentThread widget for nested discussions and
+-- review replies.
+
+realm comment_thread
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single comment item with nesting depth.
+rune CommentItem
+  comment_id: string
+  author: string
+  timestamp: string
+  body: string
+  depth: size_t
+
+  constructor(comment_id: string, author: string, body: string, timestamp: string = "", depth: size_t = 0)
+    @comment_id = comment_id
+    @author = author
+    @body = body
+    @timestamp = timestamp
+    @depth = depth
+
+-- Declares a nested list of comments with Reply buttons.
+-- Returns the `comment_id` whose Reply button was clicked, or `""`.
+comment_thread = ( mut ctx: tesela::InterfaceContext, id: string, comments: vector<CommentItem>, indent_step: double = 24.0, base_style: types::LayoutStyle = types::LayoutStyle()) -> string
+  mut reply_target = ""
+  mut i: size_t = 0
+  while i < #comments
+    if ctx.interaction_state("#{id}__reply_#{i}").clicked
+      reply_target = comments[i].comment_id
+      break
+    i += 1
+
+  mut root_style = base_style.with_gap(8.0)
+  if root_style.width.mode.is_fit()
+    root_style.width = types::percent_size(1.0)
+  ctx.open_column(root_style, id)
+
+  i = 0
+  while i < #comments
+    cm = comments[i]
+    eff_depth: size_t = if cm.depth > 5 then 5 else cm.depth
+    indent_px = (eff_depth as double) * indent_step.max(8.0)
+    rid = "#{id}__reply_#{i}"
+    rst = ctx.interaction_state(rid)
+
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(indent_px, 0.0, 0.0, 0.0)), "#{id}__item_#{i}")
+    card_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::Padding(12.0, 12.0, 8.0, 8.0)).with_gap(4.0).with_bg(color::Color(0.11, 0.14, 0.19, 1.0)).with_border(color::Color(0.22, 0.27, 0.36, 1.0), 1.0).with_radius(6.0)
+    ctx.open_column(card_style)
+
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+    ctx.add_text(cm.author, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 0, color::Color(0.55, 0.78, 1.0, 1.0), true))
+    if not cm.timestamp.is_empty()
+      ctx.add_text(cm.timestamp, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Right, 0, color::Color(0.56, 0.64, 0.76, 1.0), true))
+    ctx.close_container()
+
+    ctx.add_text(cm.body, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 13.0, true, types::TextAlignment::Left, 0, color::Color(0.90, 0.93, 0.98, 1.0)))
+
+    r_bg = if rst.hovered or rst.focused then color::Color(1.0, 1.0, 1.0, 0.10) else color::Color(0.0, 0.0, 0.0, 0.0)
+    ctx.open_row(types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(r_bg).with_radius(4.0), rid, types::NodeOptions(rid, true, true, true))
+    ctx.add_text("Reply", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Left, 0, color::Color(0.68, 0.78, 0.94, 1.0), true))
+    ctx.close_container()
+
+    ctx.close_container()
+    ctx.close_container()
+    i += 1
+
+  ctx.close_container()
+  reply_target

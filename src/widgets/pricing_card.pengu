@@ -1,0 +1,42 @@
+-- Reusable immediate-mode PricingCard widget for SaaS plan comparisons.
+
+realm pricing_card
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./button" as btn
+
+-- Declares a SaaS pricing card with plan title, price, billing cycle,
+-- feature list, optional highlight border, and CTA button.
+-- Returns true on the frame the CTA button is clicked.
+pricing_card = ( mut ctx: tesela::InterfaceContext, id: string, title: string, price: string, period: string, features: vector<string>, cta_label: string = "Choose plan", highlighted: bool = false, base_style: types::LayoutStyle = types::LayoutStyle()) -> bool
+  bg = if highlighted then color::Color(0.13, 0.19, 0.30, 1.0) else color::Color(0.11, 0.14, 0.19, 1.0)
+  bc = if highlighted then color::Color(0.32, 0.62, 0.98, 1.0) else color::Color(0.24, 0.30, 0.40, 1.0)
+  bw = if highlighted then 2.0 else 1.0
+
+  mut card_style = base_style
+  if card_style.width.mode.is_fit()
+    card_style.width = types::fixed_size(250.0)
+  card_style = card_style.with_padding(types::uniform_padding(18.0)).with_gap(12.0).with_bg(bg).with_border(bc, bw).with_radius(10.0)
+
+  ctx.open_column(card_style, id)
+
+  ctx.add_text(title, types::LayoutStyle(), types::TextStyle("", 16.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+
+  ctx.open_row(types::LayoutStyle().with_gap(6.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End))
+  ctx.add_text(price, types::LayoutStyle(), types::TextStyle("", 28.0, false, types::TextAlignment::Left, 0, color::Color(0.98, 0.99, 1.0, 1.0), true))
+  if not period.is_empty()
+    ctx.add_text(period, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 0, color::Color(0.62, 0.70, 0.82, 1.0), true))
+  ctx.close_container()
+
+  ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(6.0))
+  mut i: size_t = 0
+  while i < #features
+    ctx.add_text("+ #{features[i]}", types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 13.0, true, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.96, 1.0)))
+    i += 1
+  ctx.close_container()
+
+  cta_clicked = btn::button( mut ctx, "#{id}__cta", cta_label, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+  ctx.close_container()
+  cta_clicked

@@ -1,0 +1,159 @@
+-- Reusable immediate-mode KanbanBoard widget with columns, cards, tags, and
+-- left/right column move buttons.
+
+realm kanban_board
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single task card on a Kanban column.
+rune KanbanCard
+  card_id: string
+  title: string
+  tag: string
+  accent_color: color::Color?
+
+  constructor(card_id: string, title: string, tag: string = "", accent_color: color::Color? = none)
+    @card_id = card_id
+    @title = title
+    @tag = tag
+    @accent_color = accent_color
+
+-- A column holding a list of KanbanCards.
+rune KanbanColumn
+  column_id: string
+  title: string
+  cards: vector<KanbanCard>
+
+  constructor(column_id: string, title: string, cards: vector<KanbanCard> = [])
+    @column_id = column_id
+    @title = title
+    @cards = cards
+
+-- Event returned when a card is moved between columns or clicked.
+rune KanbanEvent
+  moved: bool
+  from_col: size_t
+  to_col: size_t
+  card_id: string
+  clicked_card_id: string
+
+  constructor(moved: bool = false, from_col: size_t = 0, to_col: size_t = 0, card_id: string = "", clicked_card_id: string = "")
+    @moved = moved
+    @from_col = from_col
+    @to_col = to_col
+    @card_id = card_id
+    @clicked_card_id = clicked_card_id
+
+-- Declares a horizontally scrollable Kanban board.
+-- Clicking `<` or `>` moves the card to the adjacent column in place and
+-- returns a `KanbanEvent` describing the action.
+kanban_board = ( mut ctx: tesela::InterfaceContext, id: string, mut columns: vector<KanbanColumn>, column_width: double = 240.0, base_style: types::LayoutStyle = types::LayoutStyle()) -> KanbanEvent
+  mut ev = KanbanEvent()
+  mut move_card_idx: size_t = 0
+
+  mut c: size_t = 0
+  while c < #columns
+    col = columns[c]
+    mut r: size_t = 0
+    while r < #col.cards
+      card = col.cards[r]
+      prev_id = "#{id}__mvL_#{c}_#{r}"
+      next_id = "#{id}__mvR_#{c}_#{r}"
+      cid = "#{id}__card_#{c}_#{r}"
+      if c > 0 and ctx.interaction_state(prev_id).clicked
+        ev.moved = true
+        ev.from_col = c
+        ev.to_col = c - 1
+        ev.card_id = card.card_id
+        move_card_idx = r
+        break
+      if c + 1 < #columns and ctx.interaction_state(next_id).clicked
+        ev.moved = true
+        ev.from_col = c
+        ev.to_col = c + 1
+        ev.card_id = card.card_id
+        move_card_idx = r
+        break
+      if ctx.interaction_state(cid).clicked
+        ev.clicked_card_id = card.card_id
+      r += 1
+    if ev.moved
+      break
+    c += 1
+
+  if ev.moved
+    moved_card = columns[ev.from_col].cards[move_card_idx]
+    mut src_cards: vector<KanbanCard> = []
+    mut k: size_t = 0
+    while k < #columns[ev.from_col].cards
+      if k != move_card_idx
+        src_cards.push(columns[ev.from_col].cards[k])
+      k += 1
+    columns[ev.from_col].cards = src_cards
+    columns[ev.to_col].cards.push(moved_card)
+
+  mut root_style = base_style.with_gap(12.0).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+  if root_style.width.mode.is_fit()
+    root_style.width = types::percent_size(1.0)
+  ctx.open_row(root_style, id)
+
+  eff_w = column_width.max(180.0)
+  c = 0
+  while c < #columns
+    col = columns[c]
+    col_style = types::LayoutStyle().with_size(types::fixed_size(eff_w), types::fit_size()).with_padding(types::uniform_padding(10.0)).with_gap(8.0).with_bg(color::Color(0.10, 0.12, 0.17, 1.0)).with_border(color::Color(0.22, 0.27, 0.36, 1.0), 1.0).with_radius(8.0)
+    ctx.open_column(col_style, "#{id}__col_#{c}")
+
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+    ctx.add_text(col.title, types::LayoutStyle(), types::TextStyle("", 14.0, false, types::TextAlignment::Left, 0, color::Color(0.92, 0.95, 1.0, 1.0), true))
+    ctx.add_text("#{#col.cards}", types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Right, 0, color::Color(0.58, 0.65, 0.76, 1.0), true))
+    ctx.close_container()
+
+    mut r: size_t = 0
+    while r < #col.cards
+      card = col.cards[r]
+      cid = "#{id}__card_#{c}_#{r}"
+      cst = ctx.interaction_state(cid)
+      card_bg = if cst.hovered or cst.focused then color::Color(0.17, 0.21, 0.30, 1.0) else color::Color(0.14, 0.17, 0.24, 1.0)
+      accent = if card.accent_color.is_some() then card.accent_color.value() else color::Color(0.28, 0.56, 0.94, 1.0)
+
+      ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::uniform_padding(10.0)).with_gap(6.0).with_bg(card_bg).with_border(color::Color(0.26, 0.32, 0.42, 1.0), 1.0).with_radius(6.0), cid, types::NodeOptions(cid, true, true, true))
+      ctx.add_text(card.title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 13.0, true, types::TextAlignment::Left, 0, color::Color(0.94, 0.96, 1.0, 1.0)))
+
+      ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+      if not card.tag.is_empty()
+        ctx.open_row(types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(accent).with_radius(4.0))
+        ctx.add_text(card.tag, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 0, color::Color(1.0, 1.0, 1.0, 1.0), true))
+        ctx.close_container()
+      else
+        ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(1.0), types::fixed_size(1.0)))
+
+      ctx.open_row(types::LayoutStyle().with_gap(4.0))
+      if c > 0
+        prev_id = "#{id}__mvL_#{c}_#{r}"
+        pst = ctx.interaction_state(prev_id)
+        pbg = if pst.hovered or pst.focused then color::Color(0.28, 0.36, 0.50, 1.0) else color::Color(0.20, 0.25, 0.34, 1.0)
+        ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(22.0), types::fixed_size(20.0)).with_bg(pbg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), prev_id, types::NodeOptions(prev_id, true, true, true))
+        ctx.add_text("<", types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+        ctx.close_container()
+      if c + 1 < #columns
+        next_id = "#{id}__mvR_#{c}_#{r}"
+        nst = ctx.interaction_state(next_id)
+        nbg = if nst.hovered or nst.focused then color::Color(0.28, 0.36, 0.50, 1.0) else color::Color(0.20, 0.25, 0.34, 1.0)
+        ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(22.0), types::fixed_size(20.0)).with_bg(nbg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), next_id, types::NodeOptions(next_id, true, true, true))
+        ctx.add_text(">", types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+        ctx.close_container()
+      ctx.close_container()
+
+      ctx.close_container()
+      ctx.close_container()
+      r += 1
+
+    ctx.close_container()
+    c += 1
+
+  ctx.close_container()
+  ev

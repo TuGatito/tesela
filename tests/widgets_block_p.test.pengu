@@ -1,0 +1,109 @@
+-- Tests for Bloque P web/SaaS widgets: kanban_board, chat_bubble,
+-- comment_thread, and pricing_card.
+
+realm widgets_block_p_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/kanban_board" as kb_w
+invoke "../src/widgets/chat_bubble" as cb_w
+invoke "../src/widgets/comment_thread" as ct_w
+invoke "../src/widgets/pricing_card" as pc_w
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_kanban_move_card = -> void
+  mut todo_cards: vector<kb_w::KanbanCard> = []
+  todo_cards.push(kb_w::KanbanCard("c1", "Design UI", "UX"))
+  empty_cards: vector<kb_w::KanbanCard> = []
+  mut cols: vector<kb_w::KanbanColumn> = []
+  cols.push(kb_w::KanbanColumn("todo", "To Do", todo_cards))
+  cols.push(kb_w::KanbanColumn("doing", "In Progress", empty_cards))
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(800.0, 500.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  kb_w::kanban_board( mut ctx, "kb", mut cols)
+  ctx.finish_frame()
+
+  mv_pt = center_of(ctx.node_rect("kb__mvR_0_0").value())
+  ctx.begin_frame(vp, types::FrameInput(mv_pt, false, true, true))
+  kb_w::kanban_board( mut ctx, "kb", mut cols)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ev = kb_w::kanban_board( mut ctx, "kb", mut cols)
+  ctx.finish_frame()
+
+  test::is_true(ev.moved, "kanban moved event emitted")
+  test::is_true(ev.card_id == "c1", "moved card id matches")
+  test::is_true(#cols[0].cards == size_t::from(0), "source column empty")
+  test::is_true(#cols[1].cards == size_t::from(1), "target column received card")
+
+test_chat_bubble_alignment = -> void
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(640.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(8.0), "root")
+  cb_w::chat_bubble( mut ctx, "m1", "Hello!", false, "Ana", "10:00")
+  cb_w::chat_bubble( mut ctx, "m2", "Hi Ana!", true, "Me", "10:01", "v")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  b1 = ctx.node_rect("m1__bubble").value()
+  b2 = ctx.node_rect("m2__bubble").value()
+  test::is_true(b2.x > b1.x, "outgoing bubble aligned to right")
+
+test_comment_thread_reply = -> void
+  mut comments: vector<ct_w::CommentItem> = []
+  comments.push(ct_w::CommentItem("cm1", "Ana", "Nice layout", "5m ago", size_t::from(0)))
+  comments.push(ct_w::CommentItem("cm2", "Luis", "Thanks!", "2m ago", size_t::from(1)))
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(640.0, 480.0)
+  ctx.begin_frame(vp, types::FrameInput())
+  ct_w::comment_thread( mut ctx, "ct", comments)
+  ctx.finish_frame()
+
+  r0 = ctx.node_rect("ct__reply_0").value()
+  r1 = ctx.node_rect("ct__reply_1").value()
+  test::is_true(r1.x > r0.x, "nested reply indented")
+
+  rep_pt = center_of(r0)
+  ctx.begin_frame(vp, types::FrameInput(rep_pt, false, true, true))
+  ct_w::comment_thread( mut ctx, "ct", comments)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  target = ct_w::comment_thread( mut ctx, "ct", comments)
+  ctx.finish_frame()
+  test::is_true(target == "cm1", "reply click returns comment_id")
+
+test_pricing_card_cta = -> void
+  mut feats: vector<string> = []
+  feats.push("Unlimited projects")
+  feats.push("Priority support")
+
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(640.0, 480.0)
+  ctx.begin_frame(vp, types::FrameInput())
+  pc_w::pricing_card( mut ctx, "pro", "Pro", "$19", "/mo", feats, "Upgrade", true)
+  ctx.finish_frame()
+
+  cta_pt = center_of(ctx.node_rect("pro__cta").value())
+  ctx.begin_frame(vp, types::FrameInput(cta_pt, false, true, true))
+  pc_w::pricing_card( mut ctx, "pro", "Pro", "$19", "/mo", feats, "Upgrade", true)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  clicked = pc_w::pricing_card( mut ctx, "pro", "Pro", "$19", "/mo", feats, "Upgrade", true)
+  ctx.finish_frame()
+  test::is_true(clicked, "pricing card CTA click detected")
+
+main = -> void
+  test_kanban_move_card()
+  test_chat_bubble_alignment()
+  test_comment_thread_reply()
+  test_pricing_card_cta()

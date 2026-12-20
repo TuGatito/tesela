@@ -1,0 +1,35 @@
+-- Reusable immediate-mode ChatBubble widget for messaging threads and support
+-- chats across PC, Web, and Android.
+
+realm chat_bubble
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Declares a left-aligned (incoming) or right-aligned (outgoing) chat bubble.
+chat_bubble = ( mut ctx: tesela::InterfaceContext, id: string, message: string, is_mine: bool = false, author: string = "", timestamp: string = "", read_status: string = "", max_width: double = 340.0) -> void
+  align = if is_mine then types::MainAxisAlignment::End else types::MainAxisAlignment::Start
+  bubble_bg = if is_mine then color::Color(0.18, 0.38, 0.68, 1.0) else color::Color(0.14, 0.17, 0.24, 1.0)
+  bubble_bc = if is_mine then color::Color(0.28, 0.52, 0.86, 1.0) else color::Color(0.24, 0.30, 0.40, 1.0)
+  text_c = color::Color(0.95, 0.97, 1.0, 1.0)
+  meta_c = color::Color(0.68, 0.76, 0.88, 1.0)
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(align, types::CrossAxisAlignment::End), id)
+
+  b_style = types::LayoutStyle().with_size(types::Size(types::SizeMode::Fit, 0.0, 80.0, max_width), types::fit_size()).with_padding(types::Padding(12.0, 12.0, 8.0, 8.0)).with_gap(4.0).with_bg(bubble_bg).with_border(bubble_bc, 1.0).with_radius(10.0)
+  ctx.open_column(b_style, "#{id}__bubble")
+
+  if not author.is_empty() and not is_mine
+    ctx.add_text(author, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Left, 0, color::Color(0.55, 0.78, 1.0, 1.0), true))
+
+  ctx.add_text(message, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 14.0, true, types::TextAlignment::Left, 0, text_c))
+
+  if not timestamp.is_empty() or not read_status.is_empty()
+    meta = if not timestamp.is_empty() and not read_status.is_empty() then "#{timestamp} #{read_status}" else if not timestamp.is_empty() then timestamp else read_status
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center))
+    ctx.add_text(meta, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Right, 0, meta_c, true))
+    ctx.close_container()
+
+  ctx.close_container()
+  ctx.close_container()
