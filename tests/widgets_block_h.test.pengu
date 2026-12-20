@@ -1,0 +1,71 @@
+-- Tests for Bloque H data visualization & dashboard widgets: stat_card,
+-- bar_chart, sparkline, timeline, and key_value_grid.
+
+realm widgets_block_h_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/stat_card" as sc_w
+invoke "../src/widgets/bar_chart" as bc_w
+invoke "../src/widgets/timeline" as tl_w
+invoke "../src/widgets/key_value_grid" as kv_w
+
+test_stat_card_and_bar_chart = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  mut bars: vector<bc_w::BarDatum> = []
+  bars.push(bc_w::BarDatum("Mon", 10.0))
+  bars.push(bc_w::BarDatum("Tue", 25.0))
+  bars.push(bc_w::BarDatum("Wed", 50.0))
+
+  mut spark: vector<double> = []
+  spark.push(2.0)
+  spark.push(6.0)
+  spark.push(4.0)
+  spark.push(8.0)
+
+  ctx.begin_frame(types::Dimensions(600.0, 500.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()).with_gap(12.0), "root")
+  sc_w::stat_card( mut ctx, "kpi", "Revenue", "$12,400", "+12%", true, "vs last month")
+  bc_w::bar_chart( mut ctx, "chart", bars, 140.0)
+  bc_w::sparkline( mut ctx, "spk", spark, 28.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("kpi__delta").is_some(), "stat_card renders delta badge")
+  b0 = ctx.node_rect("chart__bar_0").value()
+  b2 = ctx.node_rect("chart__bar_2").value()
+  test::is_true(b2.height > b0.height, "taller bar scales above shorter bar")
+  test::is_true(ctx.node_rect("spk").is_some(), "sparkline rendered")
+
+test_timeline_and_key_value_grid = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  mut events: vector<tl_w::TimelineEvent> = []
+  events.push(tl_w::TimelineEvent("Created", "Initial record added", "10:00"))
+  events.push(tl_w::TimelineEvent("Updated", "Status changed to Active", "11:30"))
+
+  mut pairs: vector<kv_w::KeyValuePair> = []
+  pairs.push(kv_w::KeyValuePair("Owner", "Alice"))
+  pairs.push(kv_w::KeyValuePair("Status", "Active"))
+  pairs.push(kv_w::KeyValuePair("Region", "us-east"))
+
+  ctx.begin_frame(types::Dimensions(600.0, 500.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(480.0), types::fit_size()).with_gap(12.0), "root")
+  tl_w::timeline( mut ctx, "tl", events)
+  kv_w::key_value_grid( mut ctx, "kv", pairs, size_t::from(2))
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("tl__event_0").is_some(), "timeline event 0 rendered")
+  test::is_true(ctx.node_rect("tl__event_1").is_some(), "timeline event 1 rendered")
+  it0 = ctx.node_rect("kv__item_0").value()
+  it1 = ctx.node_rect("kv__item_1").value()
+  it2 = ctx.node_rect("kv__item_2").value()
+  test::is_true(it1.x > it0.x, "key_value_grid places item 1 beside item 0")
+  test::is_true(it2.y > it0.y, "key_value_grid wraps item 2 to second row")
+
+main = -> void
+  test_stat_card_and_bar_chart()
+  test_timeline_and_key_value_grid()

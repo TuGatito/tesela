@@ -1,0 +1,100 @@
+-- Reusable immediate-mode Timeline / ActivityFeed widget built on Tesela.
+
+realm timeline
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single event entry in a Timeline.
+rune TimelineEvent
+  title: string
+  description: string
+  timestamp: string
+  accent_color: color::Color?
+
+  constructor(title: string, description: string = "", timestamp: string = "", accent_color: color::Color? = none)
+    @title = title
+    @description = description
+    @timestamp = timestamp
+    @accent_color = accent_color
+
+-- Visual theme configuration for Timeline.
+rune TimelineTheme
+  dot_color: color::Color?
+  line_color: color::Color?
+  title_color: color::Color?
+  desc_color: color::Color?
+  time_color: color::Color?
+  dot_size: double
+  title_font_size: double
+  desc_font_size: double
+  time_font_size: double
+  item_gap: double
+
+  constructor(dot_color: color::Color? = none, line_color: color::Color? = none, title_color: color::Color? = none, desc_color: color::Color? = none, time_color: color::Color? = none, dot_size: double = 10.0, title_font_size: double = 14.0, desc_font_size: double = 13.0, time_font_size: double = 12.0, item_gap: double = 12.0)
+    @dot_color = dot_color
+    @line_color = line_color
+    @title_color = title_color
+    @desc_color = desc_color
+    @time_color = time_color
+    @dot_size = dot_size
+    @title_font_size = title_font_size
+    @desc_font_size = desc_font_size
+    @time_font_size = time_font_size
+    @item_gap = item_gap
+
+-- Declares a vertical timeline of events with status dots and connector lines.
+timeline = ( mut ctx: tesela::InterfaceContext, id: string, events: vector<TimelineEvent>, base_style: types::LayoutStyle = types::LayoutStyle(), theme: TimelineTheme = TimelineTheme()) -> void
+  default_dot = color::Color(0.32, 0.62, 0.98, 1.0)
+  default_line = color::Color(0.24, 0.30, 0.42, 1.0)
+  default_tc = color::Color(0.94, 0.96, 1.0, 1.0)
+  default_dc = color::Color(0.68, 0.75, 0.86, 1.0)
+  default_tm = color::Color(0.52, 0.59, 0.70, 1.0)
+
+  dot_c = if theme.dot_color.is_some() then theme.dot_color.value() else default_dot
+  line_c = if theme.line_color.is_some() then theme.line_color.value() else default_line
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
+  dc = if theme.desc_color.is_some() then theme.desc_color.value() else default_dc
+  tmc = if theme.time_color.is_some() then theme.time_color.value() else default_tm
+
+  mut col_style = base_style.with_gap(0.0)
+  if col_style.width.mode.is_fit()
+    col_style.width = types::percent_size(1.0)
+  ctx.open_column(col_style, id)
+
+  mut i: size_t = 0
+  while i < #events
+    ev = events[i]
+    is_last = i + 1 == #events
+    dc_item = if ev.accent_color.is_some() then ev.accent_color.value() else dot_c
+
+    row_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(12.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+    ctx.open_row(row_style, "#{id}__event_#{i}")
+
+    -- Rail column: dot + connector line
+    rail_style = types::LayoutStyle().with_size(types::fixed_size(theme.dot_size.max(8.0)), types::percent_size(1.0)).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    ctx.open_column(rail_style)
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(theme.dot_size), types::fixed_size(theme.dot_size)).with_bg(dc_item).with_radius(theme.dot_size * 0.5))
+    if not is_last
+      ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(2.0), types::grow_size(1.0)).with_bg(line_c))
+    ctx.close_container()
+
+    -- Content column
+    bottom_pad = if is_last then 0.0 else theme.item_gap
+    body_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::Padding(0.0, 0.0, 0.0, bottom_pad)).with_gap(2.0)
+    ctx.open_column(body_style)
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+    ctx.add_text(ev.title, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.title_font_size, true, types::TextAlignment::Left, 0, tc))
+    if not ev.timestamp.is_empty()
+      ctx.add_text(ev.timestamp, types::LayoutStyle(), types::TextStyle("", theme.time_font_size, false, types::TextAlignment::Right, 0, tmc, true))
+    ctx.close_container()
+    if not ev.description.is_empty()
+      ctx.add_text(ev.description, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.desc_font_size, true, types::TextAlignment::Left, 0, dc))
+    ctx.close_container()
+
+    ctx.close_container()
+    i += 1
+
+  ctx.close_container()

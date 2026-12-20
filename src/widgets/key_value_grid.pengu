@@ -1,0 +1,63 @@
+-- Reusable immediate-mode KeyValueGrid / DescriptionList widget for record
+-- detail views across desktop, web, and mobile.
+
+realm key_value_grid
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single label/value entry in a KeyValueGrid.
+rune KeyValuePair
+  label: string
+  value: string
+
+  constructor(label: string, value: string = "")
+    @label = label
+    @value = value
+
+-- Visual theme configuration for KeyValueGrid.
+rune KeyValueTheme
+  label_color: color::Color?
+  value_color: color::Color?
+  divider_color: color::Color?
+  label_font_size: double
+  value_font_size: double
+  gap: double
+
+  constructor(label_color: color::Color? = none, value_color: color::Color? = none, divider_color: color::Color? = none, label_font_size: double = 12.0, value_font_size: double = 14.0, gap: double = 12.0)
+    @label_color = label_color
+    @value_color = value_color
+    @divider_color = divider_color
+    @label_font_size = label_font_size
+    @value_font_size = value_font_size
+    @gap = gap
+
+-- Declares a responsive grid of label/value detail pairs.
+key_value_grid = ( mut ctx: tesela::InterfaceContext, id: string, pairs: vector<KeyValuePair>, columns: size_t = 2, base_style: types::LayoutStyle = types::LayoutStyle(), theme: KeyValueTheme = KeyValueTheme()) -> void
+  if #pairs == 0
+    return
+
+  eff_cols: size_t = if columns > 0 then columns else 1
+  default_lc = color::Color(0.58, 0.65, 0.76, 1.0)
+  default_vc = color::Color(0.94, 0.96, 1.0, 1.0)
+
+  lc = if theme.label_color.is_some() then theme.label_color.value() else default_lc
+  vc = if theme.value_color.is_some() then theme.value_color.value() else default_vc
+
+  mut grid_style = base_style.with_gap(theme.gap)
+  if grid_style.width.mode.is_fit()
+    grid_style.width = types::percent_size(1.0)
+
+  ctx.open_grid(grid_style, types::GridConfig(eff_cols, 0.0), id)
+
+  mut i: size_t = 0
+  while i < #pairs
+    p = pairs[i]
+    ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_gap(3.0), "#{id}__item_#{i}")
+    ctx.add_text(p.label, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.label_font_size, false, types::TextAlignment::Left, 0, lc, true))
+    ctx.add_text(p.value, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.value_font_size, true, types::TextAlignment::Left, 0, vc))
+    ctx.close_container()
+    i += 1
+
+  ctx.close_container()

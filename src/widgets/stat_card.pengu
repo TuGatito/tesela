@@ -1,0 +1,68 @@
+-- Reusable immediate-mode StatCard / KPI metric card built on Tesela.
+
+realm stat_card
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./badge" as badge_w
+
+-- Visual theme configuration for StatCard.
+rune StatCardTheme
+  bg: color::Color?
+  border_color: color::Color?
+  title_color: color::Color?
+  value_color: color::Color?
+  subtitle_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  title_font_size: double
+  value_font_size: double
+  subtitle_font_size: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, title_color: color::Color? = none, value_color: color::Color? = none, subtitle_color: color::Color? = none, padding: types::Padding = types::Padding(16.0, 16.0, 14.0, 14.0), corner_radius: double = 8.0, title_font_size: double = 13.0, value_font_size: double = 26.0, subtitle_font_size: double = 12.0)
+    @bg = bg
+    @border_color = border_color
+    @title_color = title_color
+    @value_color = value_color
+    @subtitle_color = subtitle_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @title_font_size = title_font_size
+    @value_font_size = value_font_size
+    @subtitle_font_size = subtitle_font_size
+
+-- Declares a KPI stat card displaying a title, prominent value, optional
+-- delta badge, and subtitle.
+stat_card = ( mut ctx: tesela::InterfaceContext, id: string, title: string, value: string, delta_text: string = "", delta_positive: bool = true, subtitle: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: StatCardTheme = StatCardTheme()) -> void
+  default_bg = color::Color(0.12, 0.15, 0.21, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_tc = color::Color(0.66, 0.73, 0.84, 1.0)
+  default_vc = color::Color(0.96, 0.98, 1.0, 1.0)
+  default_sc = color::Color(0.55, 0.62, 0.74, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
+  vc = if theme.value_color.is_some() then theme.value_color.value() else default_vc
+  sc = if theme.subtitle_color.is_some() then theme.subtitle_color.value() else default_sc
+
+  mut card_style = base_style.with_padding(theme.padding).with_gap(6.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius)
+  if card_style.width.mode.is_fit()
+    card_style.width = types::grow_size(1.0)
+
+  ctx.open_column(card_style, id)
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+  ctx.add_text(title, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.title_font_size, false, types::TextAlignment::Left, 0, tc, true))
+  if not delta_text.is_empty()
+    variant = if delta_positive then badge_w::BadgeVariant::Success else badge_w::BadgeVariant::Danger
+    badge_w::badge( mut ctx, "#{id}__delta", delta_text, variant)
+  ctx.close_container()
+
+  ctx.add_text(value, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.value_font_size, false, types::TextAlignment::Left, 0, vc, true))
+
+  if not subtitle.is_empty()
+    ctx.add_text(subtitle, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.subtitle_font_size, true, types::TextAlignment::Left, 0, sc))
+
+  ctx.close_container()

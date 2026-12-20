@@ -1,0 +1,117 @@
+-- Reusable backend-agnostic BarChart and Sparkline widgets built purely on
+-- Tesela layout primitives (rectangles + text).
+
+realm bar_chart
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single labeled datum in a BarChart.
+rune BarDatum
+  label: string
+  value: double
+
+  constructor(label: string, value: double = 0.0)
+    @label = label
+    @value = value
+
+-- Visual theme configuration for BarChart and Sparkline.
+rune BarChartTheme
+  bar_color: color::Color?
+  bg: color::Color?
+  border_color: color::Color?
+  label_color: color::Color?
+  value_color: color::Color?
+  bar_gap: double
+  corner_radius: double
+  font_size: double
+
+  constructor(bar_color: color::Color? = none, bg: color::Color? = none, border_color: color::Color? = none, label_color: color::Color? = none, value_color: color::Color? = none, bar_gap: double = 8.0, corner_radius: double = 4.0, font_size: double = 12.0)
+    @bar_color = bar_color
+    @bg = bg
+    @border_color = border_color
+    @label_color = label_color
+    @value_color = value_color
+    @bar_gap = bar_gap
+    @corner_radius = corner_radius
+    @font_size = font_size
+
+-- Declares a vertical bar chart with auto-scaled heights and labels.
+bar_chart = ( mut ctx: tesela::InterfaceContext, id: string, data: vector<BarDatum>, chart_height: double = 160.0, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BarChartTheme = BarChartTheme()) -> void
+  default_bar = color::Color(0.28, 0.58, 0.96, 1.0)
+  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_lc = color::Color(0.68, 0.75, 0.86, 1.0)
+  default_vc = color::Color(0.92, 0.95, 1.0, 1.0)
+
+  bar_c = if theme.bar_color.is_some() then theme.bar_color.value() else default_bar
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  lc = if theme.label_color.is_some() then theme.label_color.value() else default_lc
+  vc = if theme.value_color.is_some() then theme.value_color.value() else default_vc
+
+  mut max_val: double = 0.0
+  mut i: size_t = 0
+  while i < #data
+    v = if data[i].value == data[i].value and data[i].value > 0.0 then data[i].value else 0.0
+    if v > max_val
+      max_val = v
+    i += 1
+  if max_val <= 0.0
+    max_val = 1.0
+
+  mut wrap_style = base_style.with_padding(types::uniform_padding(14.0)).with_gap(8.0).with_bg(bg).with_border(bc, 1.0).with_radius(8.0)
+  if wrap_style.width.mode.is_fit()
+    wrap_style.width = types::percent_size(1.0)
+
+  ctx.open_column(wrap_style, id)
+
+  eff_h = chart_height.max(40.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_gap(theme.bar_gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End), "#{id}__plot")
+
+  i = 0
+  while i < #data
+    d = data[i]
+    safe_v = if d.value == d.value and d.value > 0.0 then d.value else 0.0
+    bar_h = ((safe_v / max_val) * (eff_h - 18.0)).max(2.0)
+
+    col_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(1.0)).with_gap(4.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center)
+    ctx.open_column(col_style)
+    ctx.add_text("#{safe_v}", types::LayoutStyle(), types::TextStyle("", theme.font_size - 1.0, false, types::TextAlignment::Center, 0, vc, true))
+    ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(bar_h)).with_bg(bar_c).with_radius(theme.corner_radius), "#{id}__bar_#{i}")
+    ctx.close_container()
+    i += 1
+  ctx.close_container()
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(theme.bar_gap))
+  i = 0
+  while i < #data
+    ctx.add_text(data[i].label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, lc, true))
+    i += 1
+  ctx.close_container()
+
+  ctx.close_container()
+
+-- Declares a compact inline sparkline rendered as vertical mini-bars.
+sparkline = ( mut ctx: tesela::InterfaceContext, id: string, values: vector<double>, height: double = 32.0, bar_color: color::Color = color::Color(0.28, 0.72, 0.56, 1.0), gap: double = 2.0) -> void
+  mut max_val: double = 0.0
+  mut i: size_t = 0
+  while i < #values
+    v = if values[i] == values[i] and values[i] > 0.0 then values[i] else 0.0
+    if v > max_val
+      max_val = v
+    i += 1
+  if max_val <= 0.0
+    max_val = 1.0
+
+  eff_h = height.max(12.0)
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_gap(gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End), id)
+  i = 0
+  while i < #values
+    v = if values[i] == values[i] and values[i] > 0.0 then values[i] else 0.0
+    bh = ((v / max_val) * eff_h).max(2.0)
+    ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(bh)).with_bg(bar_color).with_radius(2.0))
+    i += 1
+  ctx.close_container()
