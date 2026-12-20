@@ -1,0 +1,78 @@
+-- Generic in-app drag-and-drop coordinator for kanban cards, dock tabs,
+-- tree nodes, file items, and custom editors.
+
+realm drag_drop
+
+invoke "./types" as types
+
+-- Opaque payload carried while dragging an item.
+rune DragPayload
+  kind: string
+  item_id: string
+  label: string
+
+  constructor(kind: string = "", item_id: string = "", label: string = "")
+    @kind = kind
+    @item_id = item_id
+    @label = label
+
+-- Result emitted when a drag operation finishes over a matching drop target.
+rune DropResult
+  dropped: bool
+  kind: string
+  item_id: string
+  target_id: string
+
+  constructor(dropped: bool = false, kind: string = "", item_id: string = "", target_id: string = "")
+    @dropped = dropped
+    @kind = kind
+    @item_id = item_id
+    @target_id = target_id
+
+-- Retained drag-and-drop state owned by the caller across frames.
+rune DragDropState
+  active: bool
+  payload: DragPayload
+  pointer: types::Point
+  hovered_target_id: string
+
+  constructor()
+    @active = false
+    @payload = DragPayload()
+    @pointer = types::Point()
+    @hovered_target_id = ""
+
+enchanting DragDropState
+  -- Begins dragging `payload` from `origin`.
+  mut begin_drag = (kind: string, item_id: string, label: string, origin: types::Point) -> void
+    @active = true
+    @payload = DragPayload(kind, item_id, label)
+    @pointer = origin
+    @hovered_target_id = ""
+
+  -- Updates current drag pointer coordinates and clears the last hover target.
+  mut update = (pointer: types::Point) -> void
+    if @active
+      @pointer = pointer
+      @hovered_target_id = ""
+
+  -- Cancels the active drag session without emitting a drop.
+  mut cancel = -> void
+    @active = false
+    @payload = DragPayload()
+    @hovered_target_id = ""
+
+  -- Checks whether the active drag matches `accepted_kind` and is over `target_rect`.
+  -- When `pointer_released` is true inside the target, finishes the drag and
+  -- returns a populated `DropResult`.
+  mut check_target = (target_id: string, target_rect: types::Rect, accepted_kind: string, pointer_released: bool) -> DropResult
+    if not @active or @payload.kind != accepted_kind
+      return DropResult()
+    if not target_rect.contains(@pointer)
+      return DropResult()
+    @hovered_target_id = target_id
+    if not pointer_released
+      return DropResult()
+    res = DropResult( true, @payload.kind, @payload.item_id, target_id)
+    @cancel()
+    res

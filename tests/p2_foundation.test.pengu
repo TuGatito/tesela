@@ -1,0 +1,57 @@
+-- Tests for P2 foundations: i18n string catalogs, accessibility semantics tree,
+-- and generic in-app drag-and-drop coordinator.
+
+realm p2_foundation_test
+
+invoke "std/test"
+invoke "../src/i18n" as i18n
+invoke "../src/accessibility" as a11y
+invoke "../src/drag_drop" as dnd
+invoke "../src/types" as types
+
+test_i18n_presets_and_fallback = -> void
+  en = i18n::english_strings()
+  es = i18n::spanish_strings()
+  test::is_true(en.get("save") == "Save", "english save")
+  test::is_true(es.get("save") == "Guardar", "spanish save")
+  test::is_true(en.get("missing_key", "Fallback") == "Fallback", "fallback returned")
+  test::is_true( not es.has("missing_key"), "missing key reports false")
+
+  mut custom = i18n::spanish_strings()
+  custom.set("app_title", "Mi App")
+  test::is_true(custom.get("app_title") == "Mi App", "custom override works")
+
+test_accessibility_tree = -> void
+  mut tree = a11y::A11yTree()
+  tree.push(a11y::A11yNode("btn_save", a11y::A11yRole::Button, "Save", types::Rect(10.0, 20.0, 100.0, 36.0), "", true))
+  test::is_true(tree.count() == size_t::from(1), "tree stores node")
+  found = tree.find("btn_save")
+  test::is_true(found.is_some(), "find locates node")
+  test::is_true(found.value().role.name() == "button", "role name exported")
+  tree.clear()
+  test::is_true(tree.count() == size_t::from(0), "clear resets tree")
+
+test_drag_drop_lifecycle = -> void
+  mut dd = dnd::DragDropState()
+  dd.begin_drag("card", "c42", "Build UI", types::Point(10.0, 10.0))
+  test::is_true(dd.active, "drag started")
+
+  zone = types::Rect(100.0, 100.0, 200.0, 200.0)
+  dd.update(types::Point(150.0, 150.0))
+
+  wrong = dd.check_target("col_a", zone, "tab", true)
+  test::is_true( not wrong.dropped, "mismatched kind rejected")
+
+  hover = dd.check_target("col_a", zone, "card", false)
+  test::is_true( not hover.dropped, "hover before release does not drop")
+  test::is_true(dd.hovered_target_id == "col_a", "hovered target recorded")
+
+  res = dd.check_target("col_a", zone, "card", true)
+  test::is_true(res.dropped, "drop succeeded on matching release")
+  test::is_true(res.item_id == "c42", "dropped item id matches")
+  test::is_true( not dd.active, "drag ended after drop")
+
+main = -> void
+  test_i18n_presets_and_fallback()
+  test_accessibility_tree()
+  test_drag_drop_lifecycle()

@@ -1,0 +1,93 @@
+-- Backend-agnostic accessibility (a11y) semantics tree for screen readers
+-- and assistive technologies on PC, Web, and Android.
+
+realm accessibility
+
+invoke "./types" as types
+
+-- Semantic role exposed to platform accessibility APIs.
+omen A11yRole
+  None
+  Button
+  Checkbox
+  Switch
+  Radio
+  TextInput
+  Text
+  Heading
+  Link
+  Tab
+  ListItem
+  Dialog
+  Slider
+  ProgressBar
+  Image
+
+enchanting A11yRole
+  name = -> string
+    match @
+      when A11yRole::None then "none"
+      when A11yRole::Button then "button"
+      when A11yRole::Checkbox then "checkbox"
+      when A11yRole::Switch then "switch"
+      when A11yRole::Radio then "radio"
+      when A11yRole::TextInput then "textbox"
+      when A11yRole::Text then "text"
+      when A11yRole::Heading then "heading"
+      when A11yRole::Link then "link"
+      when A11yRole::Tab then "tab"
+      when A11yRole::ListItem then "listitem"
+      when A11yRole::Dialog then "dialog"
+      when A11yRole::Slider then "slider"
+      when A11yRole::ProgressBar then "progressbar"
+      when A11yRole::Image then "img"
+
+-- A single accessible node exported for the current frame.
+rune A11yNode
+  node_id: string
+  role: A11yRole
+  label: string
+  value_text: string
+  bounds: types::Rect
+  focused: bool
+  checked: bool
+  disabled: bool
+
+  constructor(node_id: string, role: A11yRole, label: string, bounds: types::Rect = types::Rect(), value_text: string = "", focused: bool = false, checked: bool = false, disabled: bool = false)
+    @node_id = node_id
+    @role = role
+    @label = label
+    @value_text = value_text
+    @bounds = bounds
+    @focused = focused
+    @checked = checked
+    @disabled = disabled
+
+-- Reusable per-frame list of accessibility nodes consumed by host adapters.
+rune A11yTree
+  nodes: vector<A11yNode>
+
+  constructor()
+    @nodes = []
+
+enchanting A11yTree
+  -- Clears all nodes at the start of a frame.
+  mut clear = -> void
+    @nodes.clear()
+
+  -- Appends a semantic node description to the frame tree.
+  mut push = (node: A11yNode) -> void
+    @nodes.push(node)
+
+  -- Returns the number of semantic nodes collected.
+  count = -> size_t
+    #@nodes
+
+  -- Finds an accessible node by its `node_id`, or `none`.
+  find = (node_id: string) -> A11yNode?
+    mut i: size_t = 0
+    while i < #@nodes
+      if @nodes[i].node_id == node_id
+        return @nodes[i]
+      i += 1
+    none

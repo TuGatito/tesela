@@ -1,0 +1,77 @@
+-- Lightweight localization (i18n) string table for Tesela UI applications.
+
+realm i18n
+
+invoke "std/map"
+
+-- Key-value localization table with English fallback support.
+rune LocaleStrings
+  locale_code: string
+  entries: map<string, string>
+
+  constructor(locale_code: string = "en")
+    @locale_code = locale_code
+    @entries = map<string, string> {}
+
+enchanting LocaleStrings
+  -- Inserts or overrides a localized string for `key`.
+  mut set = (key: string, value: string) -> void
+    if key in @entries
+      @entries[key] = value
+    else
+      _ = @entries.insert(key, value)
+
+  -- Returns the localized string for `key`, or `fallback` (defaulting to `key`).
+  get = (key: string, fallback: string = "") -> string
+    found = @entries.get(key)
+    if found.is_some()
+      return found.value()
+    if not fallback.is_empty() then fallback else key
+
+  -- Returns true when a translation exists for `key`.
+  has = (key: string) -> bool
+    @entries.contains(key)
+
+-- Returns standard English UI strings.
+english_strings = -> LocaleStrings
+  mut s = LocaleStrings("en")
+  s.set("ok", "OK")
+  s.set("cancel", "Cancel")
+  s.set("save", "Save")
+  s.set("delete", "Delete")
+  s.set("close", "Close")
+  s.set("retry", "Retry")
+  s.set("search", "Search...")
+  s.set("loading", "Loading...")
+  s.set("empty", "No items")
+  s.set("drop_files", "Drop files here")
+  s.set("drop_subtitle", "or click to browse")
+  s.set("offline", "No internet connection")
+  s.set("reconnecting", "Reconnecting...")
+  s.set("online", "Back online")
+  s.set("next", "Next")
+  s.set("skip", "Skip")
+  s.set("done", "Done")
+  s
+
+-- Returns standard Spanish UI strings.
+spanish_strings = -> LocaleStrings
+  mut s = LocaleStrings("es")
+  s.set("ok", "Aceptar")
+  s.set("cancel", "Cancelar")
+  s.set("save", "Guardar")
+  s.set("delete", "Eliminar")
+  s.set("close", "Cerrar")
+  s.set("retry", "Reintentar")
+  s.set("search", "Buscar...")
+  s.set("loading", "Cargando...")
+  s.set("empty", "Sin elementos")
+  s.set("drop_files", "Suelta archivos aquí")
+  s.set("drop_subtitle", "o haz clic para explorar")
+  s.set("offline", "Sin conexión a internet")
+  s.set("reconnecting", "Reconectando...")
+  s.set("online", "Conectado de nuevo")
+  s.set("next", "Siguiente")
+  s.set("skip", "Omitir")
+  s.set("done", "Listo")
+  s
