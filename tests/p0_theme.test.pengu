@@ -1,0 +1,27 @@
+-- Tests for P0 global ThemeTokens (dark, light, accent override, context API).
+
+realm p0_theme_test
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/theme" as theme
+
+test_theme_presets_and_context = -> void
+  dk = theme::dark_theme()
+  lt = theme::light_theme()
+  test::is_true(dk.is_dark, "dark theme flagged dark")
+  test::is_true( not lt.is_dark, "light theme flagged light")
+  test::is_true(lt.bg.r > dk.bg.r, "light background brighter than dark")
+
+  branded = dk.with_accent(color::Color(0.80, 0.25, 0.50, 1.0))
+  test::is_true(branded.primary.r > 0.75, "accent applied to primary")
+  test::is_true(branded.primary_hover.r > branded.primary.r, "hover brighter than primary")
+
+  mut ctx = tesela::InterfaceContext()
+  test::is_true(ctx.theme().is_dark, "default context theme is dark")
+  ctx.set_theme(lt)
+  test::is_true( not ctx.theme().is_dark, "context switched to light theme")
+
+main = -> void
+  test_theme_presets_and_context()

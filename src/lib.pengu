@@ -15,6 +15,7 @@ invoke "./types" as types
 invoke "./layout" as layout
 invoke "./commands" as commands
 invoke "./interaction" as interaction
+invoke "./theme" as theme
 
 -- Immediate-mode UI layout context.
 --
@@ -36,9 +37,10 @@ rune InterfaceContext
   private extra_commands: vector<commands::RenderCommand>
   private node_commands: map<size_t, vector<commands::RenderCommand>>
   private requested_cursor: types::CursorKind
+  private active_theme: theme::ThemeTokens?
   private frame_active: bool
 
-  constructor(text_measurer: types::TextMeasurer = types::TextMeasurer())
+  constructor(text_measurer: types::TextMeasurer = types::TextMeasurer(), initial_theme: theme::ThemeTokens? = none)
     @nodes = []
     @open_stack = []
     @id_index = map<string, size_t>{}
@@ -53,6 +55,7 @@ rune InterfaceContext
     @extra_commands = []
     @node_commands = map<size_t, vector<commands::RenderCommand>> {}
     @requested_cursor = types::CursorKind::Default
+    @active_theme = initial_theme
     @frame_active = false
 
 enchanting InterfaceContext
@@ -158,6 +161,14 @@ enchanting InterfaceContext
   -- Programmatically sets keyboard focus to `id`.
   mut set_focus = (id: string) -> void
     @interaction_runtime.set_focus(id)
+
+  -- Returns the active global ThemeTokens for this UI context.
+  theme = -> theme::ThemeTokens
+    if @active_theme.is_some() then @active_theme.value() else theme::dark_theme()
+
+  -- Replaces the active global ThemeTokens (e.g. toggling dark/light mode).
+  mut set_theme = (tokens: theme::ThemeTokens) -> void
+    @active_theme = tokens
 
   -- Returns the requested platform cursor shape for this frame.
   cursor_kind = -> types::CursorKind

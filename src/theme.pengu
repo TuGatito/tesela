@@ -1,0 +1,68 @@
+-- Global design tokens (Light / Dark palettes, radii, typography scales) for
+-- Tesela UI applications.
+
+realm theme
+
+invoke "std/color"
+invoke "std/double"
+
+-- Global semantic design tokens owned by `InterfaceContext`.
+rune ThemeTokens
+  bg: color::Color
+  surface: color::Color
+  surface_alt: color::Color
+  surface_hover: color::Color
+  border: color::Color
+  text: color::Color
+  text_muted: color::Color
+  primary: color::Color
+  primary_hover: color::Color
+  primary_text: color::Color
+  danger: color::Color
+  success: color::Color
+  warning: color::Color
+  radius_sm: double
+  radius_md: double
+  radius_lg: double
+  font_sm: double
+  font_md: double
+  font_lg: double
+  is_dark: bool
+
+  constructor(bg: color::Color, surface: color::Color, surface_alt: color::Color, surface_hover: color::Color, border: color::Color, text: color::Color, text_muted: color::Color, primary: color::Color, primary_hover: color::Color, primary_text: color::Color, danger: color::Color, success: color::Color, warning: color::Color, is_dark: bool, radius_sm: double = 4.0, radius_md: double = 8.0, radius_lg: double = 12.0, font_sm: double = 12.0, font_md: double = 15.0, font_lg: double = 20.0)
+    @bg = bg
+    @surface = surface
+    @surface_alt = surface_alt
+    @surface_hover = surface_hover
+    @border = border
+    @text = text
+    @text_muted = text_muted
+    @primary = primary
+    @primary_hover = primary_hover
+    @primary_text = primary_text
+    @danger = danger
+    @success = success
+    @warning = warning
+    @radius_sm = radius_sm
+    @radius_md = radius_md
+    @radius_lg = radius_lg
+    @font_sm = font_sm
+    @font_md = font_md
+    @font_lg = font_lg
+    @is_dark = is_dark
+
+enchanting ThemeTokens
+  -- Returns a copy of this theme with a custom brand accent color.
+  with_accent = (accent: color::Color) -> ThemeTokens
+    mut next = @
+    next.primary = accent
+    next.primary_hover = color::Color((accent.r + 0.10).clamp(0.0, 1.0), (accent.g + 0.10).clamp(0.0, 1.0), (accent.b + 0.10).clamp(0.0, 1.0), accent.a)
+    next
+
+-- Returns the default dark theme token preset.
+dark_theme = -> ThemeTokens
+  ThemeTokens(color::Color(0.08, 0.09, 0.12, 1.0), color::Color(0.11, 0.14, 0.19, 1.0), color::Color(0.14, 0.17, 0.24, 1.0), color::Color(0.18, 0.22, 0.31, 1.0), color::Color(0.24, 0.30, 0.40, 1.0), color::Color(0.95, 0.97, 1.0, 1.0), color::Color(0.62, 0.70, 0.82, 1.0), color::Color(0.26, 0.56, 0.96, 1.0), color::Color(0.36, 0.65, 1.0, 1.0), color::Color(1.0, 1.0, 1.0, 1.0), color::Color(0.90, 0.30, 0.34, 1.0), color::Color(0.22, 0.72, 0.48, 1.0), color::Color(0.92, 0.68, 0.22, 1.0), true)
+
+-- Returns a crisp light theme token preset suitable for SaaS/CRUD/mobile apps.
+light_theme = -> ThemeTokens
+  ThemeTokens(color::Color(0.95, 0.96, 0.98, 1.0), color::Color(1.0, 1.0, 1.0, 1.0), color::Color(0.92, 0.94, 0.97, 1.0), color::Color(0.87, 0.90, 0.95, 1.0), color::Color(0.78, 0.82, 0.88, 1.0), color::Color(0.10, 0.13, 0.18, 1.0), color::Color(0.38, 0.44, 0.54, 1.0), color::Color(0.16, 0.45, 0.90, 1.0), color::Color(0.12, 0.37, 0.78, 1.0), color::Color(1.0, 1.0, 1.0, 1.0), color::Color(0.82, 0.22, 0.26, 1.0), color::Color(0.14, 0.58, 0.38, 1.0), color::Color(0.78, 0.52, 0.10, 1.0), false)
