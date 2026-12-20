@@ -88,8 +88,9 @@ begin_node_canvas = ( mut ctx: tesela::InterfaceContext, id: string, mut state: 
     else
       state.panning = false
 
-  -- Zoom around pointer when scrolling over the canvas.
-  if st.hovered and fin.wheel_delta.y.abs() > 0.0001
+  -- Zoom around pointer when scrolling over the canvas (or child nodes inside it).
+  ptr_in_canvas = prev_opt.is_some() and canvas_rect.contains(fin.pointer_position)
+  if(st.hovered or ptr_in_canvas) and fin.wheel_delta.y.abs() > 0.0001
     old_z = state.zoom.max(0.1)
     zoom_factor = if fin.wheel_delta.y < 0.0 then 1.12 else 0.892857
     new_z = (old_z * zoom_factor).clamp(state.min_zoom, state.max_zoom)

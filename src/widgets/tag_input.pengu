@@ -41,6 +41,9 @@ private has_tag = (tags: vector<string>, target: string) -> bool
 -- tag when Enter is pressed. Returns true if `tags` changed this frame.
 tag_input = ( mut ctx: tesela::InterfaceContext, id: string, mut tags: vector<string>, mut draft: ti::TextInputState, placeholder: string = "Add tag...", base_style: types::LayoutStyle = types::LayoutStyle(), theme: TagInputTheme = TagInputTheme()) -> bool
   in_id = "#{id}__input"
+  wrap_st = ctx.interaction_state(id)
+  if wrap_st.clicked
+    ctx.set_focus(in_id)
   in_st = ctx.interaction_state(in_id)
   mut changed: bool = false
 
@@ -73,7 +76,7 @@ tag_input = ( mut ctx: tesela::InterfaceContext, id: string, mut tags: vector<st
     wrap_style.width = types::fixed_size(300.0)
   wrap_style = wrap_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_wrap(types::FlexWrap::Wrap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
 
-  ctx.open_row(wrap_style, id)
+  ctx.open_row(wrap_style, id, types::NodeOptions(id, false, true, true))
 
   chip_theme = badge_w::BadgeTheme(types::Padding(8.0, 8.0, 3.0, 3.0), 10.0, 1.0, (theme.font_size - 1.0).max(10.0), 5.0)
   mut next_tags: vector<string> = []

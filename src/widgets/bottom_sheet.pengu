@@ -73,7 +73,8 @@ begin_bottom_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: str
   tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
 
   sheet_z = if base_style.z_index != 0 then base_style.z_index else 95
-  sheet_style = base_style.with_size(types::percent_size(1.0), types::fit_size().with_bounds(0.0, theme.max_height)).with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_z(sheet_z)
+  eff_w = if base_style.width.mode.is_fit() then types::percent_size(1.0) else base_style.width
+  sheet_style = base_style.with_size(eff_w, types::fit_size().with_bounds(0.0, theme.max_height)).with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_z(sheet_z)
   placement = types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::End, "", types::OverlaySide::Bottom, 0.0, 0.0, scrim)
 
   ctx.open_overlay(sheet_style, id, placement, types::NodeOptions(id, false, false, true))

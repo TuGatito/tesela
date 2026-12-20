@@ -58,7 +58,7 @@ rating = ( mut ctx: tesela::InterfaceContext, id: string, mut value: int, max_st
     sc = if not read_only and(sst.hovered or sst.focused) then hc else if s <= value then fc else ec
     s_bg = if not read_only and sst.focused then color::Color(1.0, 1.0, 1.0, 0.12) else color::Color(0.0, 0.0, 0.0, 0.0)
     s_style = types::LayoutStyle().with_size(types::fixed_size(theme.size), types::fixed_size(theme.size)).with_bg(s_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
-    ctx.open_row(s_style, sid, types::NodeOptions(sid, not read_only, not read_only, true))
+    ctx.open_row(s_style, sid, types::NodeOptions(sid, not read_only, not read_only, not read_only))
     ctx.add_text("*", types::LayoutStyle(), types::TextStyle("", theme.size, false, types::TextAlignment::Center, 0, sc, true))
     ctx.close_container()
     s += 1

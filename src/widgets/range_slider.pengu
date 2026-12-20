@@ -48,19 +48,38 @@ range_slider = ( mut ctx: tesela::InterfaceContext, id: string, mut low_val: dou
   span = hi - lo
 
   track_id = "#{id}__track"
+  lo_id = "#{id}__lo_thumb"
+  hi_id = "#{id}__hi_thumb"
   st = ctx.interaction_state(track_id)
+  lo_st = ctx.interaction_state(lo_id)
+  hi_st = ctx.interaction_state(hi_id)
   mut changed: bool = false
 
-  if st.active and span > 0.0
+  track_h = theme.track_height.max(4.0)
+  thumb_sz = theme.thumb_size.max(track_h + 4.0)
+  any_active = st.active or lo_st.active or hi_st.active
+
+  if any_active and span > 0.0
     prev_opt = ctx.node_rect(track_id)
     if prev_opt.is_some()
       tr = prev_opt.value()
-      if tr.width > 0.0
-        fin = ctx.current_input()
-        ratio = ((fin.pointer_position.x - tr.x) / tr.width).clamp(0.0, 1.0)
-        mut picked = lo + ratio * span
-        if step > 0.0
-          picked = (lo + math::round((picked - lo) / step) * step).clamp(lo, hi)
+      usable_tr = (tr.width - thumb_sz).max(1.0)
+      fin = ctx.current_input()
+      ratio = ((fin.pointer_position.x - tr.x - thumb_sz * 0.5) / usable_tr).clamp(0.0, 1.0)
+      mut picked = lo + ratio * span
+      if step > 0.0
+        picked = (lo + math::round((picked - lo) / step) * step).clamp(lo, hi)
+      if lo_st.active
+        next_lo = picked.min(high_val)
+        if(next_lo - low_val).abs() > 0.000001
+          low_val = next_lo
+          changed = true
+      else if hi_st.active
+        next_hi = picked.max(low_val)
+        if(next_hi - high_val).abs() > 0.000001
+          high_val = next_hi
+          changed = true
+      else
         d_lo = (picked - low_val).abs()
         d_hi = (picked - high_val).abs()
         if d_lo <= d_hi
@@ -74,6 +93,26 @@ range_slider = ( mut ctx: tesela::InterfaceContext, id: string, mut low_val: dou
             high_val = next_hi
             changed = true
 
+  if span > 0.0 and(lo_st.focused or hi_st.focused or st.focused)
+    fin = ctx.current_input()
+    kb_step = if step > 0.0 then step else(span / 20.0)
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_left() or kev.key.is_right()
+        delta = if kev.key.is_right() then kb_step else -kb_step
+        if hi_st.focused
+          next_hi = (high_val + delta).clamp(low_val, hi)
+          if(next_hi - high_val).abs() > 0.000001
+            high_val = next_hi
+            changed = true
+        else
+          next_lo = (low_val + delta).clamp(lo, high_val)
+          if(next_lo - low_val).abs() > 0.000001
+            low_val = next_lo
+            changed = true
+      k += 1
+
   default_track = color::Color(0.18, 0.21, 0.28, 1.0)
   default_fill = color::Color(0.26, 0.56, 0.96, 1.0)
   default_thumb = color::Color(0.96, 0.98, 1.0, 1.0)
@@ -84,13 +123,13 @@ range_slider = ( mut ctx: tesela::InterfaceContext, id: string, mut low_val: dou
   tbg = if theme.track_bg.is_some() then theme.track_bg.value() else default_track
   fbg = if theme.fill_bg.is_some() then theme.fill_bg.value() else default_fill
   thbg = if theme.thumb_bg.is_some() then theme.thumb_bg.value() else default_thumb
-  bc = if st.focused or st.hovered or st.active then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc) else( if theme.border_color.is_some() then theme.border_color.value() else default_bc)
+  bc = if st.focused or st.hovered or any_active then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc) else( if theme.border_color.is_some() then theme.border_color.value() else default_bc)
+  lo_bc = if lo_st.focused or lo_st.hovered or lo_st.active then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc) else bc
+  hi_bc = if hi_st.focused or hi_st.hovered or hi_st.active then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc) else bc
   tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
 
   r_lo = if span > 0.0 then((low_val - lo) / span).clamp(0.0, 1.0) else 0.0
   r_hi = if span > 0.0 then((high_val - lo) / span).clamp(0.0, 1.0) else 1.0
-  track_h = theme.track_height.max(4.0)
-  thumb_sz = theme.thumb_size.max(track_h + 4.0)
 
   mut root_style = base_style.with_gap(4.0)
   if root_style.width.mode.is_fit()
@@ -114,8 +153,8 @@ range_slider = ( mut ctx: tesela::InterfaceContext, id: string, mut low_val: dou
   ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(track_h)).with_bg(tbg).with_radius(track_h * 0.5))
   if fill_w > 0.0
     ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(fill_w), types::fixed_size(track_h)).with_bg(fbg).with_radius(track_h * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(fill_x, none, (thumb_sz - track_h) * 0.5, none)))
-  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(thumb_sz), types::fixed_size(thumb_sz)).with_bg(thbg).with_border(bc, 1.5).with_radius(thumb_sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(lo_x, none, 0.0, none)), "#{id}__lo_thumb")
-  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(thumb_sz), types::fixed_size(thumb_sz)).with_bg(thbg).with_border(bc, 1.5).with_radius(thumb_sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(hi_x, none, 0.0, none)), "#{id}__hi_thumb")
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(thumb_sz), types::fixed_size(thumb_sz)).with_bg(thbg).with_border(lo_bc, 1.5).with_radius(thumb_sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(lo_x, none, 0.0, none)), lo_id, types::NodeOptions(lo_id, true, true, true))
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(thumb_sz), types::fixed_size(thumb_sz)).with_bg(thbg).with_border(hi_bc, 1.5).with_radius(thumb_sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(hi_x, none, 0.0, none)), hi_id, types::NodeOptions(hi_id, true, true, true))
   ctx.close_container()
 
   if show_labels

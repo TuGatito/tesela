@@ -55,13 +55,16 @@ segmented_control = ( mut ctx: tesela::InterfaceContext, id: string, options: ve
   tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
   atc = if theme.active_text_color.is_some() then theme.active_text_color.value() else default_atc
 
-  wrap_style = base_style.with_padding(types::uniform_padding(3.0)).with_gap(2.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  wrap_style = base_style.with_padding(types::uniform_padding(3.0)).with_gap(2.0).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
   ctx.open_row(wrap_style, id)
 
+  mut any_focused: bool = false
   mut i: size_t = 0
   while i < #options
     oid = "#{id}__seg_#{i}"
     ost = ctx.interaction_state(oid)
+    if ost.focused
+      any_focused = true
     is_act = i == selected_index
 
     if ost.clicked and not is_act
@@ -75,6 +78,21 @@ segmented_control = ( mut ctx: tesela::InterfaceContext, id: string, options: ve
     ctx.add_text(options[i], types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, stc, true))
     ctx.close_container()
     i += 1
+
+  if any_focused and #options > 1
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_left()
+        next_i: size_t = if selected_index == 0 then #options - 1 else selected_index - 1
+        selected_index = next_i
+        changed = true
+      else if kev.key.is_right()
+        next_i: size_t = if selected_index + 1 >= #options then 0 else selected_index + 1
+        selected_index = next_i
+        changed = true
+      k += 1
 
   ctx.close_container()
   changed

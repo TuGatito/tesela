@@ -74,9 +74,10 @@ timeline = ( mut ctx: tesela::InterfaceContext, id: string, events: vector<Timel
     ctx.open_row(row_style, "#{id}__event_#{i}")
 
     -- Rail column: dot + connector line
-    rail_style = types::LayoutStyle().with_size(types::fixed_size(theme.dot_size.max(8.0)), types::percent_size(1.0)).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    eff_dot = theme.dot_size.max(8.0)
+    rail_style = types::LayoutStyle().with_size(types::fixed_size(eff_dot), types::percent_size(1.0)).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
     ctx.open_column(rail_style)
-    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(theme.dot_size), types::fixed_size(theme.dot_size)).with_bg(dc_item).with_radius(theme.dot_size * 0.5))
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(eff_dot), types::fixed_size(eff_dot)).with_bg(dc_item).with_radius(eff_dot * 0.5))
     if not is_last
       ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(2.0), types::grow_size(1.0)).with_bg(line_c))
     ctx.close_container()

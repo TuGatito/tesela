@@ -59,10 +59,13 @@ tabs = ( mut ctx: tesela::InterfaceContext, id: string, labels: vector<string>, 
 
   ctx.open_row(bar_style, id)
 
+  mut any_focused: bool = false
   mut i: size_t = 0
   while i < #labels
     tab_id = "#{id}__tab_#{i}"
     st = ctx.interaction_state(tab_id)
+    if st.focused
+      any_focused = true
     is_active = i == active_tab
 
     if st.clicked and not is_active
@@ -84,6 +87,21 @@ tabs = ( mut ctx: tesela::InterfaceContext, id: string, labels: vector<string>, 
     ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(2.0)).with_bg(ind_bg))
     ctx.close_container()
     i += 1
+
+  if any_focused and #labels > 1
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_left()
+        next_t: size_t = if active_tab == 0 then #labels - 1 else active_tab - 1
+        active_tab = next_t
+        changed = true
+      else if kev.key.is_right()
+        next_t: size_t = if active_tab + 1 >= #labels then 0 else active_tab + 1
+        active_tab = next_t
+        changed = true
+      k += 1
 
   ctx.close_container()
   changed

@@ -159,19 +159,22 @@ cancel_pending_link = ( mut graph_state: NodeGraphState) -> void
 -- Updates `node.x`/`node.y`, `node.collapsed`, `graph_state`, and appends a
 -- new `GraphLink` to `links` when two compatible pins are clicked/connected.
 -- Returns true if the graph topology or node position changed this frame.
-draw_graph_node = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCanvasState, canvas_rect: types::Rect, mut node: GraphNodeData, mut graph_state: NodeGraphState, mut links: vector<GraphLink>) -> bool
+draw_graph_node = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCanvasState, canvas_rect: types::Rect, mut node: GraphNodeData, mut graph_state: NodeGraphState, mut links: vector<GraphLink>, canvas_id: string = "") -> bool
   mut changed: bool = false
   fin = ctx.current_input()
   hdr_id = "#{node.node_id}__header"
   col_id = "#{node.node_id}__collapse"
 
   if not graph_state.pending_from_node.is_empty()
-    mut k: size_t = 0
-    while k < #fin.key_events
-      if fin.key_events[k].key.is_escape()
-        cancel_pending_link( mut graph_state)
-        break
-      k += 1
+    if not canvas_id.is_empty() and ctx.interaction_state(canvas_id).clicked
+      cancel_pending_link( mut graph_state)
+    else
+      mut k: size_t = 0
+      while k < #fin.key_events
+        if fin.key_events[k].key.is_escape()
+          cancel_pending_link( mut graph_state)
+          break
+        k += 1
 
   if ctx.interaction_state(col_id).clicked
     node.collapsed = not node.collapsed

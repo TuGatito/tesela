@@ -70,7 +70,7 @@ bottom_nav_bar = ( mut ctx: tesela::InterfaceContext, id: string, items: vector<
   atc = if theme.active_text_color.is_some() then theme.active_text_color.value() else default_atc
   bbg = if theme.badge_bg.is_some() then theme.badge_bg.value() else default_badge
 
-  bar_style = base_style.with_size(types::percent_size(1.0), types::fixed_size(theme.height)).with_padding(types::Padding(6.0, 6.0, 4.0, 4.0)).with_gap(4.0).with_bg(bg).with_border(bc, 1.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
+  bar_style = base_style.with_size(types::percent_size(1.0), types::fixed_size(theme.height)).with_padding(types::Padding(6.0, 6.0, 4.0, 4.0)).with_gap(4.0).with_bg(bg).with_border(bc, 1.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
   ctx.open_row(bar_style, id)
 
   mut i: size_t = 0
@@ -86,7 +86,7 @@ bottom_nav_bar = ( mut ctx: tesela::InterfaceContext, id: string, items: vector<
 
     ibg = if is_act then act_bg else if ist.hovered or ist.focused then hov_bg else color::Color(0.0, 0.0, 0.0, 0.0)
     itc = if is_act then atc else tc
-    istyle = types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(1.0)).with_padding(types::Padding(4.0, 4.0, 4.0, 4.0)).with_gap(2.0).with_bg(ibg).with_radius(10.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    istyle = types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(1.0)).with_padding(types::Padding(4.0, 4.0, 4.0, 4.0)).with_gap(2.0).with_bg(ibg).with_radius(10.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
 
     ctx.open_column(istyle, iid, types::NodeOptions(iid, true, true, true))
     if not item.icon.is_empty() or item.badge_count > 0

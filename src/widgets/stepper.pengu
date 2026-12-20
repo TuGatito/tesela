@@ -55,7 +55,7 @@ stepper = ( mut ctx: tesela::InterfaceContext, id: string, labels: vector<string
   tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
   mc = if theme.muted_text_color.is_some() then theme.muted_text_color.value() else default_mc
 
-  mut row_style = base_style.with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  mut row_style = base_style.with_gap(8.0).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
   if row_style.width.mode.is_fit()
     row_style.width = types::percent_size(1.0)
 

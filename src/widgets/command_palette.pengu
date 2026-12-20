@@ -32,9 +32,13 @@ private to_lower_ascii = (s: string) -> string
     if b >= uint8_t::from(65) and b <= uint8_t::from(90)
       idx = size_t::from(int::from(b) - 65)
       out = "#{out}#{LOWER_ALPHA.substring(idx, idx + 1)}"
+      i += 1
     else
-      out = "#{out}#{s.substring(i, i + 1)}"
-    i += 1
+      mut next_i = i + 1
+      while next_i < #raw_bytes and raw_bytes[next_i] >= uint8_t::from(128) and raw_bytes[next_i] < uint8_t::from(192)
+        next_i += 1
+      out = "#{out}#{s.substring(i, next_i)}"
+      i = next_i
   out
 
 -- Declares a centered searchable command palette modal. Returns the `action_id`
@@ -63,6 +67,17 @@ command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vec
       query_state.scroll_x = 0.0
       return chosen
     i += 1
+
+  fin = ctx.current_input()
+  if not query_state.text.is_empty()
+    mut ek: size_t = 0
+    while ek < #fin.key_events
+      if fin.key_events[ek].key.is_escape()
+        query_state.text = ""
+        query_state.cursor_char = 0
+        query_state.scroll_x = 0.0
+        break
+      ek += 1
 
   mut m_style = base_style
   if m_style.width.mode.is_fit()

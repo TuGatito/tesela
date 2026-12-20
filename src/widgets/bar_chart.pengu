@@ -71,7 +71,7 @@ bar_chart = ( mut ctx: tesela::InterfaceContext, id: string, data: vector<BarDat
   ctx.open_column(wrap_style, id)
 
   eff_h = chart_height.max(40.0)
-  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_gap(theme.bar_gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End), "#{id}__plot")
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_gap(theme.bar_gap).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End), "#{id}__plot")
 
   i = 0
   lbl_reserve = (theme.font_size * 1.4 + 4.0).max(18.0)
@@ -85,7 +85,7 @@ bar_chart = ( mut ctx: tesela::InterfaceContext, id: string, data: vector<BarDat
 
     col_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(1.0)).with_gap(4.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center)
     ctx.open_column(col_style)
-    ctx.add_text(v_lbl, types::LayoutStyle(), types::TextStyle("", theme.font_size - 1.0, false, types::TextAlignment::Center, 0, vc, true))
+    ctx.add_text(v_lbl, types::LayoutStyle(), types::TextStyle("", (theme.font_size - 1.0).max(1.0), false, types::TextAlignment::Center, 0, vc, true))
     ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(bar_h)).with_bg(bar_c).with_radius(theme.corner_radius), "#{id}__bar_#{i}")
     ctx.close_container()
     i += 1
@@ -113,7 +113,7 @@ sparkline = ( mut ctx: tesela::InterfaceContext, id: string, values: vector<doub
     max_val = 1.0
 
   eff_h = height.max(12.0)
-  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_gap(gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End), id)
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_h)).with_gap(gap).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End), id)
   i = 0
   while i < #values
     v = if values[i] == values[i] and values[i] > 0.0 then values[i] else 0.0
