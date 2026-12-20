@@ -1,0 +1,95 @@
+-- Reusable immediate-mode Radio button and RadioGroup widgets built on Tesela.
+
+realm radio
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for Radio and RadioGroup widgets.
+rune RadioTheme
+  ring_bg: color::Color?
+  selected_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  dot_color: color::Color?
+  text_color: color::Color?
+  ring_size: double
+  gap: double
+  group_gap: double
+  font_size: double
+
+  constructor(ring_bg: color::Color? = none, selected_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, dot_color: color::Color? = none, text_color: color::Color? = none, ring_size: double = 20.0, gap: double = 10.0, group_gap: double = 10.0, font_size: double = 16.0)
+    @ring_bg = ring_bg
+    @selected_bg = selected_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @dot_color = dot_color
+    @text_color = text_color
+    @ring_size = ring_size
+    @gap = gap
+    @group_gap = group_gap
+    @font_size = font_size
+
+-- Declares a single focusable radio button. Returns true on the frame it was
+-- clicked or keyboard-activated.
+radio = ( mut ctx: tesela::InterfaceContext, id: string, label: string, selected: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: RadioTheme = RadioTheme()) -> bool
+  state = ctx.interaction_state(id)
+
+  default_bg = color::Color(0.14, 0.17, 0.23, 1.0)
+  default_selected = color::Color(0.26, 0.56, 0.96, 1.0)
+  default_border = color::Color(0.36, 0.43, 0.56, 1.0)
+  default_focus = color::Color(0.55, 0.78, 1.0, 1.0)
+  default_dot = color::Color(0.98, 0.99, 1.0, 1.0)
+  default_text = color::Color(0.94, 0.96, 0.99, 1.0)
+
+  bg = if selected then( if theme.selected_bg.is_some() then theme.selected_bg.value() else default_selected) else( if theme.ring_bg.is_some() then theme.ring_bg.value() else default_bg)
+  bc = if state.focused or state.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  dc = if theme.dot_color.is_some() then theme.dot_color.value() else default_dot
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  ring_radius = theme.ring_size * 0.5
+  dot_size = (theme.ring_size * 0.42).max(6.0)
+  dot_radius = dot_size * 0.5
+
+  row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ring_style = types::LayoutStyle().with_size(types::fixed_size(theme.ring_size), types::fixed_size(theme.ring_size)).with_bg(bg).with_border(bc, 1.5).with_radius(ring_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  dot_style = types::LayoutStyle().with_size(types::fixed_size(dot_size), types::fixed_size(dot_size)).with_bg(dc).with_radius(dot_radius)
+  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true)
+
+  opts = types::NodeOptions(id, true, true, true)
+  ctx.open_row(row_style, id, opts)
+  ctx.open_row(ring_style)
+  if selected
+    ctx.add_box(dot_style)
+  ctx.close_container()
+  if not label.is_empty()
+    ctx.add_text(label, types::LayoutStyle(), lbl_cfg)
+  ctx.close_container()
+  state.clicked
+
+-- Declares a group of mutually exclusive radio options arranged vertically
+-- (default) or horizontally. Updates `selected` and returns true when changed.
+radio_group = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<string>, mut selected: size_t, horizontal: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: RadioTheme = RadioTheme()) -> bool
+  mut changed: bool = false
+  if #options > 0 and selected >= #options
+    selected = #options - 1
+
+  group_style = base_style.with_gap(theme.group_gap)
+  if horizontal
+    ctx.open_row(group_style, id)
+  else
+    ctx.open_column(group_style, id)
+
+  mut i: size_t = 0
+  while i < #options
+    opt_id = "#{id}__opt_#{i}"
+    if radio( mut ctx, opt_id, options[i], i == selected, types::LayoutStyle(), theme)
+      if selected != i
+        selected = i
+        changed = true
+    i += 1
+
+  ctx.close_container()
+  changed

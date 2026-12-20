@@ -947,6 +947,18 @@ enchanting KeyCode
       else
         false
 
+  is_up = -> bool
+    match @
+      when KeyCode::Up then true
+      else
+        false
+
+  is_down = -> bool
+    match @
+      when KeyCode::Down then true
+      else
+        false
+
   is_home = -> bool
     match @
       when KeyCode::Home then true

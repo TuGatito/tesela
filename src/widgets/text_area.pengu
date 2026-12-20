@@ -1,0 +1,238 @@
+-- Reusable multi-line TextArea widget with UTF-8 safe cursor editing,
+-- line navigation, word wrapping, vertical scrolling, and placeholder support.
+
+realm text_area
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Retained multi-line text buffer and cursor state owned by the caller.
+rune TextAreaState
+  text: string
+  cursor_char: size_t
+
+  constructor(initial_text: string = "")
+    @text = initial_text
+    @cursor_char = initial_text.char_count()
+
+-- Visual theme configuration for TextArea.
+rune TextAreaTheme
+  bg: color::Color?
+  focus_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  placeholder_color: color::Color?
+  cursor_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  font_size: double
+  default_width: double
+  default_height: double
+
+  constructor(bg: color::Color? = none, focus_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, placeholder_color: color::Color? = none, cursor_color: color::Color? = none, padding: types::Padding = types::Padding(12.0, 12.0, 10.0, 10.0), corner_radius: double = 6.0, border_width: double = 1.0, font_size: double = 16.0, default_width: double = 320.0, default_height: double = 120.0)
+    @bg = bg
+    @focus_bg = focus_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @placeholder_color = placeholder_color
+    @cursor_color = cursor_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @font_size = font_size
+    @default_width = default_width
+    @default_height = default_height
+
+private byte_offset_at_char = (text: string, char_idx: size_t) -> size_t
+  if char_idx == 0
+    return 0
+  raw_bytes = text.bytes()
+  mut count: size_t = 0
+  mut b_idx: size_t = 0
+  while b_idx < #raw_bytes
+    b = raw_bytes[b_idx]
+    if b < uint8_t::from(128) or b >= uint8_t::from(192)
+      if count >= char_idx
+        break
+      count += 1
+    b_idx += 1
+  b_idx
+
+private char_index_at_byte = (text: string, target_byte: size_t) -> size_t
+  raw_bytes = text.bytes()
+  limit = if target_byte > #raw_bytes then #raw_bytes else target_byte
+  mut count: size_t = 0
+  mut b_idx: size_t = 0
+  while b_idx < limit
+    b = raw_bytes[b_idx]
+    if b < uint8_t::from(128) or b >= uint8_t::from(192)
+      count += 1
+    b_idx += 1
+  count
+
+-- Normalizes CR/CRLF to LF and expands tabs.
+private sanitize_multiline = (raw: string) -> string
+  raw.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "  ")
+
+-- Returns the byte index of the start of the logical line containing `byte_pos`.
+private find_line_start_byte = (s: string, byte_pos: size_t) -> size_t
+  mut p: size_t = if byte_pos > #s then #s else byte_pos
+  while p > 0
+    if s[p - 1] == '\n'
+      return p
+    p -= 1
+  0
+
+-- Returns the byte index of the end (newline or string end) of the logical line
+-- starting at or containing `byte_pos`.
+private find_line_end_byte = (s: string, byte_pos: size_t) -> size_t
+  mut p: size_t = if byte_pos > #s then #s else byte_pos
+  while p < #s
+    if s[p] == '\n'
+      return p
+    p += 1
+  #s
+
+-- Declares a multi-line, focusable, vertically scrollable text area.
+-- Updates `area_state` when focused and returns true if text changed.
+text_area = ( mut ctx: tesela::InterfaceContext, id: string, mut area_state: TextAreaState, placeholder: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: TextAreaTheme = TextAreaTheme()) -> bool
+  state = ctx.interaction_state(id)
+  mut changed: bool = false
+
+  total_chars = area_state.text.char_count()
+  if area_state.cursor_char > total_chars
+    area_state.cursor_char = total_chars
+
+  if state.focused
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_left() and area_state.cursor_char > 0
+        area_state.cursor_char -= 1
+      else if kev.key.is_right() and area_state.cursor_char < area_state.text.char_count()
+        area_state.cursor_char += 1
+      else if kev.key.is_home()
+        cur_b = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        ls_b = find_line_start_byte(area_state.text, cur_b)
+        area_state.cursor_char = char_index_at_byte(area_state.text, ls_b)
+      else if kev.key.is_end()
+        cur_b = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        le_b = find_line_end_byte(area_state.text, cur_b)
+        area_state.cursor_char = char_index_at_byte(area_state.text, le_b)
+      else if kev.key.is_up()
+        cur_b = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        ls_b = find_line_start_byte(area_state.text, cur_b)
+        if ls_b > 0
+          col_chars = area_state.cursor_char - char_index_at_byte(area_state.text, ls_b)
+          prev_end_b = ls_b - 1
+          prev_start_b = find_line_start_byte(area_state.text, prev_end_b)
+          prev_start_c = char_index_at_byte(area_state.text, prev_start_b)
+          prev_end_c = char_index_at_byte(area_state.text, prev_end_b)
+          prev_len = prev_end_c - prev_start_c
+          target_col = if col_chars < prev_len then col_chars else prev_len
+          area_state.cursor_char = prev_start_c + target_col
+      else if kev.key.is_down()
+        cur_b = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        ls_b = find_line_start_byte(area_state.text, cur_b)
+        le_b = find_line_end_byte(area_state.text, cur_b)
+        if le_b < #area_state.text
+          col_chars = area_state.cursor_char - char_index_at_byte(area_state.text, ls_b)
+          next_start_b = le_b + 1
+          next_end_b = find_line_end_byte(area_state.text, next_start_b)
+          next_start_c = char_index_at_byte(area_state.text, next_start_b)
+          next_end_c = char_index_at_byte(area_state.text, next_end_b)
+          next_len = next_end_c - next_start_c
+          target_col = if col_chars < next_len then col_chars else next_len
+          area_state.cursor_char = next_start_c + target_col
+      else if kev.key.is_enter()
+        b_pos = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        area_state.text = "#{area_state.text.substring(0, b_pos)}\n#{area_state.text.substring(b_pos, #area_state.text)}"
+        area_state.cursor_char += 1
+        changed = true
+      else if kev.key.is_backspace() and area_state.cursor_char > 0
+        b_start = byte_offset_at_char(area_state.text, area_state.cursor_char - 1)
+        b_end = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        area_state.text = "#{area_state.text.substring(0, b_start)}#{area_state.text.substring(b_end, #area_state.text)}"
+        area_state.cursor_char -= 1
+        changed = true
+      else if kev.key.is_delete() and area_state.cursor_char < area_state.text.char_count()
+        b_start = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        b_end = byte_offset_at_char(area_state.text, area_state.cursor_char + 1)
+        area_state.text = "#{area_state.text.substring(0, b_start)}#{area_state.text.substring(b_end, #area_state.text)}"
+        changed = true
+      k += 1
+
+    if not fin.text_input.is_empty()
+      sanitized = sanitize_multiline(fin.text_input)
+      if not sanitized.is_empty()
+        b_pos = byte_offset_at_char(area_state.text, area_state.cursor_char)
+        area_state.text = "#{area_state.text.substring(0, b_pos)}#{sanitized}#{area_state.text.substring(b_pos, #area_state.text)}"
+        area_state.cursor_char += sanitized.char_count()
+        changed = true
+
+  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
+  default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
+  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_focus_border = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+  default_placeholder = color::Color(0.50, 0.56, 0.66, 1.0)
+  default_cursor = color::Color(0.55, 0.80, 1.0, 1.0)
+
+  bg = if state.focused then( if theme.focus_bg.is_some() then theme.focus_bg.value() else default_focus_bg) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
+  bc = if state.focused or state.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus_border) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+  pc = if theme.placeholder_color.is_some() then theme.placeholder_color.value() else default_placeholder
+  cc = if theme.cursor_color.is_some() then theme.cursor_color.value() else default_cursor
+
+  txt_cfg = types::TextStyle("", theme.font_size, true, types::TextAlignment::Left, 0, tc)
+  ph_cfg = types::TextStyle("", theme.font_size, true, types::TextAlignment::Left, 0, pc)
+
+  mut box_style = base_style
+  if box_style.width.mode.is_fit()
+    box_style.width = types::fixed_size(theme.default_width)
+  if box_style.height.mode.is_fit()
+    box_style.height = types::fixed_size(theme.default_height)
+  box_style = box_style.with_padding(theme.padding).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Start)
+
+  opts = types::NodeOptions(id, true, true, true)
+  ctx.open_column(box_style, id, opts)
+
+  if area_state.text.is_empty()
+    ctx.add_text(placeholder, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), ph_cfg)
+  else
+    ctx.add_text(area_state.text, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), txt_cfg)
+
+  if state.focused
+    mut inner_w: double = theme.default_width - theme.padding.horizontal_sum() - theme.border_width * 2.0
+    prev_rect_opt = ctx.node_rect(id)
+    if prev_rect_opt.is_some()
+      inner_w = (prev_rect_opt.value().width - theme.padding.horizontal_sum() - theme.border_width * 2.0).max(1.0)
+    line_h = ctx.measure_text("M", txt_cfg).total_height
+    prefix_bytes = byte_offset_at_char(area_state.text, area_state.cursor_char)
+    prefix_text = area_state.text.substring(0, prefix_bytes)
+
+    mut caret_x: double = 0.0
+    mut caret_y: double = 0.0
+    if not prefix_text.is_empty()
+      measured = ctx.measure_text(prefix_text, txt_cfg, inner_w)
+      if #measured.lines > 0
+        last_line = measured.lines[#measured.lines - 1]
+        if prefix_text[#prefix_text - 1] == '\n'
+          caret_x = 0.0
+          caret_y = ((#measured.lines) as double) * line_h
+        else
+          caret_x = last_line.width
+          caret_y = ((#measured.lines - 1) as double) * line_h
+
+    caret_style = types::LayoutStyle().with_size(types::fixed_size(2.0), types::fixed_size(line_h)).with_bg(cc).with_position(types::PositionType::Absolute, types::InsetEdges(caret_x, none, caret_y, none))
+    ctx.add_box(caret_style)
+
+  ctx.close_container()
+  changed

@@ -1,0 +1,268 @@
+-- Tests for Bloque 1 form widgets: radio/radio_group, switch, number_input,
+-- slider, and text_area.
+
+realm widgets_forms_block1_test
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/radio" as radio_w
+invoke "../src/widgets/switch" as switch_w
+invoke "../src/widgets/number_input" as num_w
+invoke "../src/widgets/slider" as slider_w
+invoke "../src/widgets/text_area" as area_w
+
+assert_near = (actual: double, expected: double, label: string) -> void
+  diff = (actual - expected).abs()
+  test::is_true(diff < 0.1, "#{label}: expected #{expected}, got #{actual}")
+
+test_radio_group_selection = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut opts: vector<string> = []
+  opts.push("Small")
+  opts.push("Medium")
+  opts.push("Large")
+  mut selected: size_t = 0
+
+  -- Frame 1: lay out radio group.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  radio_w::radio_group( mut ctx, "rg", opts, mut selected)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  r1 = ctx.node_rect("rg__opt_1").value()
+
+  -- Frame 2: press on second option.
+  cx = r1.x + r1.width * 0.5
+  cy = r1.y + r1.height * 0.5
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(cx, cy), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  radio_w::radio_group( mut ctx, "rg", opts, mut selected)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Frame 3: release on second option (finish_frame() records clicked for next frame).
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(cx, cy), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  radio_w::radio_group( mut ctx, "rg", opts, mut selected)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Frame 4: widget reads clicked == true.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = radio_w::radio_group( mut ctx, "rg", opts, mut selected)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "radio_group reports change on click")
+  test::is_true(selected == 1, "radio_group selected index updated to 1")
+
+test_switch_toggle = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut enabled: bool = false
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  switch_w::toggle_switch( mut ctx, "sw", "Active", mut enabled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  r = ctx.node_rect("sw").value()
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(r.x + 10.0, r.y + 10.0), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  switch_w::toggle_switch( mut ctx, "sw", "Active", mut enabled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(r.x + 10.0, r.y + 10.0), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  switch_w::toggle_switch( mut ctx, "sw", "Active", mut enabled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = switch_w::toggle_switch( mut ctx, "sw", "Active", mut enabled)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "switch reports change on click")
+  test::is_true(enabled, "switch toggled to true")
+
+test_number_input_stepper_and_typing = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut st = num_w::NumberInputState(10.0, 0)
+
+  -- Frame 1: lay out.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  inc_r = ctx.node_rect("qty__inc").value()
+  in_r = ctx.node_rect("qty__input").value()
+
+  -- Frame 2-3: click '+' -> 15.0.
+  inc_x = inc_r.x + inc_r.width * 0.5
+  inc_y = inc_r.y + inc_r.height * 0.5
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(inc_x, inc_y), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(inc_x, inc_y), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  c1 = num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(c1, "inc button changed value")
+  assert_near(st.value, 15.0, "qty after inc")
+
+  -- Frame 5-7: click '+' again -> clamped at 15.0.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(inc_x, inc_y), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(inc_x, inc_y), false, false, true))
+  ctx.open_column(types::LayoutStyle(), "root")
+  num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  c2 = num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_false(c2, "inc at max does not report change")
+  assert_near(st.value, 15.0, "qty clamped at max")
+
+  -- Frame 4: click input to focus, then Frame 5: press Down key -> 10.0.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(in_r.x + 10.0, in_r.y + 10.0), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Down))
+  fin = types::FrameInput(types::Point(in_r.x + 10.0, in_r.y + 10.0), false, false, false, types::Point(0.0, 0.0), keys, "")
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), fin)
+  ctx.open_column(types::LayoutStyle(), "root")
+  c3 = num_w::number_input( mut ctx, "qty", mut st, 0.0, 15.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(c3, "Down key changed number_input")
+  assert_near(st.value, 10.0, "qty after Down key")
+
+test_slider_drag_and_keys = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut val: double = 20.0
+
+  -- Frame 1: lay out.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  slider_w::slider( mut ctx, "vol", mut val, 0.0, 100.0, 10.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  tr = ctx.node_rect("vol__track").value()
+  mid_x = tr.x + tr.width * 0.5
+  mid_y = tr.y + tr.height * 0.5
+
+  -- Frame 2: press at 50% of track -> active on frame 2? Interaction sets active on press.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(mid_x, mid_y), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  slider_w::slider( mut ctx, "vol", mut val, 0.0, 100.0, 10.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Frame 3: drag at 70% while pointer down -> value updates to 70.0.
+  drag_x = tr.x + tr.width * 0.7
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(drag_x, mid_y), true, false, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = slider_w::slider( mut ctx, "vol", mut val, 0.0, 100.0, 10.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "slider reports change while dragging")
+  assert_near(val, 70.0, "slider snapped to 70")
+
+  -- Frame 4: release and press Right key -> 80.0.
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Right))
+  fin = types::FrameInput(types::Point(drag_x, mid_y), false, false, true, types::Point(0.0, 0.0), keys, "")
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), fin)
+  ctx.open_column(types::LayoutStyle(), "root")
+  k_changed = slider_w::slider( mut ctx, "vol", mut val, 0.0, 100.0, 10.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(k_changed, "slider reports change on Right key")
+  assert_near(val, 80.0, "slider nudged to 80")
+
+test_text_area_multiline_editing = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut st = area_w::TextAreaState("hello")
+
+  -- Frame 1: lay out.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle(), "root")
+  area_w::text_area( mut ctx, "notes", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  r = ctx.node_rect("notes").value()
+
+  -- Frame 2: click to focus.
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(r.x + 20.0, r.y + 20.0), true, true, false))
+  ctx.open_column(types::LayoutStyle(), "root")
+  area_w::text_area( mut ctx, "notes", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Frame 3: press Enter and type "world".
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Enter))
+  fin = types::FrameInput(types::Point(r.x + 20.0, r.y + 20.0), false, false, false, types::Point(0.0, 0.0), keys, "world")
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), fin)
+  ctx.open_column(types::LayoutStyle(), "root")
+  changed = area_w::text_area( mut ctx, "notes", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "text_area reports change on Enter + text")
+  test::equal(st.text, "hello\nworld", "text_area inserted newline and second line")
+
+  -- Frame 4: press Up, Home, type "!" -> "!hello\nworld".
+  mut keys2: vector<types::KeyEvent> = []
+  keys2.push(types::KeyEvent(types::KeyCode::Up))
+  keys2.push(types::KeyEvent(types::KeyCode::Home))
+  fin2 = types::FrameInput(types::Point(r.x + 20.0, r.y + 20.0), false, false, false, types::Point(0.0, 0.0), keys2, "!")
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), fin2)
+  ctx.open_column(types::LayoutStyle(), "root")
+  area_w::text_area( mut ctx, "notes", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::equal(st.text, "!hello\nworld", "text_area Up + Home navigated to line 0 start")
+
+main = -> void
+  test_radio_group_selection()
+  test_switch_toggle()
+  test_number_input_stepper_and_typing()
+  test_slider_drag_and_keys()
+  test_text_area_multiline_editing()

@@ -1,0 +1,142 @@
+-- Reusable immediate-mode Slider widget built on Tesela.
+
+realm slider
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./number_input" as num_in
+
+-- Visual theme configuration for Slider.
+rune SliderTheme
+  track_bg: color::Color?
+  fill_bg: color::Color?
+  thumb_bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  text_color: color::Color?
+  track_height: double
+  thumb_size: double
+  gap: double
+  font_size: double
+  default_width: double
+
+  constructor(track_bg: color::Color? = none, fill_bg: color::Color? = none, thumb_bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, text_color: color::Color? = none, track_height: double = 6.0, thumb_size: double = 18.0, gap: double = 10.0, font_size: double = 14.0, default_width: double = 200.0)
+    @track_bg = track_bg
+    @fill_bg = fill_bg
+    @thumb_bg = thumb_bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @text_color = text_color
+    @track_height = track_height
+    @thumb_size = thumb_size
+    @gap = gap
+    @font_size = font_size
+    @default_width = default_width
+
+-- Declares an interactive, focusable horizontal slider. Updates `value` within
+-- `[min_val, max_val]` (snapping to `step` when `step > 0.0`) and returns true
+-- on frames where `value` changed.
+slider = ( mut ctx: tesela::InterfaceContext, id: string, mut value: double, min_val: double = 0.0, max_val: double = 100.0, step: double = 0.0, show_value: bool = true, base_style: types::LayoutStyle = types::LayoutStyle(), theme: SliderTheme = SliderTheme()) -> bool
+  lo = min_val.min(max_val)
+  hi = min_val.max(max_val)
+  value = value.clamp(lo, hi)
+  span = hi - lo
+
+  track_id = "#{id}__track"
+  state = ctx.interaction_state(track_id)
+  mut changed: bool = false
+
+  if state.active and span > 0.0
+    prev_opt = ctx.node_rect(track_id)
+    if prev_opt.is_some()
+      tr = prev_opt.value()
+      if tr.width > 0.0
+        fin = ctx.current_input()
+        ratio = ((fin.pointer_position.x - tr.x) / tr.width).clamp(0.0, 1.0)
+        mut next_val = lo + ratio * span
+        if step > 0.0
+          next_val = (lo + math::round((next_val - lo) / step) * step).clamp(lo, hi)
+        if(next_val - value).abs() > 0.000001
+          value = next_val
+          changed = true
+
+  if state.focused and span > 0.0
+    fin = ctx.current_input()
+    nudge = if step > 0.0 then step else span * 0.05
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_left() or kev.key.is_down()
+        next_val = (value - nudge).clamp(lo, hi)
+        if(next_val - value).abs() > 0.000001
+          value = next_val
+          changed = true
+      else if kev.key.is_right() or kev.key.is_up()
+        next_val = (value + nudge).clamp(lo, hi)
+        if(next_val - value).abs() > 0.000001
+          value = next_val
+          changed = true
+      else if kev.key.is_home()
+        if(lo - value).abs() > 0.000001
+          value = lo
+          changed = true
+      else if kev.key.is_end()
+        if(hi - value).abs() > 0.000001
+          value = hi
+          changed = true
+      k += 1
+
+  default_track = color::Color(0.18, 0.21, 0.28, 1.0)
+  default_fill = color::Color(0.26, 0.56, 0.96, 1.0)
+  default_thumb = color::Color(0.96, 0.98, 1.0, 1.0)
+  default_border = color::Color(0.36, 0.43, 0.56, 1.0)
+  default_focus = color::Color(0.55, 0.78, 1.0, 1.0)
+  default_text = color::Color(0.88, 0.92, 0.98, 1.0)
+
+  tbg = if theme.track_bg.is_some() then theme.track_bg.value() else default_track
+  fbg = if theme.fill_bg.is_some() then theme.fill_bg.value() else default_fill
+  thbg = if theme.thumb_bg.is_some() then theme.thumb_bg.value() else default_thumb
+  bc = if state.focused or state.hovered or state.active then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
+
+  ratio = if span > 0.0 then((value - lo) / span).clamp(0.0, 1.0) else 0.0
+  track_h = theme.track_height.max(4.0)
+  thumb_sz = theme.thumb_size.max(track_h + 4.0)
+
+  mut root_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  if root_style.width.mode.is_fit()
+    root_style.width = types::fixed_size(theme.default_width)
+
+  track_wrap_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(thumb_sz)).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  bar_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(track_h)).with_bg(tbg).with_radius(track_h * 0.5).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  fill_style = types::LayoutStyle().with_size(types::percent_size(ratio), types::percent_size(1.0)).with_bg(fbg).with_radius(track_h * 0.5)
+
+  mut track_w_px: double = theme.default_width
+  prev_tr = ctx.node_rect(track_id)
+  if prev_tr.is_some()
+    track_w_px = prev_tr.value().width
+  thumb_x = (ratio * (track_w_px - thumb_sz).max(0.0)).max(0.0)
+  thumb_y = ((thumb_sz - thumb_sz) * 0.5).max(0.0)
+  thumb_style = types::LayoutStyle().with_size(types::fixed_size(thumb_sz), types::fixed_size(thumb_sz)).with_bg(thbg).with_border(bc, 1.5).with_radius(thumb_sz * 0.5).with_position(types::PositionType::Absolute, types::InsetEdges(thumb_x, none, thumb_y, none))
+
+  ctx.open_row(root_style, id)
+
+  ctx.open_row(track_wrap_style, track_id, types::NodeOptions(track_id, true, true, true))
+  ctx.open_row(bar_style)
+  if ratio > 0.0
+    ctx.add_box(fill_style)
+  ctx.close_container()
+  ctx.add_box(thumb_style)
+  ctx.close_container()
+
+  if show_value
+    decimals: size_t = if step >= 1.0 then 0 else 1
+    lbl = num_in::format_number(value, decimals)
+    lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, tc, true)
+    ctx.add_text(lbl, types::LayoutStyle(), lbl_cfg)
+
+  ctx.close_container()
+  changed
