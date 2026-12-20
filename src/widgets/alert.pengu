@@ -99,7 +99,7 @@ toast = ( mut ctx: tesela::InterfaceContext, id: string, title: string, message:
 
   toast_z = if base_style.z_index > 150 then base_style.z_index else 150
 
-  ov_style = types::LayoutStyle().with_size(types::fixed_size(theme.toast_width), types::fit_size()).with_z(toast_z)
+  ov_style = types::LayoutStyle().with_size(types::Size(types::SizeMode::Fit, 0.0, 160.0, theme.toast_width), types::fit_size()).with_z(toast_z)
   placement = types::OverlayPlacement(types::MainAxisAlignment::End, types::MainAxisAlignment::Start, "", types::OverlaySide::Bottom, -16.0, 16.0)
   ctx.open_overlay(ov_style, "#{id}__overlay", placement)
   dismissed = alert( mut ctx, id, title, message, variant, true, base_style.with_size(types::percent_size(1.0), types::fit_size()), theme)

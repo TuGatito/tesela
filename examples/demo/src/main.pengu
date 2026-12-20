@@ -1,6 +1,6 @@
--- Interactive Raylib demo showcasing Bloque A + Bloque B widgets:
--- SplitPane, TreeNode explorer, VirtualList (5,000 rows), Modal, TextInput,
--- Dropdown, Checkbox, Toggle, and Button.
+-- Interactive Raylib demo showcasing Tesela widgets:
+-- Tab 0 (Explorer): SplitPane, TreeNode, VirtualList (5,000 rows), TextInput, Dropdown, Checkbox
+-- Tab 1 (Form & CRUD): Tabs, Card, FormField, NumberInput, Slider, ToggleSwitch, RadioGroup, Table, Badge, Alert/Toast
 
 invoke "std/color"
 invoke "raylib_penguscript/native/raylib.d" as rl
@@ -15,11 +15,21 @@ invoke "../../../src/widgets/virtual_list" as vlist
 invoke "../../../src/widgets/tree_node" as tnode
 invoke "../../../src/widgets/split_pane" as sp
 invoke "../../../src/widgets/modal" as mdl
+invoke "../../../src/widgets/tabs" as tabs_w
+invoke "../../../src/widgets/card" as card_w
+invoke "../../../src/widgets/form_field" as ff_w
+invoke "../../../src/widgets/number_input" as num_w
+invoke "../../../src/widgets/slider" as slider_w
+invoke "../../../src/widgets/switch" as switch_w
+invoke "../../../src/widgets/radio" as radio_w
+invoke "../../../src/widgets/table" as table_w
+invoke "../../../src/widgets/badge" as badge_w
+invoke "../../../src/widgets/alert" as alert_w
 invoke "./input" as input_adapter
 invoke "./renderer" as renderer
 
 main = -> void
-  window = penguray::Window(1040, 680, "Tesela - Explorer & Data Demo", uint32_t::from(4))
+  window = penguray::Window(1080, 720, "Tesela - Explorer & CRUD Demo", uint32_t::from(4))
   window.set_target_fps(60)
 
   mut ctx = tesela::InterfaceContext(types::TextMeasurer(renderer::measure_text_raylib))
@@ -35,6 +45,46 @@ main = -> void
   filter_options.push("Errors")
   mut filter_idx: size_t = 0
   mut filter_open: bool = false
+
+  -- Tabs & CRUD Form state
+  mut tab_labels: vector<string> = []
+  tab_labels.push("Explorer & VirtualList")
+  tab_labels.push("Form & CRUD")
+  mut active_tab: size_t = 0
+
+  mut item_name = ti::TextInputState("Sensor Node A")
+  mut item_qty = num_w::NumberInputState(12.0, 0)
+  mut item_threshold: double = 65.0
+  mut item_enabled: bool = true
+  mut role_opts: vector<string> = []
+  role_opts.push("Admin")
+  role_opts.push("Editor")
+  role_opts.push("Viewer")
+  mut role_idx: size_t = 1
+  mut saved_toast: bool = false
+
+  mut tbl_cols: vector<table_w::TableColumn> = []
+  tbl_cols.push(table_w::TableColumn("Name"))
+  tbl_cols.push(table_w::TableColumn("Qty", types::fixed_size(80.0)))
+  tbl_cols.push(table_w::TableColumn("Role", types::fixed_size(110.0)))
+  mut tbl_rows: vector<vector<string>> = []
+  mut row0: vector<string> = []
+  row0.push("Sensor Node A")
+  row0.push("12")
+  row0.push("Editor")
+  mut row1: vector<string> = []
+  row1.push("Gateway B")
+  row1.push("4")
+  row1.push("Admin")
+  mut row2: vector<string> = []
+  row2.push("Relay C")
+  row2.push("28")
+  row2.push("Viewer")
+  tbl_rows.push(row0)
+  tbl_rows.push(row1)
+  tbl_rows.push(row2)
+  mut tbl_sel: size_t? = size_t::from(0)
+  mut tbl_sort = table_w::TableSortState()
 
   while not window.should_close()
     viewport = types::Dimensions((window.width()) as double, (window.height()) as double)
@@ -52,41 +102,78 @@ main = -> void
     ctx.open_column(root_style, "root")
 
     ctx.open_row(header_style, "header")
-    ctx.add_text("Tesela Explorer + VirtualList (5,000 rows)", types::LayoutStyle(), title_cfg)
+    ctx.add_text("Tesela UI Showcase", types::LayoutStyle(), title_cfg)
+    ctx.open_row(types::LayoutStyle().with_gap(10.0).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center))
+    badge_w::badge( mut ctx, "ver_badge", "v0.4 Widgets", badge_w::BadgeVariant::Info)
     if btn::button( mut ctx, "about_btn", "Modal Info")
       modal_open = true
     ctx.close_container()
-
-    sp::begin_split_pane( mut ctx, "main_split", mut split, true, types::LayoutStyle().with_gap(6.0))
-
-    ctx.open_column(sidebar_card)
-    ti::text_input( mut ctx, "search_box", mut search_input, "Filter...", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
-    dd::dropdown( mut ctx, "cat_dd", filter_options, mut filter_idx, mut filter_open, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
-    cb::checkbox( mut ctx, "active_cb", "Active only", mut active_only)
-    ctx.add_text("Workspace", types::LayoutStyle(), title_cfg)
-    if tnode::tree_node( mut ctx, "tree_src", "src", size_t::from(0), true, mut src_expanded, selected_node == "tree_src")
-      selected_node = "tree_src"
-    if src_expanded
-      mut dummy_file: bool = false
-      if tnode::tree_node( mut ctx, "tree_layout", "layout.pengu", size_t::from(1), false, mut dummy_file, selected_node == "tree_layout")
-        selected_node = "tree_layout"
-      if tnode::tree_node( mut ctx, "tree_inter", "interaction.pengu", size_t::from(1), false, mut dummy_file, selected_node == "tree_inter")
-        selected_node = "tree_inter"
     ctx.close_container()
 
-    sp::split_second_pane( mut ctx, "main_split", true)
+    tabs_w::tabs( mut ctx, "main_tabs", tab_labels, mut active_tab)
 
-    vrange = vlist::begin_virtual_list( mut ctx, "vlist", size_t::from(5000), 34.0, list_style, size_t::from(3))
-    mut r_i = vrange.start_index
-    while r_i < vrange.end_index
-      row_box = types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(34.0)).with_padding(types::symmetric_padding(12.0, 6.0)).with_bg(color::Color(0.15, 0.18, 0.25, 1.0)).with_radius(6.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
-      ctx.open_row(row_box)
-      ctx.add_text("Row ##{r_i} | #{selected_node} | '#{search_input.text}'", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), body_cfg)
+    if active_tab == 0
+      sp::begin_split_pane( mut ctx, "main_split", mut split, true, types::LayoutStyle().with_gap(6.0))
+
+      ctx.open_column(sidebar_card)
+      ti::text_input( mut ctx, "search_box", mut search_input, "Filter...", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
+      dd::dropdown( mut ctx, "cat_dd", filter_options, mut filter_idx, mut filter_open, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()))
+      cb::checkbox( mut ctx, "active_cb", "Active only", mut active_only)
+      ctx.add_text("Workspace", types::LayoutStyle(), title_cfg)
+      if tnode::tree_node( mut ctx, "tree_src", "src", size_t::from(0), true, mut src_expanded, selected_node == "tree_src")
+        selected_node = "tree_src"
+      if src_expanded
+        mut dummy_file: bool = false
+        if tnode::tree_node( mut ctx, "tree_layout", "layout.pengu", size_t::from(1), false, mut dummy_file, selected_node == "tree_layout")
+          selected_node = "tree_layout"
+        if tnode::tree_node( mut ctx, "tree_inter", "interaction.pengu", size_t::from(1), false, mut dummy_file, selected_node == "tree_inter")
+          selected_node = "tree_inter"
       ctx.close_container()
-      r_i += 1
-    vlist::end_virtual_list( mut ctx, vrange)
 
-    sp::end_split_pane( mut ctx)
+      sp::split_second_pane( mut ctx, "main_split", true)
+
+      vrange = vlist::begin_virtual_list( mut ctx, "vlist", size_t::from(5000), 34.0, list_style, size_t::from(3))
+      mut r_i = vrange.start_index
+      while r_i < vrange.end_index
+        row_box = types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(34.0)).with_padding(types::symmetric_padding(12.0, 6.0)).with_bg(color::Color(0.15, 0.18, 0.25, 1.0)).with_radius(6.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+        ctx.open_row(row_box)
+        ctx.add_text("Row ##{r_i} | #{selected_node} | '#{search_input.text}'", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), body_cfg)
+        ctx.close_container()
+        r_i += 1
+      vlist::end_virtual_list( mut ctx, vrange)
+
+      sp::end_split_pane( mut ctx)
+    else
+      ctx.open_row(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_gap(12.0))
+
+      card_w::begin_card( mut ctx, "crud_form_card", "Edit Record", "FormField, NumberInput, Slider, Switch, RadioGroup", types::LayoutStyle().with_size(types::fixed_size(400.0), types::grow_size(1.0)))
+      ff_w::begin_form_field( mut ctx, "ff_name", "Node Name", true)
+      ti::text_input( mut ctx, "crud_name", mut item_name, "Enter name", types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+      ff_w::end_form_field( mut ctx, if item_name.text.is_empty() then "Name is required" else "", "Visible in inventory table")
+
+      ff_w::begin_form_field( mut ctx, "ff_qty", "Quantity")
+      num_w::number_input( mut ctx, "crud_qty", mut item_qty, 0.0, 999.0, 1.0, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+      ff_w::end_form_field( mut ctx)
+
+      ff_w::begin_form_field( mut ctx, "ff_thresh", "Alert Threshold (%)")
+      slider_w::slider( mut ctx, "crud_thresh", mut item_threshold, 0.0, 100.0, 5.0, true, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
+      ff_w::end_form_field( mut ctx)
+
+      switch_w::toggle_switch( mut ctx, "crud_enabled", "Node Active", mut item_enabled)
+      radio_w::radio_group( mut ctx, "crud_role", role_opts, mut role_idx, true)
+
+      if btn::button( mut ctx, "save_btn", "Save Record")
+        saved_toast = true
+      card_w::end_card( mut ctx)
+
+      card_w::begin_card( mut ctx, "crud_tbl_card", "Inventory", "Sortable Table + Status Alert", types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)))
+      alert_w::alert( mut ctx, "crud_tip", "Tip", "Click column headers to sort or click a row to select.", alert_w::AlertVariant::Info, false)
+      table_w::table( mut ctx, "crud_tbl", tbl_cols, tbl_rows, mut tbl_sel, mut tbl_sort, types::LayoutStyle().with_size(types::percent_size(1.0), types::grow_size(1.0)))
+      card_w::end_card( mut ctx)
+
+      ctx.close_container()
+
+    alert_w::toast( mut ctx, "save_toast", "Saved", "Record '#{item_name.text}' updated.", mut saved_toast, alert_w::AlertVariant::Success)
 
     if mdl::begin_modal( mut ctx, "info_modal", "Tesela UI Core", mut modal_open)
       ctx.add_text("VirtualList renders 5,000 rows while declaring only ~20 nodes/frame.", types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 16.0, true, types::TextAlignment::Left, 0, color::Color(0.86, 0.90, 0.96, 1.0)))

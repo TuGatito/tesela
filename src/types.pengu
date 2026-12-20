@@ -530,70 +530,83 @@ enchanting TextMeasurer
     full_w = ((request.text.char_count()) as double) * char_width
 
     if request.wrap and request.max_width < 500000000.0 and request.max_width > 0.0
-      words = request.text.split(" ")
+      paragraphs = request.text.split("\n")
       mut lines: vector<TextLine> = []
-      mut cur = ""
-      mut cur_w: double = 0.0
       mut max_line_w: double = 0.0
       mut min_word_w: double = 0.0
-      mut w_idx: size_t = 0
-      while w_idx < #words
-        word = words[w_idx]
-        ww = ((word.char_count()) as double) * char_width
-        min_word_w = min_word_w.max(ww)
-        if cur.is_empty()
-          cur = word
-          cur_w = ww
-        else if cur_w + char_width + ww <= request.max_width + 0.0001
-          cur = "#{cur} #{word}"
-          cur_w += char_width + ww
-        else
-          if request.max_lines > 0 and #lines + 1 >= request.max_lines
-            mut trunc = cur
-            if request.ellipsis
+      mut p_idx: size_t = 0
+      while p_idx < #paragraphs
+        para = paragraphs[p_idx]
+        if para.is_empty()
+          lines.push(TextLine("", 0.0, line_height, baseline))
+          p_idx += 1
+          continue
+        words = para.split(" ")
+        mut cur = ""
+        mut cur_w: double = 0.0
+        mut w_idx: size_t = 0
+        while w_idx < #words
+          word = words[w_idx]
+          ww = ((word.char_count()) as double) * char_width
+          min_word_w = min_word_w.max(ww)
+          if cur.is_empty()
+            cur = word
+            cur_w = ww
+          else if cur_w + char_width + ww <= request.max_width + 0.0001
+            cur = "#{cur} #{word}"
+            cur_w += char_width + ww
+          else
+            if request.max_lines > 0 and #lines + 1 >= request.max_lines
+              mut trunc = cur
+              if request.ellipsis
+                mut fit_c = (request.max_width / char_width).floor().to_int().value()
+                if fit_c < 0
+                  fit_c = 0
+                combined = "#{cur} #{word}"
+                trunc = "..."
+                if fit_c > 3
+                  keep_chars = size_t::from(fit_c - 3)
+                  trunc = "#{@utf8_prefix_chars(combined, keep_chars)}..."
+              tw = ((trunc.char_count()) as double) * char_width
+              lines.push(TextLine(trunc, tw, line_height, baseline))
+              max_line_w = max_line_w.max(tw)
+              cur = ""
+              break
+            mut line_txt = cur
+            mut line_w = cur_w
+            if request.ellipsis and line_w > request.max_width + 0.0001
               mut fit_c = (request.max_width / char_width).floor().to_int().value()
               if fit_c < 0
                 fit_c = 0
-              combined = "#{cur} #{word}"
-              trunc = "..."
+              line_txt = "..."
               if fit_c > 3
                 keep_chars = size_t::from(fit_c - 3)
-                trunc = "#{@utf8_prefix_chars(combined, keep_chars)}..."
-            tw = ((trunc.char_count()) as double) * char_width
-            lines.push(TextLine(trunc, tw, line_height, baseline))
-            max_line_w = max_line_w.max(tw)
-            cur = ""
-            break
-          mut line_txt = cur
-          mut line_w = cur_w
-          if request.ellipsis and line_w > request.max_width + 0.0001
+                line_txt = "#{@utf8_prefix_chars(cur, keep_chars)}..."
+              line_w = ((line_txt.char_count()) as double) * char_width
+            lines.push(TextLine(line_txt, line_w, line_height, baseline))
+            max_line_w = max_line_w.max(line_w)
+            cur = word
+            cur_w = ww
+          w_idx += 1
+        if not cur.is_empty()
+          mut final_txt = cur
+          mut final_w = cur_w
+          if request.ellipsis and final_w > request.max_width + 0.0001
             mut fit_c = (request.max_width / char_width).floor().to_int().value()
             if fit_c < 0
               fit_c = 0
-            line_txt = "..."
+            final_txt = "..."
             if fit_c > 3
               keep_chars = size_t::from(fit_c - 3)
-              line_txt = "#{@utf8_prefix_chars(cur, keep_chars)}..."
-            line_w = ((line_txt.char_count()) as double) * char_width
-          lines.push(TextLine(line_txt, line_w, line_height, baseline))
-          max_line_w = max_line_w.max(line_w)
-          cur = word
-          cur_w = ww
-        w_idx += 1
-      if not cur.is_empty() or #lines == 0
-        mut final_txt = cur
-        mut final_w = cur_w
-        if request.ellipsis and final_w > request.max_width + 0.0001
-          mut fit_c = (request.max_width / char_width).floor().to_int().value()
-          if fit_c < 0
-            fit_c = 0
-          final_txt = "..."
-          if fit_c > 3
-            keep_chars = size_t::from(fit_c - 3)
-            final_txt = "#{@utf8_prefix_chars(cur, keep_chars)}..."
-          final_w = ((final_txt.char_count()) as double) * char_width
-        lines.push(TextLine(final_txt, final_w, line_height, baseline))
-        max_line_w = max_line_w.max(final_w)
+              final_txt = "#{@utf8_prefix_chars(cur, keep_chars)}..."
+            final_w = ((final_txt.char_count()) as double) * char_width
+          lines.push(TextLine(final_txt, final_w, line_height, baseline))
+          max_line_w = max_line_w.max(final_w)
+        if request.max_lines > 0 and #lines >= request.max_lines
+          break
+        p_idx += 1
+      if #lines == 0
+        lines.push(TextLine("", 0.0, line_height, baseline))
       total_h = ((#lines) as double) * line_height
       return TextLayout(lines, max_line_w, total_h, min_word_w, baseline)
 

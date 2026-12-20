@@ -95,7 +95,7 @@ begin_popover = ( mut ctx: tesela::InterfaceContext, id: string, anchor_id: stri
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
-  pop_z = if base_style.z_index > 180 then base_style.z_index else 180
+  pop_z = if base_style.z_index != 0 then base_style.z_index else 180
 
   pop_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_z(pop_z)
   offset_y = if side.is_top() then -6.0 else if side.is_bottom() then 6.0 else 0.0

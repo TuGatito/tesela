@@ -83,13 +83,33 @@ radio_group = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<s
     ctx.open_column(group_style, id)
 
   mut i: size_t = 0
+  mut any_focused: bool = false
   while i < #options
     opt_id = "#{id}__opt_#{i}"
+    if ctx.interaction_state(opt_id).focused
+      any_focused = true
     if radio( mut ctx, opt_id, options[i], i == selected, types::LayoutStyle(), theme)
       if selected != i
         selected = i
         changed = true
     i += 1
+
+  if any_focused and #options > 1
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      kev = fin.key_events[k]
+      if kev.key.is_up() or kev.key.is_left()
+        next_idx: size_t = if selected == 0 then #options - 1 else selected - 1
+        if next_idx != selected
+          selected = next_idx
+          changed = true
+      else if kev.key.is_down() or kev.key.is_right()
+        next_idx: size_t = if selected + 1 >= #options then 0 else selected + 1
+        if next_idx != selected
+          selected = next_idx
+          changed = true
+      k += 1
 
   ctx.close_container()
   changed

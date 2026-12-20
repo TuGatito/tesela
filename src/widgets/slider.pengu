@@ -114,7 +114,15 @@ slider = ( mut ctx: tesela::InterfaceContext, id: string, mut value: double, min
   bar_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(track_h)).with_bg(tbg).with_radius(track_h * 0.5).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
   fill_style = types::LayoutStyle().with_size(types::percent_size(ratio), types::percent_size(1.0)).with_bg(fbg).with_radius(track_h * 0.5)
 
-  mut track_w_px: double = theme.default_width
+  decimals: size_t = if step >= 1.0 then 0 else if step > 0.0 and(step * 10.0 - math::round(step * 10.0)).abs() > 0.01 then 2 else 1
+  lbl = if show_value then num_in::format_number(value, decimals) else ""
+  lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, tc, true)
+
+  mut est_w: double = if root_style.width.mode.is_fixed() then root_style.width.value else theme.default_width
+  if show_value
+    lbl_w = ctx.measure_text(lbl, lbl_cfg).total_width
+    est_w = (est_w - lbl_w - theme.gap).max(thumb_sz)
+  mut track_w_px: double = est_w
   prev_tr = ctx.node_rect(track_id)
   if prev_tr.is_some()
     track_w_px = prev_tr.value().width
@@ -133,9 +141,6 @@ slider = ( mut ctx: tesela::InterfaceContext, id: string, mut value: double, min
   ctx.close_container()
 
   if show_value
-    decimals: size_t = if step >= 1.0 then 0 else 1
-    lbl = num_in::format_number(value, decimals)
-    lbl_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, tc, true)
     ctx.add_text(lbl, types::LayoutStyle(), lbl_cfg)
 
   ctx.close_container()

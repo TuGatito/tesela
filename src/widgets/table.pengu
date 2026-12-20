@@ -4,6 +4,7 @@
 realm table
 
 invoke "std/color"
+invoke "std/double"
 invoke "../lib" as tesela
 invoke "../types" as types
 
@@ -109,8 +110,9 @@ table = ( mut ctx: tesela::InterfaceContext, id: string, columns: vector<TableCo
         sort_state.ascending = true
       changed = true
 
+    col_w = if col.width.mode.is_fit() then types::grow_size(1.0) else col.width
     c_bg = if col.sortable and col_st.hovered then hdr_hover else hdr_bg
-    c_style = types::LayoutStyle().with_size(col.width, types::fit_size()).with_padding(theme.cell_padding).with_bg(c_bg).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    c_style = types::LayoutStyle().with_size(col_w, types::fit_size()).with_padding(theme.cell_padding).with_bg(c_bg).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
     mut label = col.title
     if sort_state.column.is_some() and sort_state.column.value() == c
       arrow = if sort_state.ascending then " ^" else " v"
@@ -125,7 +127,20 @@ table = ( mut ctx: tesela::InterfaceContext, id: string, columns: vector<TableCo
   ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(1.0)).with_bg(dc))
 
   -- Body rows
-  body_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll)
+  mut body_h = types::fit_size()
+  if not tbl_style.height.mode.is_fit()
+    prev_tbl = ctx.node_rect(id)
+    prev_hdr = ctx.node_rect("#{id}__header")
+    if prev_tbl.is_some() and prev_hdr.is_some()
+      avail = (prev_tbl.value().height - prev_hdr.value().height - theme.border_width * 2.0 - 1.0).max(0.0)
+      body_h = types::fixed_size(avail)
+    else if tbl_style.height.mode.is_fixed()
+      est_hdr = theme.font_size * 1.25 + theme.cell_padding.vertical_sum()
+      avail = (tbl_style.height.value - est_hdr - theme.border_width * 2.0 - 1.0).max(0.0)
+      body_h = types::fixed_size(avail)
+    else
+      body_h = types::grow_size(1.0)
+  body_style = types::LayoutStyle().with_size(types::percent_size(1.0), body_h).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll)
   ctx.open_column(body_style, "#{id}__body")
 
   mut r: size_t = 0
@@ -146,7 +161,8 @@ table = ( mut ctx: tesela::InterfaceContext, id: string, columns: vector<TableCo
     c = 0
     while c < #columns
       cell_txt = if c < #row_cells then row_cells[c] else ""
-      cell_style = types::LayoutStyle().with_size(columns[c].width, types::fit_size()).with_padding(theme.cell_padding).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+      cell_w = if columns[c].width.mode.is_fit() then types::grow_size(1.0) else columns[c].width
+      cell_style = types::LayoutStyle().with_size(cell_w, types::fit_size()).with_padding(theme.cell_padding).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
       ctx.open_row(cell_style)
       ctx.add_text(cell_txt, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, ctc, true))
       ctx.close_container()

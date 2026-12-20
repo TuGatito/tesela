@@ -53,7 +53,7 @@ tabs = ( mut ctx: tesela::InterfaceContext, id: string, labels: vector<string>, 
   bc = if theme.border_color.is_some() then theme.border_color.value() else default_border
   ind_c = if theme.indicator_color.is_some() then theme.indicator_color.value() else default_ind
 
-  mut bar_style = base_style.with_gap(theme.gap).with_bg(bar_bg).with_border(bc, 1.0).with_padding(types::Padding(4.0, 4.0, 4.0, 0.0)).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End)
+  mut bar_style = base_style.with_gap(theme.gap).with_bg(bar_bg).with_border(bc, 1.0).with_padding(types::Padding(4.0, 4.0, 4.0, 0.0)).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End)
   if bar_style.width.mode.is_fit()
     bar_style.width = types::percent_size(1.0)
 

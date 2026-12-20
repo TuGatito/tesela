@@ -11,6 +11,8 @@ invoke "../types" as types
 
 -- Formats a finite double with `decimals` fractional digits.
 format_number = (val: double, decimals: size_t) -> string
+  if val.abs() > 1000000000000.0
+    return "0"
   mut d: size_t = decimals
   if d > 6
     d = 6
@@ -45,6 +47,7 @@ format_number = (val: double, decimals: size_t) -> string
 -- Retained numeric value and text-editing state owned by the caller.
 rune NumberInputState
   value: double
+  last_synced_value: double
   text: string
   cursor_char: size_t
   scroll_x: double
@@ -53,6 +56,7 @@ rune NumberInputState
 
   constructor(initial_value: double = 0.0, decimals: size_t = 0)
     @value = initial_value
+    @last_synced_value = initial_value
     @decimals = decimals
     mut d: size_t = decimals
     if d > 6
@@ -162,14 +166,26 @@ parse_number = (s: string) -> double?
   res = int_val + frac_val
   if neg then -res else res
 
-private filter_numeric_input = (raw: string) -> string
+private filter_numeric_input = (raw: string, existing: string, cursor_char: size_t) -> string
   raw_bytes = raw.bytes()
+  mut has_dot: bool = existing.contains(".")
+  mut has_minus: bool = existing.contains("-")
+  mut at_start: bool = cursor_char == 0
   mut out: string = ""
   mut i: size_t = 0
   while i < #raw_bytes
     b = raw_bytes[i]
-    if(b >= uint8_t::from(48) and b <= uint8_t::from(57)) or b == uint8_t::from(45) or b == uint8_t::from(46)
+    if b >= uint8_t::from(48) and b <= uint8_t::from(57)
       out = "#{out}#{raw.substring(i, i + 1)}"
+      at_start = false
+    else if b == uint8_t::from(45) and at_start and not has_minus
+      out = "#{out}-"
+      has_minus = true
+      at_start = false
+    else if b == uint8_t::from(46) and not has_dot
+      out = "#{out}."
+      has_dot = true
+      at_start = false
     i += 1
   out
 
@@ -203,6 +219,11 @@ number_input = ( mut ctx: tesela::InterfaceContext, id: string, mut num_state: N
   dec_state = ctx.interaction_state(dec_id)
   input_state = ctx.interaction_state(input_id)
   inc_state = ctx.interaction_state(inc_id)
+
+  if not num_state.editing and(num_state.value - num_state.last_synced_value).abs() > 0.000001
+    num_state.text = format_number(num_state.value, num_state.decimals)
+    num_state.cursor_char = num_state.text.char_count()
+    num_state.last_synced_value = num_state.value
 
   mut changed: bool = false
   if dec_state.clicked
@@ -273,7 +294,7 @@ number_input = ( mut ctx: tesela::InterfaceContext, id: string, mut num_state: N
       k += 1
 
     if not fin.text_input.is_empty()
-      filtered = filter_numeric_input(fin.text_input)
+      filtered = filter_numeric_input(fin.text_input, num_state.text, num_state.cursor_char)
       if not filtered.is_empty()
         b_pos = byte_offset_at_char(num_state.text, num_state.cursor_char)
         num_state.text = "#{num_state.text.substring(0, b_pos)}#{filtered}#{num_state.text.substring(b_pos, #num_state.text)}"
@@ -308,6 +329,7 @@ number_input = ( mut ctx: tesela::InterfaceContext, id: string, mut num_state: N
     num_state.cursor_char = num_state.text.char_count()
     num_state.editing = false
 
+  num_state.last_synced_value = num_state.value
   default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
   default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
   default_btn_bg = color::Color(0.18, 0.22, 0.30, 1.0)

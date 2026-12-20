@@ -211,9 +211,12 @@ text_area = ( mut ctx: tesela::InterfaceContext, id: string, mut area_state: Tex
 
   if state.focused
     mut inner_w: double = theme.default_width - theme.padding.horizontal_sum() - theme.border_width * 2.0
+    mut inner_h: double = theme.default_height - theme.padding.vertical_sum() - theme.border_width * 2.0
     prev_rect_opt = ctx.node_rect(id)
     if prev_rect_opt.is_some()
-      inner_w = (prev_rect_opt.value().width - theme.padding.horizontal_sum() - theme.border_width * 2.0).max(1.0)
+      prev_rect = prev_rect_opt.value()
+      inner_w = (prev_rect.width - theme.padding.horizontal_sum() - theme.border_width * 2.0).max(1.0)
+      inner_h = (prev_rect.height - theme.padding.vertical_sum() - theme.border_width * 2.0).max(1.0)
     line_h = ctx.measure_text("M", txt_cfg).total_height
     prefix_bytes = byte_offset_at_char(area_state.text, area_state.cursor_char)
     prefix_text = area_state.text.substring(0, prefix_bytes)
@@ -221,15 +224,33 @@ text_area = ( mut ctx: tesela::InterfaceContext, id: string, mut area_state: Tex
     mut caret_x: double = 0.0
     mut caret_y: double = 0.0
     if not prefix_text.is_empty()
-      measured = ctx.measure_text(prefix_text, txt_cfg, inner_w)
-      if #measured.lines > 0
-        last_line = measured.lines[#measured.lines - 1]
-        if prefix_text[#prefix_text - 1] == '\n'
-          caret_x = 0.0
-          caret_y = ((#measured.lines) as double) * line_h
+      paragraphs = prefix_text.split("\n")
+      mut total_vis_lines: size_t = 0
+      mut p_idx: size_t = 0
+      while p_idx < #paragraphs
+        para = paragraphs[p_idx]
+        if para.is_empty()
+          if p_idx + 1 == #paragraphs
+            caret_x = 0.0
+            caret_y = ((total_vis_lines) as double) * line_h
+          total_vis_lines += 1
         else
-          caret_x = last_line.width
-          caret_y = ((#measured.lines - 1) as double) * line_h
+          measured = ctx.measure_text(para, txt_cfg, inner_w)
+          vis_count: size_t = if #measured.lines > 0 then #measured.lines else 1
+          if p_idx + 1 == #paragraphs
+            caret_x = if #measured.lines > 0 then measured.lines[#measured.lines - 1].width else 0.0
+            caret_y = ((total_vis_lines + vis_count - 1) as double) * line_h
+          total_vis_lines += vis_count
+        p_idx += 1
+
+    if inner_h > line_h
+      sm_opt = ctx.scroll_metrics(id)
+      cur_sx: double = if sm_opt.is_some() then sm_opt.value().offset_x else 0.0
+      cur_sy: double = if sm_opt.is_some() then sm_opt.value().offset_y else 0.0
+      if caret_y + line_h - cur_sy > inner_h
+        ctx.set_scroll(id, cur_sx, caret_y + line_h - inner_h)
+      else if caret_y < cur_sy
+        ctx.set_scroll(id, cur_sx, caret_y)
 
     caret_style = types::LayoutStyle().with_size(types::fixed_size(2.0), types::fixed_size(line_h)).with_bg(cc).with_position(types::PositionType::Absolute, types::InsetEdges(caret_x, none, caret_y, none))
     ctx.add_box(caret_style)
