@@ -56,6 +56,9 @@ tag_input = ( mut ctx: tesela::InterfaceContext, id: string, mut tags: vector<st
         draft.text = ""
         draft.cursor_char = 0
         draft.scroll_x = 0.0
+      else if fin.key_events[k].key.is_backspace() and draft.text.is_empty() and #tags > 0
+        tags.pop()
+        changed = true
       k += 1
 
   default_bg = color::Color(0.11, 0.13, 0.18, 1.0)

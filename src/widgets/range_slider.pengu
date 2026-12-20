@@ -104,8 +104,8 @@ range_slider = ( mut ctx: tesela::InterfaceContext, id: string, mut low_val: dou
   usable = (track_w_px - thumb_sz).max(0.0)
   lo_x = (r_lo * usable).max(0.0)
   hi_x = (r_hi * usable).max(lo_x)
-  fill_x = r_lo * track_w_px
-  fill_w = ((r_hi - r_lo) * track_w_px).max(0.0)
+  fill_x = lo_x + thumb_sz * 0.5
+  fill_w = (hi_x - lo_x).max(0.0)
 
   ctx.open_column(root_style, id)
 
@@ -119,7 +119,7 @@ range_slider = ( mut ctx: tesela::InterfaceContext, id: string, mut low_val: dou
   ctx.close_container()
 
   if show_labels
-    decimals: size_t = if step >= 1.0 then 0 else 1
+    decimals: size_t = if step >= 1.0 then 0 else if step > 0.0 and(step * 10.0 - math::round(step * 10.0)).abs() > 0.01 then 2 else 1
     ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
     ctx.add_text(num_in::format_number(low_val, decimals), types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
     ctx.add_text(num_in::format_number(high_val, decimals), types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, tc, true))

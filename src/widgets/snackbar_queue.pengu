@@ -26,13 +26,19 @@ rune SnackbarEntry
 -- is exceeded.
 push_snackbar = ( mut queue: vector<SnackbarEntry>, entry_id: string, title: string, message: string = "", variant: alert_w::AlertVariant = alert_w::AlertVariant::Info, duration_secs: double = 4.0, max_items: size_t = 4) -> void
   eff_max: size_t = if max_items > 0 then max_items else 1
+  mut dedup: vector<SnackbarEntry> = []
+  mut i: size_t = 0
+  while i < #queue
+    if queue[i].entry_id != entry_id
+      dedup.push(queue[i])
+    i += 1
   mut next: vector<SnackbarEntry> = []
   mut start_i: size_t = 0
-  if #queue >= eff_max
-    start_i = #queue - eff_max + 1
-  mut i: size_t = start_i
-  while i < #queue
-    next.push(queue[i])
+  if #dedup >= eff_max
+    start_i = #dedup - eff_max + 1
+  i = start_i
+  while i < #dedup
+    next.push(dedup[i])
     i += 1
   next.push(SnackbarEntry(entry_id, title, message, variant, duration_secs.max(0.1)))
   queue = next

@@ -68,7 +68,7 @@ command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vec
   if m_style.width.mode.is_fit()
     m_style.width = types::fixed_size(480.0)
 
-  if not mdl::begin_modal( mut ctx, id, title, mut is_open, m_style)
+  if not mdl::begin_modal( mut ctx, id, title, mut is_open, m_style, mdl::ModalTheme(), query_state.text.is_empty())
     return none
 
   search_w::search_input( mut ctx, "#{id}__search", mut query_state, "Type a command...", types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
