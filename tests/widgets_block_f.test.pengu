@@ -1,0 +1,126 @@
+-- Tests for Bloque F mobile/responsive navigation widgets: app_bar,
+-- bottom_nav_bar, fab, bottom_sheet, and navigation_rail.
+
+realm widgets_block_f_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/app_bar" as ab_w
+invoke "../src/widgets/bottom_nav_bar" as bnav_w
+invoke "../src/widgets/fab" as fab_w
+invoke "../src/widgets/bottom_sheet" as bs_w
+invoke "../src/widgets/navigation_rail" as rail_w
+
+test_app_bar_and_fab_clicks = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  ctx.begin_frame(types::Dimensions(400.0, 600.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  ab_w::begin_app_bar( mut ctx, "ab", "Home", "<")
+  ab_w::end_app_bar( mut ctx)
+  fab_w::fab( mut ctx, "add_fab", "+", "New")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  lead_r = ctx.node_rect("ab__leading").value()
+  fab_r = ctx.node_rect("add_fab").value()
+  test::is_true(fab_r.x > 200.0 and fab_r.y > 400.0, "FAB anchored bottom-right")
+
+  lx = lead_r.x + lead_r.width * 0.5
+  ly = lead_r.y + lead_r.height * 0.5
+  ctx.begin_frame(types::Dimensions(400.0, 600.0), types::FrameInput(types::Point(lx, ly), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  ab_w::begin_app_bar( mut ctx, "ab", "Home", "<")
+  ab_w::end_app_bar( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 600.0), types::FrameInput(types::Point(lx, ly), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  ab_w::begin_app_bar( mut ctx, "ab", "Home", "<")
+  ab_w::end_app_bar( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 600.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  clicked = ab_w::begin_app_bar( mut ctx, "ab", "Home", "<")
+  ab_w::end_app_bar( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(clicked, "app_bar leading button clicked")
+
+test_bottom_nav_and_rail_switching = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut items: vector<bnav_w::NavItem> = []
+  items.push(bnav_w::NavItem("Home", "H", 0))
+  items.push(bnav_w::NavItem("Alerts", "A", 3))
+  mut active_b: size_t = 0
+  mut active_r: size_t = 0
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  bnav_w::bottom_nav_bar( mut ctx, "bnav", items, mut active_b)
+  rail_w::navigation_rail( mut ctx, "rail", items, mut active_r, true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  b1 = ctx.node_rect("bnav__item_1").value()
+  bx = b1.x + b1.width * 0.5
+  by = b1.y + b1.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(bx, by), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  bnav_w::bottom_nav_bar( mut ctx, "bnav", items, mut active_b)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(bx, by), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  bnav_w::bottom_nav_bar( mut ctx, "bnav", items, mut active_b)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  changed = bnav_w::bottom_nav_bar( mut ctx, "bnav", items, mut active_b)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed, "bottom_nav_bar switched active item")
+  test::is_true(active_b == 1, "active_b updated to 1")
+
+test_bottom_sheet_anchor_and_escape = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(400.0, 600.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if bs_w::begin_bottom_sheet( mut ctx, "bs", "Filters", mut open)
+    ctx.add_text("Sheet content")
+    bs_w::end_bottom_sheet( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  sr = ctx.node_rect("bs").value()
+  test::is_true(sr.y > 300.0, "bottom_sheet anchored near bottom")
+
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Escape))
+  fin = types::FrameInput(types::Point(0.0, 0.0), false, false, false, types::Point(0.0, 0.0), keys, "")
+  ctx.begin_frame(types::Dimensions(400.0, 600.0), fin)
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  if bs_w::begin_bottom_sheet( mut ctx, "bs", "Filters", mut open)
+    ctx.add_text("Sheet content")
+    bs_w::end_bottom_sheet( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_false(open, "bottom_sheet closed on Escape")
+
+main = -> void
+  test_app_bar_and_fab_clicks()
+  test_bottom_nav_and_rail_switching()
+  test_bottom_sheet_anchor_and_escape()

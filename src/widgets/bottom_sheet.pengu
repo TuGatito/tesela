@@ -1,0 +1,97 @@
+-- Reusable immediate-mode BottomSheet overlay for mobile/Android and
+-- responsive web layouts.
+
+realm bottom_sheet
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./button" as btn
+
+-- Visual theme configuration for BottomSheet.
+rune BottomSheetTheme
+  bg: color::Color?
+  scrim_color: color::Color?
+  border_color: color::Color?
+  handle_color: color::Color?
+  title_color: color::Color?
+  max_height: double
+  padding: types::Padding
+  corner_radius: double
+  title_font_size: double
+  gap: double
+
+  constructor(bg: color::Color? = none, scrim_color: color::Color? = none, border_color: color::Color? = none, handle_color: color::Color? = none, title_color: color::Color? = none, max_height: double = 420.0, padding: types::Padding = types::Padding(18.0, 18.0, 12.0, 18.0), corner_radius: double = 16.0, title_font_size: double = 17.0, gap: double = 12.0)
+    @bg = bg
+    @scrim_color = scrim_color
+    @border_color = border_color
+    @handle_color = handle_color
+    @title_color = title_color
+    @max_height = max_height
+    @padding = padding
+    @corner_radius = corner_radius
+    @title_font_size = title_font_size
+    @gap = gap
+
+-- Opens a bottom-anchored modal sheet overlay when `is_open` is true.
+-- Handles Escape, outside click, and the header close button.
+-- Pair with `end_bottom_sheet(mut ctx)` when this returns true.
+begin_bottom_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: string, mut is_open: bool, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BottomSheetTheme = BottomSheetTheme(), close_on_outside_click: bool = true) -> bool
+  if not is_open
+    return false
+
+  close_id = "#{id}__close"
+  if ctx.interaction_state(close_id).clicked
+    is_open = false
+    return false
+
+  fin = ctx.current_input()
+  mut k: size_t = 0
+  while k < #fin.key_events
+    if fin.key_events[k].key.is_escape()
+      is_open = false
+      return false
+    k += 1
+
+  if close_on_outside_click and fin.pointer_just_pressed
+    sr = ctx.node_rect(id)
+    if sr.is_some() and not sr.value().contains(fin.pointer_position)
+      is_open = false
+      return false
+
+  default_bg = color::Color(0.12, 0.15, 0.21, 1.0)
+  default_scrim = color::Color(0.02, 0.03, 0.05, 0.55)
+  default_bc = color::Color(0.28, 0.34, 0.46, 1.0)
+  default_handle = color::Color(0.45, 0.52, 0.64, 1.0)
+  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  scrim = if theme.scrim_color.is_some() then theme.scrim_color.value() else default_scrim
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  hc = if theme.handle_color.is_some() then theme.handle_color.value() else default_handle
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
+
+  sheet_z = if base_style.z_index != 0 then base_style.z_index else 95
+  sheet_style = base_style.with_size(types::percent_size(1.0), types::fit_size().with_bounds(0.0, theme.max_height)).with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll).with_z(sheet_z)
+  placement = types::OverlayPlacement(types::MainAxisAlignment::Center, types::MainAxisAlignment::End, "", types::OverlaySide::Bottom, 0.0, 0.0, scrim)
+
+  ctx.open_overlay(sheet_style, id, placement, types::NodeOptions(id, false, false, true))
+
+  -- Centered handle bar pill
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center))
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(40.0), types::fixed_size(4.0)).with_bg(hc).with_radius(2.0))
+  ctx.close_container()
+
+  if not title.is_empty()
+    hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
+    close_theme = btn::ButtonTheme( none, none, none, none, none, none, types::Padding(10.0, 10.0, 4.0, 4.0), 6.0, 1.0, 14.0)
+    ctx.open_row(hdr_style)
+    ctx.add_text(title, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.title_font_size, false, types::TextAlignment::Left, 0, tc, true))
+    btn::button( mut ctx, close_id, "X", types::LayoutStyle(), close_theme)
+    ctx.close_container()
+
+  true
+
+-- Closes the bottom sheet overlay opened by `begin_bottom_sheet`.
+end_bottom_sheet = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_overlay()

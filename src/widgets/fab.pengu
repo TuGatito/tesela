@@ -1,0 +1,62 @@
+-- Reusable immediate-mode Floating Action Button (FAB) overlay built on Tesela.
+
+realm fab
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for FAB.
+rune FabTheme
+  bg: color::Color?
+  hover_bg: color::Color?
+  active_bg: color::Color?
+  text_color: color::Color?
+  size: double
+  font_size: double
+  margin_x: double
+  margin_y: double
+
+  constructor(bg: color::Color? = none, hover_bg: color::Color? = none, active_bg: color::Color? = none, text_color: color::Color? = none, size: double = 56.0, font_size: double = 22.0, margin_x: double = 20.0, margin_y: double = 20.0)
+    @bg = bg
+    @hover_bg = hover_bg
+    @active_bg = active_bg
+    @text_color = text_color
+    @size = size
+    @font_size = font_size
+    @margin_x = margin_x
+    @margin_y = margin_y
+
+-- Declares a floating action button anchored to the bottom-right corner.
+-- If `label` is empty, renders a circular icon FAB; otherwise renders an
+-- extended pill FAB. Returns true on the frame it was clicked.
+fab = ( mut ctx: tesela::InterfaceContext, id: string, icon: string = "+", label: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: FabTheme = FabTheme()) -> bool
+  st = ctx.interaction_state(id)
+
+  default_bg = color::Color(0.24, 0.54, 0.94, 1.0)
+  default_hov = color::Color(0.32, 0.62, 1.0, 1.0)
+  default_act = color::Color(0.18, 0.44, 0.80, 1.0)
+  default_tc = color::Color(0.98, 0.99, 1.0, 1.0)
+
+  bg = if st.active then( if theme.active_bg.is_some() then theme.active_bg.value() else default_act) else if st.hovered or st.focused then( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+
+  fab_z = if base_style.z_index != 0 then base_style.z_index else 80
+  radius = theme.size * 0.5
+  mut btn_style = base_style.with_bg(bg).with_radius(radius).with_z(fab_z).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+
+  if label.is_empty()
+    btn_style = btn_style.with_size(types::fixed_size(theme.size), types::fixed_size(theme.size))
+  else
+    btn_style = btn_style.with_size(types::fit_size(), types::fixed_size(theme.size)).with_padding(types::Padding(18.0, 18.0, 0.0, 0.0)).with_gap(8.0)
+
+  placement = types::OverlayPlacement(types::MainAxisAlignment::End, types::MainAxisAlignment::End, "", types::OverlaySide::Bottom, -theme.margin_x, -theme.margin_y)
+  ctx.open_overlay(btn_style, id, placement, types::NodeOptions(id, true, true, true))
+  ctx.open_row(types::LayoutStyle().with_gap(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center))
+  if not icon.is_empty()
+    ctx.add_text(icon, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true))
+  if not label.is_empty()
+    ctx.add_text(label, types::LayoutStyle(), types::TextStyle("", 15.0, false, types::TextAlignment::Center, 0, tc, true))
+  ctx.close_container()
+  ctx.close_overlay()
+  st.clicked

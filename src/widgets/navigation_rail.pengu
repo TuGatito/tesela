@@ -1,0 +1,106 @@
+-- Reusable immediate-mode NavigationRail / Sidebar widget for desktop and
+-- wide web layouts. Reuses `NavItem` from `bottom_nav_bar`.
+
+realm navigation_rail
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./bottom_nav_bar" as bnav
+
+-- Visual theme configuration for NavigationRail.
+rune NavigationRailTheme
+  bg: color::Color?
+  active_bg: color::Color?
+  hover_bg: color::Color?
+  border_color: color::Color?
+  text_color: color::Color?
+  active_text_color: color::Color?
+  badge_bg: color::Color?
+  collapsed_width: double
+  expanded_width: double
+  font_size: double
+  icon_size: double
+  gap: double
+
+  constructor(bg: color::Color? = none, active_bg: color::Color? = none, hover_bg: color::Color? = none, border_color: color::Color? = none, text_color: color::Color? = none, active_text_color: color::Color? = none, badge_bg: color::Color? = none, collapsed_width: double = 72.0, expanded_width: double = 220.0, font_size: double = 14.0, icon_size: double = 16.0, gap: double = 6.0)
+    @bg = bg
+    @active_bg = active_bg
+    @hover_bg = hover_bg
+    @border_color = border_color
+    @text_color = text_color
+    @active_text_color = active_text_color
+    @badge_bg = badge_bg
+    @collapsed_width = collapsed_width
+    @expanded_width = expanded_width
+    @font_size = font_size
+    @icon_size = icon_size
+    @gap = gap
+
+-- Declares a vertical navigation rail (icon-only when collapsed, icon + label
+-- when expanded). Updates `active_index` and returns true when changed.
+navigation_rail = ( mut ctx: tesela::InterfaceContext, id: string, items: vector<bnav::NavItem>, mut active_index: size_t, expanded: bool = true, base_style: types::LayoutStyle = types::LayoutStyle(), theme: NavigationRailTheme = NavigationRailTheme()) -> bool
+  if #items == 0
+    return false
+
+  mut changed: bool = false
+  if active_index >= #items
+    active_index = #items - 1
+    changed = true
+
+  default_bg = color::Color(0.10, 0.13, 0.18, 1.0)
+  default_act = color::Color(0.19, 0.30, 0.48, 1.0)
+  default_hov = color::Color(0.16, 0.21, 0.30, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_tc = color::Color(0.72, 0.78, 0.88, 1.0)
+  default_atc = color::Color(0.95, 0.98, 1.0, 1.0)
+  default_badge = color::Color(0.86, 0.28, 0.30, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  act_bg = if theme.active_bg.is_some() then theme.active_bg.value() else default_act
+  hov_bg = if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+  atc = if theme.active_text_color.is_some() then theme.active_text_color.value() else default_atc
+  bbg = if theme.badge_bg.is_some() then theme.badge_bg.value() else default_badge
+
+  rail_w = if expanded then theme.expanded_width else theme.collapsed_width
+  mut rail_style = base_style.with_size(types::fixed_size(rail_w), types::percent_size(1.0)).with_padding(types::uniform_padding(8.0)).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll)
+  ctx.open_column(rail_style, id)
+
+  mut i: size_t = 0
+  while i < #items
+    item = items[i]
+    iid = "#{id}__item_#{i}"
+    ist = ctx.interaction_state(iid)
+    is_act = i == active_index
+
+    if ist.clicked and not is_act
+      active_index = i
+      changed = true
+
+    ibg = if is_act then act_bg else if ist.hovered or ist.focused then hov_bg else color::Color(0.0, 0.0, 0.0, 0.0)
+    itc = if is_act then atc else tc
+
+    if expanded
+      istyle = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(12.0, 10.0, 9.0, 9.0)).with_gap(10.0).with_bg(ibg).with_radius(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+      ctx.open_row(istyle, iid, types::NodeOptions(iid, true, true, true))
+      if not item.icon.is_empty()
+        ctx.add_text(item.icon, types::LayoutStyle().with_size(types::fixed_size(20.0), types::fit_size()), types::TextStyle("", theme.icon_size, false, types::TextAlignment::Center, 0, itc, true))
+      ctx.add_text(item.label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, itc, true))
+      if item.badge_count > 0
+        b_txt = if item.badge_count > 99 then "99+" else "#{item.badge_count}"
+        ctx.open_row(types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(bbg).with_radius(8.0))
+        ctx.add_text(b_txt, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 0, color::Color(1.0, 1.0, 1.0, 1.0), true))
+        ctx.close_container()
+      ctx.close_container()
+    else
+      istyle = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(4.0, 4.0, 10.0, 10.0)).with_bg(ibg).with_radius(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+      ctx.open_column(istyle, iid, types::NodeOptions(iid, true, true, true))
+      glyph_txt = if not item.icon.is_empty() then item.icon else item.label
+      ctx.add_text(glyph_txt, types::LayoutStyle(), types::TextStyle("", theme.icon_size, false, types::TextAlignment::Center, 0, itc, true))
+      ctx.close_container()
+    i += 1
+
+  ctx.close_container()
+  changed
