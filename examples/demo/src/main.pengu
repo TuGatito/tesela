@@ -121,9 +121,9 @@ main = -> void
   mut tbl_sort = table_w::TableSortState()
 
   while not window.should_close()
-    viewport = types::Dimensions((window.width()) as double, (window.height()) as double)
+    env = renderer::build_env(ref(window))
     frame_in = input_adapter::poll_frame_input_ex(ref(window), mut in_state)
-    ctx.begin_frame(viewport, frame_in)
+    ctx.begin_frame_env(env, frame_in)
 
     th = ctx.theme()
     root_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(14.0)).with_gap(12.0).with_bg(th.bg)
@@ -241,6 +241,7 @@ main = -> void
     renderer::apply_cursor(ref(window), ctx.cursor_kind())
     cmds = ctx.render_commands()
 
-    frame = window.begin_frame()
-    frame.clear_background(rl::BLACK)
-    renderer::render_commands(ref(frame), cmds)
+    if not window.is_minimized()
+      frame = window.begin_frame()
+      frame.clear_background(rl::BLACK)
+      renderer::render_commands_ex(ref(frame), cmds, window.width(), window.height())

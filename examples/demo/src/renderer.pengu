@@ -156,6 +156,16 @@ measure_text_raylib = (req: types::TextMeasureRequest) -> types::TextLayout
   total_h = ((#lines) as double) * line_h
   types::TextLayout(lines, max_line_w, total_h, min_word_w, baseline)
 
+-- Builds a Tesela LayoutEnvironment using the window's logical dimensions
+-- and real HiDPI scale factor from Raylib.
+build_env = (window: ref<penguray::Window>) -> types::LayoutEnvironment
+  vp = types::Dimensions((window.width()) as double, (window.height()) as double)
+  dpi = window.scale_dpi()
+  scale_x = (dpi.x as double).max(1.0)
+  scale_y = (dpi.y as double).max(1.0)
+  _ = scale_x.max(scale_y)
+  types::LayoutEnvironment(vp, 1.0, types::Padding())
+
 -- Applies Tesela's requested CursorKind to an active penguray Window.
 apply_cursor = (window: ref<penguray::Window>, kind: types::CursorKind) -> void
   window.set_mouse_cursor(kind.to_int())
@@ -217,17 +227,31 @@ private draw_command = (scoped: ref<penguray::FrameGuard>, cmd: commands::Render
       scoped.draw_text(cust.payload, tx, ty, 12, to_raylib_color(color::Color(0.76, 0.84, 0.96, 1.0), cust.opacity))
 
 -- Executes a list of Tesela render commands against an active penguray FrameGuard,
--- batching consecutive commands that share the same scissor clip rectangle to
--- minimize GPU state flushes.
-render_commands = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::RenderCommand>) -> void
+-- clamping scissor rectangles to the viewport, skipping scissor state when a
+-- batch covers the full viewport, and batching consecutive commands sharing
+-- the same scissor clip rectangle.
+render_commands_ex = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::RenderCommand>, vp_w: int, vp_h: int) -> void
+  has_vp = vp_w > 0 and vp_h > 0
   mut i: size_t = 0
   while i < #cmds
     first_clip = cmds[i].clip_rect
-    clip_x = math::floor(first_clip.x).to_int().value()
-    clip_y = math::floor(first_clip.y).to_int().value()
-    clip_w = math::ceil(first_clip.width).to_int().value()
-    clip_h = math::ceil(first_clip.height).to_int().value()
+    mut clip_x = math::floor(first_clip.x).to_int().value()
+    mut clip_y = math::floor(first_clip.y).to_int().value()
+    mut clip_r = math::ceil(first_clip.x + first_clip.width).to_int().value()
+    mut clip_b = math::ceil(first_clip.y + first_clip.height).to_int().value()
 
+    if has_vp
+      if clip_x < 0
+        clip_x = 0
+      if clip_y < 0
+        clip_y = 0
+      if clip_r > vp_w
+        clip_r = vp_w
+      if clip_b > vp_h
+        clip_b = vp_h
+
+    clip_w = clip_r - clip_x
+    clip_h = clip_b - clip_y
     if clip_w <= 0 or clip_h <= 0
       i += 1
       continue
@@ -236,20 +260,39 @@ render_commands = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::Rend
     mut end_i = i + 1
     while end_i < #cmds
       nc = cmds[end_i].clip_rect
-      nx = math::floor(nc.x).to_int().value()
-      ny = math::floor(nc.y).to_int().value()
-      nw = math::ceil(nc.width).to_int().value()
-      nh = math::ceil(nc.height).to_int().value()
-      if nx == clip_x and ny == clip_y and nw == clip_w and nh == clip_h
+      mut nx = math::floor(nc.x).to_int().value()
+      mut ny = math::floor(nc.y).to_int().value()
+      mut nr = math::ceil(nc.x + nc.width).to_int().value()
+      mut nb = math::ceil(nc.y + nc.height).to_int().value()
+      if has_vp
+        if nx < 0
+          nx = 0
+        if ny < 0
+          ny = 0
+        if nr > vp_w
+          nr = vp_w
+        if nb > vp_h
+          nb = vp_h
+      if nx == clip_x and ny == clip_y and nr == clip_r and nb == clip_b
         end_i += 1
       else
         break
 
-    draw_batch = (scoped: ref<penguray::FrameGuard>) -> void
+    covers_full = has_vp and clip_x == 0 and clip_y == 0 and clip_w >= vp_w and clip_h >= vp_h
+    if covers_full
       mut k = start_i
       while k < end_i
-        draw_command(scoped, cmds[k])
+        draw_command(frame, cmds[k])
         k += 1
-
-    penguray::with_scissor(frame, clip_x, clip_y, clip_w, clip_h, draw_batch)
+    else
+      draw_batch = (scoped: ref<penguray::FrameGuard>) -> void
+        mut k = start_i
+        while k < end_i
+          draw_command(scoped, cmds[k])
+          k += 1
+      penguray::with_scissor(frame, clip_x, clip_y, clip_w, clip_h, draw_batch)
     i = end_i
+
+-- Convenience wrapper executing render commands without explicit viewport clamping.
+render_commands = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::RenderCommand>) -> void
+  render_commands_ex(frame, cmds, 0, 0)
