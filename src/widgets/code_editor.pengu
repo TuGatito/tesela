@@ -7,6 +7,7 @@ invoke "std/color"
 invoke "std/double"
 invoke "std/string"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 invoke "./text_area" as ta
 
@@ -45,12 +46,13 @@ count_lines = (text: string) -> size_t
 -- Declares a code editor with a synchronized line-number gutter and scrollable
 -- text body. Updates `editor_state` and returns true if the text changed.
 code_editor = ( mut ctx: tesela::InterfaceContext, id: string, mut editor_state: ta::TextAreaState, placeholder: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: CodeEditorTheme = CodeEditorTheme()) -> bool
-  default_bg = color::Color(0.08, 0.09, 0.13, 1.0)
-  default_gbg = color::Color(0.11, 0.13, 0.18, 1.0)
-  default_gtc = color::Color(0.45, 0.52, 0.64, 1.0)
-  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
-  default_tc = color::Color(0.92, 0.95, 1.0, 1.0)
-  default_cc = color::Color(0.55, 0.80, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.bg
+  default_gbg = t.surface
+  default_gtc = t.text_muted
+  default_bc = t.border
+  default_tc = t.text
+  default_cc = t.primary
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   gbg = if theme.gutter_bg.is_some() then theme.gutter_bg.value() else default_gbg

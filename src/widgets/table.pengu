@@ -6,6 +6,7 @@ realm table
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Column definition for Table.
@@ -66,16 +67,17 @@ rune TableTheme
 table = ( mut ctx: tesela::InterfaceContext, id: string, columns: vector<TableColumn>, rows: vector<vector<string>>, mut selected_row: size_t?, mut sort_state: TableSortState, base_style: types::LayoutStyle = types::LayoutStyle(), theme: TableTheme = TableTheme()) -> bool
   mut changed: bool = false
 
-  default_hdr_bg = color::Color(0.15, 0.19, 0.26, 1.0)
-  default_hdr_hover = color::Color(0.20, 0.25, 0.34, 1.0)
-  default_row_bg = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_alt_bg = color::Color(0.13, 0.16, 0.22, 1.0)
-  default_hover_bg = color::Color(0.18, 0.23, 0.32, 1.0)
-  default_sel_bg = color::Color(0.20, 0.34, 0.56, 1.0)
-  default_border = color::Color(0.25, 0.31, 0.42, 1.0)
-  default_div = color::Color(0.20, 0.25, 0.34, 1.0)
-  default_hdr_txt = color::Color(0.92, 0.95, 1.0, 1.0)
-  default_cell_txt = color::Color(0.84, 0.88, 0.95, 1.0)
+  t = ctx.theme()
+  default_hdr_bg = t.surface_alt
+  default_hdr_hover = t.surface_hover
+  default_row_bg = t.surface
+  default_alt_bg = ui_theme::mix_color(t.surface, t.surface_alt, 0.5)
+  default_hover_bg = t.surface_hover
+  default_sel_bg = ui_theme::mix_color(t.surface, t.primary, 0.28)
+  default_border = t.border
+  default_div = t.border
+  default_hdr_txt = t.text
+  default_cell_txt = t.text_muted
 
   hdr_bg = if theme.header_bg.is_some() then theme.header_bg.value() else default_hdr_bg
   hdr_hover = if theme.header_hover_bg.is_some() then theme.header_hover_bg.value() else default_hdr_hover

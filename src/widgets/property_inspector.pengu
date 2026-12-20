@@ -5,6 +5,7 @@ realm property_inspector
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for PropertyInspector.
@@ -33,10 +34,11 @@ rune InspectorTheme
 -- Opens a vertical property inspector panel with a header title.
 -- Pair with `end_inspector(mut ctx)`.
 begin_inspector = ( mut ctx: tesela::InterfaceContext, id: string, title: string = "Inspector", base_style: types::LayoutStyle = types::LayoutStyle(), theme: InspectorTheme = InspectorTheme()) -> void
-  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_hbg = color::Color(0.15, 0.19, 0.26, 1.0)
-  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
-  default_tc = color::Color(0.94, 0.96, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_hbg = t.surface_alt
+  default_bc = t.border
+  default_tc = t.text
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   hbg = if theme.header_bg.is_some() then theme.header_bg.value() else default_hbg
@@ -60,7 +62,8 @@ begin_inspector = ( mut ctx: tesela::InterfaceContext, id: string, title: string
 
 -- Opens a labeled row inside a PropertyInspector. Pair with `end_property_row`.
 begin_property_row = ( mut ctx: tesela::InterfaceContext, label: string, theme: InspectorTheme = InspectorTheme()) -> void
-  default_lc = color::Color(0.64, 0.72, 0.84, 1.0)
+  t = ctx.theme()
+  default_lc = t.text_muted
   lc = if theme.label_color.is_some() then theme.label_color.value() else default_lc
 
   ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))

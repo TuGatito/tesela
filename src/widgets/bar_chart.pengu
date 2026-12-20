@@ -7,6 +7,7 @@ invoke "std/color"
 invoke "std/double"
 invoke "std/math"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 invoke "./number_input" as num_in
 
@@ -42,11 +43,12 @@ rune BarChartTheme
 
 -- Declares a vertical bar chart with auto-scaled heights and labels.
 bar_chart = ( mut ctx: tesela::InterfaceContext, id: string, data: vector<BarDatum>, chart_height: double = 160.0, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BarChartTheme = BarChartTheme()) -> void
-  default_bar = color::Color(0.28, 0.58, 0.96, 1.0)
-  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
-  default_lc = color::Color(0.68, 0.75, 0.86, 1.0)
-  default_vc = color::Color(0.92, 0.95, 1.0, 1.0)
+  t = ctx.theme()
+  default_bar = t.primary
+  default_bg = t.surface
+  default_bc = t.border
+  default_lc = t.text_muted
+  default_vc = t.text
 
   bar_c = if theme.bar_color.is_some() then theme.bar_color.value() else default_bar
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg

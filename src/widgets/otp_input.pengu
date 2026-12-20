@@ -6,6 +6,7 @@ invoke "std/color"
 invoke "std/double"
 invoke "std/string"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for OtpInput.
@@ -93,11 +94,12 @@ otp_input = ( mut ctx: tesela::InterfaceContext, id: string, mut code: string, d
         next_s: size_t = if #code < eff_count then #code else eff_count - 1
         ctx.set_focus("#{id}__slot_#{next_s}")
 
-  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_fbg = color::Color(0.14, 0.18, 0.26, 1.0)
-  default_bc = color::Color(0.28, 0.34, 0.45, 1.0)
-  default_fbc = color::Color(0.45, 0.72, 1.0, 1.0)
-  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_fbg = t.surface_alt
+  default_bc = t.border
+  default_fbc = t.primary
+  default_tc = t.text
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   fbg = if theme.focus_bg.is_some() then theme.focus_bg.value() else default_fbg

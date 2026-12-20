@@ -5,6 +5,7 @@ realm fab
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for FAB.
@@ -34,10 +35,11 @@ rune FabTheme
 fab = ( mut ctx: tesela::InterfaceContext, id: string, icon: string = "+", label: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: FabTheme = FabTheme()) -> bool
   st = ctx.interaction_state(id)
 
-  default_bg = color::Color(0.24, 0.54, 0.94, 1.0)
-  default_hov = color::Color(0.32, 0.62, 1.0, 1.0)
-  default_act = color::Color(0.18, 0.44, 0.80, 1.0)
-  default_tc = color::Color(0.98, 0.99, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.primary
+  default_hov = t.primary_hover
+  default_act = ui_theme::mix_color(t.primary, color::Color(0.0, 0.0, 0.0, 1.0), 0.18)
+  default_tc = t.primary_text
 
   bg = if st.active then( if theme.active_bg.is_some() then theme.active_bg.value() else default_act) else if st.hovered or st.focused then( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
   tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc

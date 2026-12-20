@@ -5,6 +5,7 @@ realm tree_node
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for TreeNode.
@@ -36,10 +37,11 @@ tree_node = ( mut ctx: tesela::InterfaceContext, id: string, label: string, dept
     if is_folder
       expanded = not expanded
 
-  default_hover = color::Color(0.20, 0.24, 0.33, 1.0)
-  default_selected = color::Color(0.24, 0.42, 0.68, 1.0)
-  default_text = color::Color(0.93, 0.95, 0.98, 1.0)
-  default_icon = color::Color(0.62, 0.76, 0.95, 1.0)
+  t = ctx.theme()
+  default_hover = t.surface_hover
+  default_selected = ui_theme::mix_color(t.surface, t.primary, 0.30)
+  default_text = t.text
+  default_icon = t.primary
 
   tc = if theme.text_color.is_some() then theme.text_color.value() else default_text
   ic = if theme.icon_color.is_some() then theme.icon_color.value() else default_icon

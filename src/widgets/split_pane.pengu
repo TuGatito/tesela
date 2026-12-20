@@ -6,6 +6,7 @@ realm split_pane
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Retained split ratio and drag state owned by the caller.
@@ -78,8 +79,9 @@ split_second_pane = ( mut ctx: tesela::InterfaceContext, id: string, is_horizont
 
   div_id = "#{id}__divider"
   div_state = ctx.interaction_state(div_id)
-  default_col = color::Color(0.20, 0.24, 0.32, 1.0)
-  default_hover = color::Color(0.45, 0.72, 1.0, 1.0)
+  t = ctx.theme()
+  default_col = t.border
+  default_hover = t.primary
   col = if div_state.hovered or div_state.active then( if theme.hover_color.is_some() then theme.hover_color.value() else default_hover) else( if theme.divider_color.is_some() then theme.divider_color.value() else default_col)
 
   div_style = if is_horizontal then types::LayoutStyle().with_size(types::fixed_size(theme.thickness), types::grow_size(1.0)).with_bg(col) else types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(theme.thickness)).with_bg(col)

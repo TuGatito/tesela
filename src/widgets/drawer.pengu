@@ -4,6 +4,7 @@ realm drawer
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 invoke "./button" as btn
 
@@ -52,10 +53,11 @@ begin_drawer = ( mut ctx: tesela::InterfaceContext, id: string, title: string, m
       is_open = false
       return false
 
-  default_bg = color::Color(0.11, 0.14, 0.20, 1.0)
-  default_scrim = color::Color(0.02, 0.03, 0.05, 0.55)
-  default_border = color::Color(0.26, 0.32, 0.44, 1.0)
-  default_title = color::Color(0.95, 0.97, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_scrim = color::Color(0.0, 0.0, 0.0, if t.is_dark then 0.55 else 0.35)
+  default_border = t.border
+  default_title = t.text
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   scrim = if theme.scrim_color.is_some() then theme.scrim_color.value() else default_scrim

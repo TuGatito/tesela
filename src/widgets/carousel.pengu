@@ -4,6 +4,7 @@ realm carousel
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for Carousel.
@@ -56,9 +57,10 @@ begin_carousel = ( mut ctx: tesela::InterfaceContext, id: string, slide_count: s
       changed = true
     i += 1
 
-  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
-  default_btn = color::Color(0.18, 0.22, 0.30, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_bc = t.border
+  default_btn = t.surface_alt
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
@@ -88,7 +90,8 @@ end_carousel = ( mut ctx: tesela::InterfaceContext, id: string, slide_count: siz
 
   ctx.close_container()
 
-  default_btn = color::Color(0.18, 0.22, 0.30, 1.0)
+  t = ctx.theme()
+  default_btn = t.surface_alt
   bbg = if theme.btn_bg.is_some() then theme.btn_bg.value() else default_btn
   next_id = "#{id}__next"
   next_st = ctx.interaction_state(next_id)
@@ -99,8 +102,8 @@ end_carousel = ( mut ctx: tesela::InterfaceContext, id: string, slide_count: siz
   ctx.close_container()
   ctx.close_container()
 
-  default_dot = color::Color(0.32, 0.38, 0.48, 1.0)
-  default_act = color::Color(0.32, 0.62, 0.98, 1.0)
+  default_dot = t.border
+  default_act = t.primary
   dc = if theme.dot_color.is_some() then theme.dot_color.value() else default_dot
   ac = if theme.active_dot_color.is_some() then theme.active_dot_color.value() else default_act
 

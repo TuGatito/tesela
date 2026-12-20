@@ -5,6 +5,7 @@ realm timeline
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- A single event entry in a Timeline.
@@ -47,11 +48,12 @@ rune TimelineTheme
 
 -- Declares a vertical timeline of events with status dots and connector lines.
 timeline = ( mut ctx: tesela::InterfaceContext, id: string, events: vector<TimelineEvent>, base_style: types::LayoutStyle = types::LayoutStyle(), theme: TimelineTheme = TimelineTheme()) -> void
-  default_dot = color::Color(0.32, 0.62, 0.98, 1.0)
-  default_line = color::Color(0.24, 0.30, 0.42, 1.0)
-  default_tc = color::Color(0.94, 0.96, 1.0, 1.0)
-  default_dc = color::Color(0.68, 0.75, 0.86, 1.0)
-  default_tm = color::Color(0.52, 0.59, 0.70, 1.0)
+  t = ctx.theme()
+  default_dot = t.primary
+  default_line = t.border
+  default_tc = t.text
+  default_dc = t.text_muted
+  default_tm = t.text_muted
 
   dot_c = if theme.dot_color.is_some() then theme.dot_color.value() else default_dot
   line_c = if theme.line_color.is_some() then theme.line_color.value() else default_line

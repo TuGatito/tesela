@@ -5,6 +5,7 @@ realm navigation_rail
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 invoke "./bottom_nav_bar" as bnav
 
@@ -48,13 +49,14 @@ navigation_rail = ( mut ctx: tesela::InterfaceContext, id: string, items: vector
     active_index = #items - 1
     changed = true
 
-  default_bg = color::Color(0.10, 0.13, 0.18, 1.0)
-  default_act = color::Color(0.19, 0.30, 0.48, 1.0)
-  default_hov = color::Color(0.16, 0.21, 0.30, 1.0)
-  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
-  default_tc = color::Color(0.72, 0.78, 0.88, 1.0)
-  default_atc = color::Color(0.95, 0.98, 1.0, 1.0)
-  default_badge = color::Color(0.86, 0.28, 0.30, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_act = ui_theme::mix_color(t.surface, t.primary, 0.25)
+  default_hov = t.surface_hover
+  default_bc = t.border
+  default_tc = t.text_muted
+  default_atc = t.text
+  default_badge = t.danger
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   act_bg = if theme.active_bg.is_some() then theme.active_bg.value() else default_act

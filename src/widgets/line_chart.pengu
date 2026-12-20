@@ -6,6 +6,7 @@ realm line_chart
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for LineChart.
@@ -33,11 +34,12 @@ rune LineChartTheme
 
 -- Declares an auto-scaled line chart using `values` and optional X-axis `labels`.
 line_chart = ( mut ctx: tesela::InterfaceContext, id: string, values: vector<double>, labels: vector<string> = [], chart_height: double = 160.0, base_style: types::LayoutStyle = types::LayoutStyle(), theme: LineChartTheme = LineChartTheme()) -> void
-  default_line = color::Color(0.32, 0.68, 0.98, 1.0)
-  default_grid = color::Color(0.20, 0.24, 0.32, 0.8)
-  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
-  default_lc = color::Color(0.68, 0.75, 0.86, 1.0)
+  t = ctx.theme()
+  default_line = t.primary
+  default_grid = t.border.with_alpha(0.65)
+  default_bg = t.surface
+  default_bc = t.border
+  default_lc = t.text_muted
 
   line_c = if theme.line_color.is_some() then theme.line_color.value() else default_line
   grid_c = if theme.grid_color.is_some() then theme.grid_color.value() else default_grid

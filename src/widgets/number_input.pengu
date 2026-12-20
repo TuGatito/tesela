@@ -7,6 +7,7 @@ invoke "std/double"
 invoke "std/math"
 invoke "std/string"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Formats a finite double with `decimals` fractional digits.
@@ -330,14 +331,15 @@ number_input = ( mut ctx: tesela::InterfaceContext, id: string, mut num_state: N
     num_state.editing = false
 
   num_state.last_synced_value = num_state.value
-  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
-  default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
-  default_btn_bg = color::Color(0.18, 0.22, 0.30, 1.0)
-  default_btn_hover = color::Color(0.25, 0.31, 0.42, 1.0)
-  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
-  default_focus_border = color::Color(0.45, 0.72, 1.0, 1.0)
-  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
-  default_cursor = color::Color(0.55, 0.80, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_focus_bg = t.surface_alt
+  default_btn_bg = t.surface_alt
+  default_btn_hover = t.surface_hover
+  default_border = t.border
+  default_focus_border = t.primary
+  default_text = t.text
+  default_cursor = t.primary
 
   bg = if input_state.focused then( if theme.focus_bg.is_some() then theme.focus_bg.value() else default_focus_bg) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
   dec_bg = if dec_state.hovered then( if theme.btn_hover_bg.is_some() then theme.btn_hover_bg.value() else default_btn_hover) else( if theme.btn_bg.is_some() then theme.btn_bg.value() else default_btn_bg)

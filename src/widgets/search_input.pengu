@@ -5,6 +5,7 @@ realm search_input
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 invoke "./text_input" as ti
 
@@ -64,12 +65,13 @@ search_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state:
         changed = true
       k += 1
 
-  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
-  default_focus_bg = color::Color(0.13, 0.16, 0.22, 1.0)
-  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
-  default_focus = color::Color(0.45, 0.72, 1.0, 1.0)
-  default_icon = color::Color(0.60, 0.68, 0.80, 1.0)
-  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_focus_bg = t.surface_alt
+  default_border = t.border
+  default_focus = t.primary
+  default_icon = t.text_muted
+  default_text = t.text
 
   bg = if in_st.focused then( if theme.focus_bg.is_some() then theme.focus_bg.value() else default_focus_bg) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
   bc = if in_st.focused or in_st.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)

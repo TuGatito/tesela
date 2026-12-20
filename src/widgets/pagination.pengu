@@ -4,6 +4,7 @@ realm pagination
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for Pagination.
@@ -60,14 +61,15 @@ pagination = ( mut ctx: tesela::InterfaceContext, id: string, mut current_page: 
     current_page += 1
     changed = true
 
-  default_btn = color::Color(0.16, 0.20, 0.27, 1.0)
-  default_active = color::Color(0.26, 0.56, 0.96, 1.0)
-  default_hover = color::Color(0.22, 0.28, 0.38, 1.0)
-  default_dis = color::Color(0.12, 0.14, 0.19, 1.0)
-  default_border = color::Color(0.28, 0.34, 0.45, 1.0)
-  default_text = color::Color(0.90, 0.94, 0.98, 1.0)
-  default_active_text = color::Color(0.98, 0.99, 1.0, 1.0)
-  default_dis_text = color::Color(0.45, 0.50, 0.58, 1.0)
+  t = ctx.theme()
+  default_btn = t.surface_alt
+  default_active = t.primary
+  default_hover = t.surface_hover
+  default_dis = t.surface
+  default_border = t.border
+  default_text = t.text
+  default_active_text = t.primary_text
+  default_dis_text = t.text_muted
 
   btn_bg = if theme.btn_bg.is_some() then theme.btn_bg.value() else default_btn
   act_bg = if theme.active_bg.is_some() then theme.active_bg.value() else default_active

@@ -4,6 +4,7 @@ realm drop_zone
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for DropZone.
@@ -33,13 +34,14 @@ rune DropZoneTheme
 drop_zone = ( mut ctx: tesela::InterfaceContext, id: string, title: string = "Drop files here", subtitle: string = "or click to browse", drag_over: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: DropZoneTheme = DropZoneTheme()) -> bool
   st = ctx.interaction_state(id)
 
-  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_hov = color::Color(0.14, 0.18, 0.26, 1.0)
-  default_drag = color::Color(0.14, 0.24, 0.40, 1.0)
-  default_bc = color::Color(0.32, 0.40, 0.54, 1.0)
-  default_dbc = color::Color(0.45, 0.72, 1.0, 1.0)
-  default_tc = color::Color(0.92, 0.95, 1.0, 1.0)
-  default_sc = color::Color(0.60, 0.68, 0.80, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_hov = t.surface_hover
+  default_drag = ui_theme::mix_color(t.surface, t.primary, 0.22)
+  default_bc = t.border
+  default_dbc = t.primary
+  default_tc = t.text
+  default_sc = t.text_muted
 
   bg = if drag_over then( if theme.drag_bg.is_some() then theme.drag_bg.value() else default_drag) else if st.hovered or st.focused then( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
   bc = if drag_over or st.focused then( if theme.drag_border_color.is_some() then theme.drag_border_color.value() else default_dbc) else( if theme.border_color.is_some() then theme.border_color.value() else default_bc)

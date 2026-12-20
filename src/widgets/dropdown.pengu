@@ -5,6 +5,7 @@ realm dropdown
 invoke "std/color"
 invoke "std/double"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for Dropdown.
@@ -81,14 +82,15 @@ dropdown = ( mut ctx: tesela::InterfaceContext, id: string, options: vector<stri
       if not in_trig and not in_menu
         is_open = false
 
-  default_bg = color::Color(0.15, 0.18, 0.25, 1.0)
-  default_hover = color::Color(0.20, 0.25, 0.34, 1.0)
-  default_menu_bg = color::Color(0.12, 0.14, 0.20, 1.0)
-  default_item_hover = color::Color(0.22, 0.28, 0.38, 1.0)
-  default_selected = color::Color(0.24, 0.42, 0.68, 1.0)
-  default_border = color::Color(0.30, 0.37, 0.48, 1.0)
-  default_focus = color::Color(0.45, 0.72, 1.0, 1.0)
-  default_text = color::Color(0.95, 0.97, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface_alt
+  default_hover = t.surface_hover
+  default_menu_bg = t.surface
+  default_item_hover = t.surface_hover
+  default_selected = ui_theme::mix_color(t.surface, t.primary, 0.30)
+  default_border = t.border
+  default_focus = t.primary
+  default_text = t.text
 
   t_bg = if trigger_state.hovered then( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hover) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
   t_bc = if trigger_state.focused or is_open then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_border)

@@ -13,6 +13,7 @@ invoke "std/color"
 invoke "std/double"
 invoke "std/string"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for MaskedInput.
@@ -147,12 +148,13 @@ masked_input = ( mut ctx: tesela::InterfaceContext, id: string, mut value: strin
         value = next_val
         changed = true
 
-  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
-  default_fbg = color::Color(0.13, 0.16, 0.22, 1.0)
-  default_bc = color::Color(0.28, 0.34, 0.45, 1.0)
-  default_fbc = color::Color(0.45, 0.72, 1.0, 1.0)
-  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
-  default_pc = color::Color(0.50, 0.56, 0.66, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_fbg = t.surface_alt
+  default_bc = t.border
+  default_fbc = t.primary
+  default_tc = t.text
+  default_pc = t.text_muted
 
   bg = if st.focused then( if theme.focus_bg.is_some() then theme.focus_bg.value() else default_fbg) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
   bc = if st.focused or st.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_fbc) else( if theme.border_color.is_some() then theme.border_color.value() else default_bc)

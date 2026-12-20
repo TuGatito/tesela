@@ -5,6 +5,7 @@ realm form_field
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for FormField.
@@ -29,8 +30,9 @@ rune FormFieldTheme
 -- Opens a vertical form field with an optional label and required indicator.
 -- Place the input widget(s) inside, then call `end_form_field`.
 begin_form_field = ( mut ctx: tesela::InterfaceContext, id: string, label: string, required: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: FormFieldTheme = FormFieldTheme()) -> void
-  default_label = color::Color(0.88, 0.92, 0.98, 1.0)
-  default_req = color::Color(0.95, 0.42, 0.42, 1.0)
+  t = ctx.theme()
+  default_label = t.text
+  default_req = t.danger
 
   lc = if theme.label_color.is_some() then theme.label_color.value() else default_label
   rc = if theme.required_color.is_some() then theme.required_color.value() else default_req
@@ -51,8 +53,9 @@ begin_form_field = ( mut ctx: tesela::InterfaceContext, id: string, label: strin
 
 -- Closes the form field, rendering `error_msg` (if non-empty) or `hint_msg`.
 end_form_field = ( mut ctx: tesela::InterfaceContext, error_msg: string = "", hint_msg: string = "", theme: FormFieldTheme = FormFieldTheme()) -> void
-  default_hint = color::Color(0.58, 0.65, 0.76, 1.0)
-  default_error = color::Color(0.95, 0.42, 0.42, 1.0)
+  t = ctx.theme()
+  default_hint = t.text_muted
+  default_error = t.danger
 
   if not error_msg.is_empty()
     ec = if theme.error_color.is_some() then theme.error_color.value() else default_error

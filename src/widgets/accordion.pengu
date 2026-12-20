@@ -4,6 +4,7 @@ realm accordion
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 
 -- Visual theme configuration for Accordion sections.
@@ -43,12 +44,13 @@ begin_accordion = ( mut ctx: tesela::InterfaceContext, id: string, title: string
   if hdr_st.clicked
     expanded = not expanded
 
-  default_hdr = color::Color(0.15, 0.19, 0.26, 1.0)
-  default_hov = color::Color(0.20, 0.25, 0.34, 1.0)
-  default_body = color::Color(0.11, 0.14, 0.19, 1.0)
-  default_border = color::Color(0.25, 0.31, 0.42, 1.0)
-  default_title = color::Color(0.95, 0.97, 1.0, 1.0)
-  default_icon = color::Color(0.65, 0.74, 0.88, 1.0)
+  t = ctx.theme()
+  default_hdr = t.surface_alt
+  default_hov = t.surface_hover
+  default_body = t.surface
+  default_border = t.border
+  default_title = t.text
+  default_icon = t.text_muted
 
   hbg = if hdr_st.hovered then( if theme.header_hover_bg.is_some() then theme.header_hover_bg.value() else default_hov) else( if theme.header_bg.is_some() then theme.header_bg.value() else default_hdr)
   bbg = if theme.body_bg.is_some() then theme.body_bg.value() else default_body

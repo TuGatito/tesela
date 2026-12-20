@@ -5,6 +5,7 @@ realm bottom_sheet
 
 invoke "std/color"
 invoke "../lib" as tesela
+invoke "../theme" as ui_theme
 invoke "../types" as types
 invoke "./button" as btn
 
@@ -60,11 +61,12 @@ begin_bottom_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: str
       is_open = false
       return false
 
-  default_bg = color::Color(0.12, 0.15, 0.21, 1.0)
-  default_scrim = color::Color(0.02, 0.03, 0.05, 0.55)
-  default_bc = color::Color(0.28, 0.34, 0.46, 1.0)
-  default_handle = color::Color(0.45, 0.52, 0.64, 1.0)
-  default_tc = color::Color(0.95, 0.97, 1.0, 1.0)
+  t = ctx.theme()
+  default_bg = t.surface
+  default_scrim = color::Color(0.0, 0.0, 0.0, if t.is_dark then 0.55 else 0.35)
+  default_bc = t.border
+  default_handle = t.text_muted
+  default_tc = t.text
 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   scrim = if theme.scrim_color.is_some() then theme.scrim_color.value() else default_scrim
