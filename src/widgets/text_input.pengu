@@ -9,16 +9,70 @@ invoke "std/string"
 invoke "../lib" as tesela
 invoke "../types" as types
 
--- Retained text buffer and cursor state owned by the caller.
+-- Retained text buffer, cursor, selection, and undo/redo history owned by caller.
 rune TextInputState
   text: string
   cursor_char: size_t
   scroll_x: double
+  selection_anchor: size_t?
+  undo_stack: vector<string>
+  redo_stack: vector<string>
 
   constructor(initial_text: string = "")
     @text = initial_text
     @cursor_char = initial_text.char_count()
     @scroll_x = 0.0
+    @selection_anchor = none
+    @undo_stack = []
+    @redo_stack = []
+
+enchanting TextInputState
+  -- Returns true if a non-empty character range is currently selected.
+  has_selection = -> bool
+    @selection_anchor.is_some() and @selection_anchor.value() != @cursor_char
+
+  -- Selects the entire text buffer.
+  mut select_all = -> void
+    @selection_anchor = size_t::from(0)
+    @cursor_char = @text.char_count()
+
+  -- Clears any active selection anchor.
+  mut clear_selection = -> void
+    @selection_anchor = none
+
+  -- Saves a snapshot onto the undo stack (capped at 64 entries).
+  mut push_undo = -> void
+    if #@undo_stack > 0 and @undo_stack[#@undo_stack - 1] == @text
+      return
+    if #@undo_stack >= 64
+      mut trimmed: vector<string> = []
+      mut i: size_t = 1
+      while i < #@undo_stack
+        trimmed.push(@undo_stack[i])
+        i += 1
+      @undo_stack = trimmed
+    @undo_stack.push(@text)
+    @redo_stack.clear()
+
+  -- Restores the most recent undo snapshot. Returns true if text changed.
+  mut undo = -> bool
+    if #@undo_stack == 0
+      return false
+    @redo_stack.push(@text)
+    @text = @undo_stack.pop()
+    @cursor_char = @text.char_count()
+    @selection_anchor = none
+    true
+
+  -- Re-applies the most recent undone snapshot. Returns true if text changed.
+  mut redo = -> bool
+    if #@redo_stack == 0
+      return false
+    @undo_stack.push(@text)
+    @text = @redo_stack.pop()
+    @cursor_char = @text.char_count()
+    @selection_anchor = none
+    true
 
 -- Visual theme configuration for TextInput.
 rune TextInputTheme
@@ -51,44 +105,106 @@ rune TextInputTheme
 -- focused and returns true if the text content changed this frame.
 text_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: TextInputState, placeholder: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: TextInputTheme = TextInputTheme()) -> bool
   state = ctx.interaction_state(id)
+  if state.hovered
+    ctx.set_cursor(types::CursorKind::Text)
   mut changed: bool = false
 
   total_chars = input_state.text.char_count()
   if input_state.cursor_char > total_chars
     input_state.cursor_char = total_chars
+  if input_state.selection_anchor.is_some() and input_state.selection_anchor.value() > total_chars
+    input_state.selection_anchor = total_chars
 
+  mut ime_preview = ""
   if state.focused
     fin = ctx.current_input()
+    ime_preview = fin.ime_composition
     mut k: size_t = 0
     while k < #fin.key_events
       kev = fin.key_events[k]
-      if kev.key.is_left() and input_state.cursor_char > 0
-        input_state.cursor_char -= 1
-      else if kev.key.is_right() and input_state.cursor_char < input_state.text.char_count()
-        input_state.cursor_char += 1
+      if kev.key.is_left()
+        if kev.shift and input_state.selection_anchor.is_none()
+          input_state.selection_anchor = input_state.cursor_char
+        else if not kev.shift
+          input_state.clear_selection()
+        if input_state.cursor_char > 0
+          input_state.cursor_char -= 1
+      else if kev.key.is_right()
+        if kev.shift and input_state.selection_anchor.is_none()
+          input_state.selection_anchor = input_state.cursor_char
+        else if not kev.shift
+          input_state.clear_selection()
+        if input_state.cursor_char < input_state.text.char_count()
+          input_state.cursor_char += 1
       else if kev.key.is_home()
+        if kev.shift and input_state.selection_anchor.is_none()
+          input_state.selection_anchor = input_state.cursor_char
+        else if not kev.shift
+          input_state.clear_selection()
         input_state.cursor_char = 0
       else if kev.key.is_end()
+        if kev.shift and input_state.selection_anchor.is_none()
+          input_state.selection_anchor = input_state.cursor_char
+        else if not kev.shift
+          input_state.clear_selection()
         input_state.cursor_char = input_state.text.char_count()
-      else if kev.key.is_backspace() and input_state.cursor_char > 0
-        b_start = byte_offset_at_char(input_state.text, input_state.cursor_char - 1)
-        b_end = byte_offset_at_char(input_state.text, input_state.cursor_char)
-        input_state.text = "#{input_state.text.substring(0, b_start)}#{input_state.text.substring(b_end, #input_state.text)}"
-        input_state.cursor_char -= 1
-        changed = true
-      else if kev.key.is_delete() and input_state.cursor_char < input_state.text.char_count()
-        b_start = byte_offset_at_char(input_state.text, input_state.cursor_char)
-        b_end = byte_offset_at_char(input_state.text, input_state.cursor_char + 1)
-        input_state.text = "#{input_state.text.substring(0, b_start)}#{input_state.text.substring(b_end, #input_state.text)}"
-        changed = true
+      else if kev.key.is_backspace()
+        if input_state.has_selection()
+          input_state.push_undo()
+          a_c = input_state.selection_anchor.value()
+          lo_c = if a_c < input_state.cursor_char then a_c else input_state.cursor_char
+          hi_c = if a_c > input_state.cursor_char then a_c else input_state.cursor_char
+          b_lo = byte_offset_at_char(input_state.text, lo_c)
+          b_hi = byte_offset_at_char(input_state.text, hi_c)
+          input_state.text = "#{input_state.text.substring(0, b_lo)}#{input_state.text.substring(b_hi, #input_state.text)}"
+          input_state.cursor_char = lo_c
+          input_state.clear_selection()
+          changed = true
+        else if input_state.cursor_char > 0
+          input_state.push_undo()
+          b_start = byte_offset_at_char(input_state.text, input_state.cursor_char - 1)
+          b_end = byte_offset_at_char(input_state.text, input_state.cursor_char)
+          input_state.text = "#{input_state.text.substring(0, b_start)}#{input_state.text.substring(b_end, #input_state.text)}"
+          input_state.cursor_char -= 1
+          changed = true
+      else if kev.key.is_delete()
+        if input_state.has_selection()
+          input_state.push_undo()
+          a_c = input_state.selection_anchor.value()
+          lo_c = if a_c < input_state.cursor_char then a_c else input_state.cursor_char
+          hi_c = if a_c > input_state.cursor_char then a_c else input_state.cursor_char
+          b_lo = byte_offset_at_char(input_state.text, lo_c)
+          b_hi = byte_offset_at_char(input_state.text, hi_c)
+          input_state.text = "#{input_state.text.substring(0, b_lo)}#{input_state.text.substring(b_hi, #input_state.text)}"
+          input_state.cursor_char = lo_c
+          input_state.clear_selection()
+          changed = true
+        else if input_state.cursor_char < input_state.text.char_count()
+          input_state.push_undo()
+          b_start = byte_offset_at_char(input_state.text, input_state.cursor_char)
+          b_end = byte_offset_at_char(input_state.text, input_state.cursor_char + 1)
+          input_state.text = "#{input_state.text.substring(0, b_start)}#{input_state.text.substring(b_end, #input_state.text)}"
+          changed = true
       k += 1
 
-    if not fin.text_input.is_empty()
-      sanitized = sanitize_single_line(fin.text_input)
+    incoming_raw = if not fin.clipboard_text.is_empty() then "#{fin.text_input}#{fin.clipboard_text}" else fin.text_input
+    if not incoming_raw.is_empty()
+      sanitized = sanitize_single_line(incoming_raw)
       if not sanitized.is_empty()
-        b_pos = byte_offset_at_char(input_state.text, input_state.cursor_char)
-        input_state.text = "#{input_state.text.substring(0, b_pos)}#{sanitized}#{input_state.text.substring(b_pos, #input_state.text)}"
-        input_state.cursor_char += sanitized.char_count()
+        input_state.push_undo()
+        if input_state.has_selection()
+          a_c = input_state.selection_anchor.value()
+          lo_c = if a_c < input_state.cursor_char then a_c else input_state.cursor_char
+          hi_c = if a_c > input_state.cursor_char then a_c else input_state.cursor_char
+          b_lo = byte_offset_at_char(input_state.text, lo_c)
+          b_hi = byte_offset_at_char(input_state.text, hi_c)
+          input_state.text = "#{input_state.text.substring(0, b_lo)}#{sanitized}#{input_state.text.substring(b_hi, #input_state.text)}"
+          input_state.cursor_char = lo_c + sanitized.char_count()
+          input_state.clear_selection()
+        else
+          b_pos = byte_offset_at_char(input_state.text, input_state.cursor_char)
+          input_state.text = "#{input_state.text.substring(0, b_pos)}#{sanitized}#{input_state.text.substring(b_pos, #input_state.text)}"
+          input_state.cursor_char += sanitized.char_count()
         changed = true
 
   default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
@@ -142,10 +258,11 @@ text_input = ( mut ctx: tesela::InterfaceContext, id: string, mut input_state: T
   opts = types::NodeOptions(id, true, true, true)
   ctx.open_row(box_style, id, opts)
 
-  if input_state.text.is_empty()
+  if input_state.text.is_empty() and ime_preview.is_empty()
     ctx.add_text(placeholder, types::LayoutStyle(), ph_cfg)
   else
-    ctx.add_text(input_state.text, types::LayoutStyle().with_offset(-input_state.scroll_x, 0.0), txt_cfg)
+    display_text = if ime_preview.is_empty() then input_state.text else "#{input_state.text}[#{ime_preview}]"
+    ctx.add_text(display_text, types::LayoutStyle().with_offset(-input_state.scroll_x, 0.0), txt_cfg)
 
   if state.focused
     caret_x = (cursor_px - input_state.scroll_x).max(0.0)

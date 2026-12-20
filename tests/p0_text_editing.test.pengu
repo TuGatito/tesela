@@ -1,0 +1,53 @@
+-- Tests for P0-3 pro text editing in TextInput: selection, clipboard paste,
+-- undo/redo history, IME preview, and Text cursor hint on hover.
+
+realm p0_text_editing_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/text_input" as ti
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_selection_paste_undo_redo = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut st = ti::TextInputState("Hello World")
+  vp = types::Dimensions(640.0, 400.0)
+  no_keys: vector<types::KeyEvent> = []
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ti::text_input( mut ctx, "ti", mut st)
+  ctx.finish_frame()
+
+  -- Hover requests CursorKind::Text
+  pt = center_of(ctx.node_rect("ti").value())
+  ctx.begin_frame(vp, types::FrameInput(pt))
+  ti::text_input( mut ctx, "ti", mut st)
+  ctx.finish_frame()
+  ctx.begin_frame(vp, types::FrameInput(pt))
+  ti::text_input( mut ctx, "ti", mut st)
+  test::is_true(ctx.cursor_kind().is_text(), "hovered text_input requests Text cursor")
+  ctx.finish_frame()
+
+  -- Focus and select all, then paste replacement via clipboard_text
+  ctx.set_focus("ti")
+  st.select_all()
+  test::is_true(st.has_selection(), "select_all creates active selection")
+
+  ctx.begin_frame(vp, types::FrameInput(types::Point(), false, false, false, types::Point(), no_keys, "", false, false, false, false, "Tesela\nUI", "ni"))
+  ch = ti::text_input( mut ctx, "ti", mut st)
+  ctx.finish_frame()
+  test::is_true(ch, "paste changed text")
+  test::is_true(st.text == "TeselaUI", "paste replaced selection and stripped newline")
+  test::is_true( not st.has_selection(), "selection cleared after paste")
+
+  -- Undo and Redo
+  test::is_true(st.undo(), "undo succeeds")
+  test::is_true(st.text == "Hello World", "undo restores previous text")
+  test::is_true(st.redo(), "redo succeeds")
+  test::is_true(st.text == "TeselaUI", "redo restores pasted text")
+
+main = -> void
+  test_selection_paste_undo_redo()
