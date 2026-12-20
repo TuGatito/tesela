@@ -1,0 +1,58 @@
+-- Reusable immediate-mode DropZone file upload target for PC and Web.
+
+realm drop_zone
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for DropZone.
+rune DropZoneTheme
+  bg: color::Color?
+  hover_bg: color::Color?
+  drag_bg: color::Color?
+  border_color: color::Color?
+  drag_border_color: color::Color?
+  title_color: color::Color?
+  subtitle_color: color::Color?
+  corner_radius: double
+  padding: types::Padding
+
+  constructor(bg: color::Color? = none, hover_bg: color::Color? = none, drag_bg: color::Color? = none, border_color: color::Color? = none, drag_border_color: color::Color? = none, title_color: color::Color? = none, subtitle_color: color::Color? = none, corner_radius: double = 10.0, padding: types::Padding = types::Padding(24.0, 24.0, 28.0, 28.0))
+    @bg = bg
+    @hover_bg = hover_bg
+    @drag_bg = drag_bg
+    @border_color = border_color
+    @drag_border_color = drag_border_color
+    @title_color = title_color
+    @subtitle_color = subtitle_color
+    @corner_radius = corner_radius
+    @padding = padding
+
+-- Declares an interactive file drop zone. Returns true when clicked to browse.
+drop_zone = ( mut ctx: tesela::InterfaceContext, id: string, title: string = "Drop files here", subtitle: string = "or click to browse", drag_over: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: DropZoneTheme = DropZoneTheme()) -> bool
+  st = ctx.interaction_state(id)
+
+  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_hov = color::Color(0.14, 0.18, 0.26, 1.0)
+  default_drag = color::Color(0.14, 0.24, 0.40, 1.0)
+  default_bc = color::Color(0.32, 0.40, 0.54, 1.0)
+  default_dbc = color::Color(0.45, 0.72, 1.0, 1.0)
+  default_tc = color::Color(0.92, 0.95, 1.0, 1.0)
+  default_sc = color::Color(0.60, 0.68, 0.80, 1.0)
+
+  bg = if drag_over then( if theme.drag_bg.is_some() then theme.drag_bg.value() else default_drag) else if st.hovered or st.focused then( if theme.hover_bg.is_some() then theme.hover_bg.value() else default_hov) else( if theme.bg.is_some() then theme.bg.value() else default_bg)
+  bc = if drag_over or st.focused then( if theme.drag_border_color.is_some() then theme.drag_border_color.value() else default_dbc) else( if theme.border_color.is_some() then theme.border_color.value() else default_bc)
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
+  sc = if theme.subtitle_color.is_some() then theme.subtitle_color.value() else default_sc
+
+  mut zone_style = base_style.with_padding(theme.padding).with_gap(6.0).with_bg(bg).with_border(bc, if drag_over then 2.0 else 1.5).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  if zone_style.width.mode.is_fit()
+    zone_style.width = types::percent_size(1.0)
+
+  ctx.open_column(zone_style, id, types::NodeOptions(id, true, true, true))
+  ctx.add_text(title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 15.0, true, types::TextAlignment::Center, 0, tc))
+  if not subtitle.is_empty()
+    ctx.add_text(subtitle, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 13.0, true, types::TextAlignment::Center, 0, sc))
+  ctx.close_container()
+  st.clicked

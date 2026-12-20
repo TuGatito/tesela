@@ -1,0 +1,105 @@
+-- Tests for Bloque K media, file, and mobile gesture widgets: image_view,
+-- drop_zone, carousel, swipe_row, and refresh_indicator.
+
+realm widgets_block_k_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/image_view" as img_w
+invoke "../src/widgets/drop_zone" as dz_w
+invoke "../src/widgets/carousel" as car_w
+invoke "../src/widgets/swipe_row" as sw_w
+
+test_image_view_and_drop_zone = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  img_w::image_view( mut ctx, "img", "", img_w::ImageFit::Contain, "No Preview")
+  dz_w::drop_zone( mut ctx, "dz", "Drop files", "or click", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("img").is_some(), "image_view rendered")
+  dzr = ctx.node_rect("dz").value()
+  dx = dzr.x + dzr.width * 0.5
+  dy = dzr.y + dzr.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(dx, dy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  img_w::image_view( mut ctx, "img", "", img_w::ImageFit::Contain, "No Preview")
+  dz_w::drop_zone( mut ctx, "dz", "Drop files", "or click", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(dx, dy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  img_w::image_view( mut ctx, "img", "", img_w::ImageFit::Contain, "No Preview")
+  dz_w::drop_zone( mut ctx, "dz", "Drop files", "or click", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  img_w::image_view( mut ctx, "img", "", img_w::ImageFit::Contain, "No Preview")
+  clicked = dz_w::drop_zone( mut ctx, "dz", "Drop files", "or click", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(clicked, "drop_zone click returns true")
+
+test_carousel_and_swipe_row = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut slide: size_t = 0
+  mut revealed: bool = true
+  mut actions: vector<sw_w::RowAction> = []
+  actions.push(sw_w::RowAction("del", "Delete"))
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()).with_gap(10.0), "root")
+  sw_w::refresh_indicator( mut ctx, "ref", true, 1.0, 0.2)
+  car_w::begin_carousel( mut ctx, "car", size_t::from(3), mut slide)
+  ctx.add_text("Slide #{slide}")
+  car_w::end_carousel( mut ctx, "car", size_t::from(3), slide)
+  sw_w::swipe_row( mut ctx, "row", "Item 1", "Subtitle", actions, mut revealed)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("ref").is_some(), "refresh_indicator rendered")
+  nxt = ctx.node_rect("car__next").value()
+  nx = nxt.x + nxt.width * 0.5
+  ny = nxt.y + nxt.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(nx, ny), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()).with_gap(10.0), "root")
+  sw_w::refresh_indicator( mut ctx, "ref", true, 1.0, 0.2)
+  car_w::begin_carousel( mut ctx, "car", size_t::from(3), mut slide)
+  ctx.add_text("Slide #{slide}")
+  car_w::end_carousel( mut ctx, "car", size_t::from(3), slide)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(nx, ny), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()).with_gap(10.0), "root")
+  sw_w::refresh_indicator( mut ctx, "ref", true, 1.0, 0.2)
+  car_w::begin_carousel( mut ctx, "car", size_t::from(3), mut slide)
+  ctx.add_text("Slide #{slide}")
+  car_w::end_carousel( mut ctx, "car", size_t::from(3), slide)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()).with_gap(10.0), "root")
+  sw_w::refresh_indicator( mut ctx, "ref", true, 1.0, 0.2)
+  changed = car_w::begin_carousel( mut ctx, "car", size_t::from(3), mut slide)
+  ctx.add_text("Slide #{slide}")
+  car_w::end_carousel( mut ctx, "car", size_t::from(3), slide)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed and slide == 1, "carousel next advanced to slide 1")
+
+main = -> void
+  test_image_view_and_drop_zone()
+  test_carousel_and_swipe_row()

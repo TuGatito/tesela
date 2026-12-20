@@ -1,0 +1,80 @@
+-- Reusable immediate-mode SwipeRow (quick actions) and RefreshIndicator
+-- widgets for mobile/Android and touch web interfaces.
+
+realm swipe_row
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./skeleton" as sk_w
+
+-- Action button descriptor for SwipeRow.
+rune RowAction
+  action_id: string
+  label: string
+  bg_color: color::Color?
+
+  constructor(action_id: string, label: string, bg_color: color::Color? = none)
+    @action_id = action_id
+    @label = label
+    @bg_color = bg_color
+
+-- Declares a list row with optional revealed trailing action buttons.
+-- Returns the `action_id` of the clicked action, or `""` if none clicked.
+swipe_row = ( mut ctx: tesela::InterfaceContext, id: string, title: string, subtitle: string, actions: vector<RowAction>, mut revealed: bool, base_style: types::LayoutStyle = types::LayoutStyle()) -> string
+  content_id = "#{id}__content"
+  if ctx.interaction_state(content_id).clicked
+    revealed = not revealed
+
+  mut triggered = ""
+  mut i: size_t = 0
+  while i < #actions
+    aid = "#{id}__act_#{i}"
+    if ctx.interaction_state(aid).clicked
+      triggered = actions[i].action_id
+      revealed = false
+      break
+    i += 1
+
+  mut wrap_style = base_style.with_bg(color::Color(0.12, 0.15, 0.21, 1.0)).with_border(color::Color(0.24, 0.30, 0.40, 1.0), 1.0).with_radius(8.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  if wrap_style.width.mode.is_fit()
+    wrap_style.width = types::percent_size(1.0)
+
+  ctx.open_row(wrap_style, id)
+
+  c_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::Padding(14.0, 14.0, 10.0, 10.0)).with_gap(2.0)
+  ctx.open_column(c_style, content_id, types::NodeOptions(content_id, true, true, true))
+  ctx.add_text(title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 15.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+  if not subtitle.is_empty()
+    ctx.add_text(subtitle, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 0, color::Color(0.62, 0.69, 0.80, 1.0), true))
+  ctx.close_container()
+
+  if revealed
+    i = 0
+    while i < #actions
+      act = actions[i]
+      aid = "#{id}__act_#{i}"
+      abg = if act.bg_color.is_some() then act.bg_color.value() else color::Color(0.24, 0.48, 0.84, 1.0)
+      astyle = types::LayoutStyle().with_size(types::fit_size(), types::percent_size(1.0)).with_padding(types::Padding(14.0, 14.0, 10.0, 10.0)).with_bg(abg).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+      ctx.open_row(astyle, aid, types::NodeOptions(aid, true, true, true))
+      ctx.add_text(act.label, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(1.0, 1.0, 1.0, 1.0), true))
+      ctx.close_container()
+      i += 1
+
+  ctx.close_container()
+  triggered
+
+-- Displays a compact pull-to-refresh indicator bar when `refreshing` is true
+-- or `pull_progress > 0.0`.
+refresh_indicator = ( mut ctx: tesela::InterfaceContext, id: string, refreshing: bool, pull_progress: double = 0.0, phase: double = 0.0) -> void
+  if not refreshing and pull_progress <= 0.0
+    return
+  clamped = pull_progress.clamp(0.0, 1.0)
+  lbl = if refreshing then "Refreshing..." else if clamped >= 1.0 then "Release to refresh" else "Pull to refresh"
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(34.0)).with_gap(8.0).with_bg(color::Color(0.10, 0.13, 0.19, 1.0)).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), id)
+  if refreshing
+    sk_w::spinner( mut ctx, "#{id}__spin", lbl, phase, 14.0)
+  else
+    ctx.add_text(lbl, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(0.68, 0.76, 0.88, 1.0), true))
+  ctx.close_container()

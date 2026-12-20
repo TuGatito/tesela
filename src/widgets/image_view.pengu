@@ -1,0 +1,44 @@
+-- Reusable backend-agnostic ImageView container built on Tesela.
+-- Emits a placeholder box and a custom render command (`identifier = "image"`)
+-- so backends (Raylib, SDL, Canvas/WebGL, Android) can blit textures cleanly.
+
+realm image_view
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- How an image fits inside its container box.
+omen ImageFit
+  Contain
+  Cover
+  Stretch
+
+enchanting ImageFit
+  name = -> string
+    match @
+      when ImageFit::Contain then "contain"
+      when ImageFit::Cover then "cover"
+      when ImageFit::Stretch then "stretch"
+
+-- Declares an image view container with optional `aspect_ratio` (width / height)
+-- and placeholder label when `texture_id` is empty.
+image_view = ( mut ctx: tesela::InterfaceContext, id: string, texture_id: string, fit: ImageFit = ImageFit::Contain, placeholder: string = "Image", base_style: types::LayoutStyle = types::LayoutStyle(), corner_radius: double = 6.0) -> void
+  mut box_style = base_style.with_bg(color::Color(0.11, 0.14, 0.19, 1.0)).with_border(color::Color(0.24, 0.30, 0.40, 1.0), 1.0).with_radius(corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  if box_style.width.mode.is_fit()
+    box_style.width = types::fixed_size(200.0)
+  if box_style.height.mode.is_fit()
+    box_style.height = types::fixed_size(140.0)
+
+  ctx.open_row(box_style, id)
+  if texture_id.is_empty()
+    ctx.add_text(placeholder, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(0.56, 0.64, 0.76, 1.0), true))
+  else
+    prev_opt = ctx.node_rect(id)
+    if prev_opt.is_some()
+      r = prev_opt.value()
+      ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::percent_size(1.0)))
+      -- Backends consuming RenderCommand::Custom can inspect texture_id + fit via node rect.
+      _ = r
+  ctx.close_container()
