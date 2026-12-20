@@ -1,0 +1,66 @@
+-- Reusable immediate-mode FormField container (label, required marker,
+-- control slot, and validation error / helper hint) built on Tesela.
+
+realm form_field
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for FormField.
+rune FormFieldTheme
+  label_color: color::Color?
+  required_color: color::Color?
+  hint_color: color::Color?
+  error_color: color::Color?
+  gap: double
+  label_font_size: double
+  hint_font_size: double
+
+  constructor(label_color: color::Color? = none, required_color: color::Color? = none, hint_color: color::Color? = none, error_color: color::Color? = none, gap: double = 6.0, label_font_size: double = 14.0, hint_font_size: double = 12.0)
+    @label_color = label_color
+    @required_color = required_color
+    @hint_color = hint_color
+    @error_color = error_color
+    @gap = gap
+    @label_font_size = label_font_size
+    @hint_font_size = hint_font_size
+
+-- Opens a vertical form field with an optional label and required indicator.
+-- Place the input widget(s) inside, then call `end_form_field`.
+begin_form_field = ( mut ctx: tesela::InterfaceContext, id: string, label: string, required: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: FormFieldTheme = FormFieldTheme()) -> void
+  default_label = color::Color(0.88, 0.92, 0.98, 1.0)
+  default_req = color::Color(0.95, 0.42, 0.42, 1.0)
+
+  lc = if theme.label_color.is_some() then theme.label_color.value() else default_label
+  rc = if theme.required_color.is_some() then theme.required_color.value() else default_req
+
+  col_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Start)
+  ctx.open_column(col_style, id)
+
+  if not label.is_empty() or required
+    row_style = types::LayoutStyle().with_gap(4.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+    ctx.open_row(row_style, "#{id}__label_row")
+    if not label.is_empty()
+      lbl_cfg = types::TextStyle("", theme.label_font_size, false, types::TextAlignment::Left, 0, lc, true)
+      ctx.add_text(label, types::LayoutStyle(), lbl_cfg)
+    if required
+      req_cfg = types::TextStyle("", theme.label_font_size, false, types::TextAlignment::Left, 0, rc, true)
+      ctx.add_text("*", types::LayoutStyle(), req_cfg)
+    ctx.close_container()
+
+-- Closes the form field, rendering `error_msg` (if non-empty) or `hint_msg`.
+end_form_field = ( mut ctx: tesela::InterfaceContext, error_msg: string = "", hint_msg: string = "", theme: FormFieldTheme = FormFieldTheme()) -> void
+  default_hint = color::Color(0.58, 0.65, 0.76, 1.0)
+  default_error = color::Color(0.95, 0.42, 0.42, 1.0)
+
+  if not error_msg.is_empty()
+    ec = if theme.error_color.is_some() then theme.error_color.value() else default_error
+    err_cfg = types::TextStyle("", theme.hint_font_size, true, types::TextAlignment::Left, 0, ec)
+    ctx.add_text(error_msg, types::LayoutStyle(), err_cfg)
+  else if not hint_msg.is_empty()
+    hc = if theme.hint_color.is_some() then theme.hint_color.value() else default_hint
+    hint_cfg = types::TextStyle("", theme.hint_font_size, true, types::TextAlignment::Left, 0, hc)
+    ctx.add_text(hint_msg, types::LayoutStyle(), hint_cfg)
+
+  ctx.close_container()

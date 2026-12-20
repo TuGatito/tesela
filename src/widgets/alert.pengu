@@ -1,0 +1,110 @@
+-- Reusable immediate-mode Alert banner and Toast overlay widgets built on Tesela.
+
+realm alert
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Semantic severity variants for Alert and Toast.
+omen AlertVariant
+  Info
+  Success
+  Warning
+  Error
+
+-- Visual theme configuration for Alert and Toast.
+rune AlertTheme
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  title_font_size: double
+  body_font_size: double
+  gap: double
+  toast_width: double
+
+  constructor(padding: types::Padding = types::Padding(14.0, 14.0, 12.0, 12.0), corner_radius: double = 8.0, border_width: double = 1.0, title_font_size: double = 15.0, body_font_size: double = 14.0, gap: double = 6.0, toast_width: double = 320.0)
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @title_font_size = title_font_size
+    @body_font_size = body_font_size
+    @gap = gap
+    @toast_width = toast_width
+
+private alert_bg = (v: AlertVariant) -> color::Color
+  match v
+    when AlertVariant::Info then color::Color(0.12, 0.20, 0.34, 1.0)
+    when AlertVariant::Success then color::Color(0.11, 0.25, 0.18, 1.0)
+    when AlertVariant::Warning then color::Color(0.28, 0.21, 0.09, 1.0)
+    when AlertVariant::Error then color::Color(0.30, 0.12, 0.14, 1.0)
+
+private alert_border = (v: AlertVariant) -> color::Color
+  match v
+    when AlertVariant::Info then color::Color(0.32, 0.58, 0.94, 1.0)
+    when AlertVariant::Success then color::Color(0.25, 0.68, 0.46, 1.0)
+    when AlertVariant::Warning then color::Color(0.84, 0.62, 0.22, 1.0)
+    when AlertVariant::Error then color::Color(0.88, 0.34, 0.36, 1.0)
+
+private alert_title_color = (v: AlertVariant) -> color::Color
+  match v
+    when AlertVariant::Info then color::Color(0.80, 0.92, 1.0, 1.0)
+    when AlertVariant::Success then color::Color(0.76, 0.98, 0.84, 1.0)
+    when AlertVariant::Warning then color::Color(1.0, 0.90, 0.64, 1.0)
+    when AlertVariant::Error then color::Color(1.0, 0.80, 0.80, 1.0)
+
+-- Declares an inline notification banner. Returns true if the dismiss button
+-- was clicked (when `dismissible == true`).
+alert = ( mut ctx: tesela::InterfaceContext, id: string, title: string, message: string, variant: AlertVariant = AlertVariant::Info, dismissible: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: AlertTheme = AlertTheme()) -> bool
+  close_id = "#{id}__close"
+  close_state = ctx.interaction_state(close_id)
+
+  bg = alert_bg(variant)
+  bc = alert_border(variant)
+  tc = alert_title_color(variant)
+  mc = color::Color(0.88, 0.92, 0.98, 1.0)
+
+  mut box_style = base_style.with_padding(theme.padding).with_gap(12.0).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Start)
+  if box_style.width.mode.is_fit()
+    box_style.width = types::percent_size(1.0)
+
+  ctx.open_row(box_style, id)
+
+  content_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_gap(theme.gap)
+  ctx.open_column(content_style)
+  if not title.is_empty()
+    t_cfg = types::TextStyle("", theme.title_font_size, true, types::TextAlignment::Left, 0, tc)
+    ctx.add_text(title, types::LayoutStyle(), t_cfg)
+  if not message.is_empty()
+    m_cfg = types::TextStyle("", theme.body_font_size, true, types::TextAlignment::Left, 0, mc)
+    ctx.add_text(message, types::LayoutStyle(), m_cfg)
+  ctx.close_container()
+
+  if dismissible
+    btn_bg = if close_state.hovered then color::Color(1.0, 1.0, 1.0, 0.14) else color::Color(0.0, 0.0, 0.0, 0.0)
+    btn_style = types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(btn_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    x_cfg = types::TextStyle("", theme.body_font_size, false, types::TextAlignment::Center, 0, tc, true)
+    ctx.open_row(btn_style, close_id, types::NodeOptions(close_id, true, true, true))
+    ctx.add_text("x", types::LayoutStyle(), x_cfg)
+    ctx.close_container()
+
+  ctx.close_container()
+  dismissible and close_state.clicked
+
+-- Declares a floating Toast notification in an overlay when `open` is true.
+-- Sets `open = false` and returns true when dismissed.
+toast = ( mut ctx: tesela::InterfaceContext, id: string, title: string, message: string, mut open: bool, variant: AlertVariant = AlertVariant::Info, base_style: types::LayoutStyle = types::LayoutStyle(), theme: AlertTheme = AlertTheme()) -> bool
+  if not open
+    return false
+
+  toast_z = if base_style.z_index > 150 then base_style.z_index else 150
+
+  ov_style = types::LayoutStyle().with_size(types::fixed_size(theme.toast_width), types::fit_size()).with_z(toast_z)
+  placement = types::OverlayPlacement(types::MainAxisAlignment::End, types::MainAxisAlignment::Start, "", types::OverlaySide::Bottom, -16.0, 16.0)
+  ctx.open_overlay(ov_style, "#{id}__overlay", placement)
+  dismissed = alert( mut ctx, id, title, message, variant, true, base_style.with_size(types::percent_size(1.0), types::fit_size()), theme)
+  ctx.close_overlay()
+
+  if dismissed
+    open = false
+  dismissed

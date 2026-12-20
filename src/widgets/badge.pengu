@@ -1,0 +1,92 @@
+-- Reusable immediate-mode Badge and removable Chip widgets built on Tesela.
+
+realm badge
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Semantic color variants for Badge and Chip.
+omen BadgeVariant
+  Neutral
+  Info
+  Success
+  Warning
+  Danger
+
+-- Visual theme configuration for Badge and Chip.
+rune BadgeTheme
+  padding: types::Padding
+  corner_radius: double
+  border_width: double
+  font_size: double
+  gap: double
+
+  constructor(padding: types::Padding = types::Padding(10.0, 10.0, 4.0, 4.0), corner_radius: double = 12.0, border_width: double = 1.0, font_size: double = 12.0, gap: double = 6.0)
+    @padding = padding
+    @corner_radius = corner_radius
+    @border_width = border_width
+    @font_size = font_size
+    @gap = gap
+
+private variant_bg = (v: BadgeVariant) -> color::Color
+  match v
+    when BadgeVariant::Neutral then color::Color(0.20, 0.24, 0.31, 1.0)
+    when BadgeVariant::Info then color::Color(0.14, 0.26, 0.44, 1.0)
+    when BadgeVariant::Success then color::Color(0.13, 0.32, 0.22, 1.0)
+    when BadgeVariant::Warning then color::Color(0.36, 0.26, 0.10, 1.0)
+    when BadgeVariant::Danger then color::Color(0.38, 0.15, 0.17, 1.0)
+
+private variant_border = (v: BadgeVariant) -> color::Color
+  match v
+    when BadgeVariant::Neutral then color::Color(0.34, 0.40, 0.50, 1.0)
+    when BadgeVariant::Info then color::Color(0.30, 0.55, 0.90, 1.0)
+    when BadgeVariant::Success then color::Color(0.25, 0.65, 0.44, 1.0)
+    when BadgeVariant::Warning then color::Color(0.80, 0.58, 0.20, 1.0)
+    when BadgeVariant::Danger then color::Color(0.84, 0.34, 0.36, 1.0)
+
+private variant_text = (v: BadgeVariant) -> color::Color
+  match v
+    when BadgeVariant::Neutral then color::Color(0.90, 0.94, 0.98, 1.0)
+    when BadgeVariant::Info then color::Color(0.76, 0.90, 1.0, 1.0)
+    when BadgeVariant::Success then color::Color(0.74, 0.96, 0.82, 1.0)
+    when BadgeVariant::Warning then color::Color(1.0, 0.88, 0.60, 1.0)
+    when BadgeVariant::Danger then color::Color(1.0, 0.78, 0.78, 1.0)
+
+-- Declares a compact status badge.
+badge = ( mut ctx: tesela::InterfaceContext, id: string, label: string, variant: BadgeVariant = BadgeVariant::Neutral, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BadgeTheme = BadgeTheme()) -> void
+  bg = variant_bg(variant)
+  bc = variant_border(variant)
+  tc = variant_text(variant)
+
+  pill_style = base_style.with_padding(theme.padding).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  txt_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true)
+
+  ctx.open_row(pill_style, id)
+  ctx.add_text(label, types::LayoutStyle(), txt_cfg)
+  ctx.close_container()
+
+-- Declares a tag/chip with an optional remove ('x') button. Returns true on
+-- the frame the remove button was clicked.
+chip = ( mut ctx: tesela::InterfaceContext, id: string, label: string, removable: bool = true, variant: BadgeVariant = BadgeVariant::Neutral, base_style: types::LayoutStyle = types::LayoutStyle(), theme: BadgeTheme = BadgeTheme()) -> bool
+  close_id = "#{id}__remove"
+  close_state = ctx.interaction_state(close_id)
+
+  bg = variant_bg(variant)
+  bc = variant_border(variant)
+  tc = variant_text(variant)
+
+  pill_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, theme.border_width).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  txt_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true)
+
+  ctx.open_row(pill_style, id)
+  ctx.add_text(label, types::LayoutStyle(), txt_cfg)
+  if removable
+    btn_bg = if close_state.hovered then color::Color(1.0, 1.0, 1.0, 0.16) else color::Color(0.0, 0.0, 0.0, 0.0)
+    btn_style = types::LayoutStyle().with_padding(types::Padding(4.0, 4.0, 1.0, 1.0)).with_bg(btn_bg).with_radius(8.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+    x_cfg = types::TextStyle("", theme.font_size, false, types::TextAlignment::Center, 0, tc, true)
+    ctx.open_row(btn_style, close_id, types::NodeOptions(close_id, true, true, true))
+    ctx.add_text("x", types::LayoutStyle(), x_cfg)
+    ctx.close_container()
+  ctx.close_container()
+  removable and close_state.clicked

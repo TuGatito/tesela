@@ -1,0 +1,129 @@
+-- Tests for Bloque 2 form structure & feedback widgets: form_field, card,
+-- badge/chip, and alert/toast.
+
+realm widgets_forms_block2_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/form_field" as ff
+invoke "../src/widgets/card" as card_w
+invoke "../src/widgets/badge" as badge_w
+invoke "../src/widgets/alert" as alert_w
+invoke "../src/widgets/text_input" as ti
+
+test_form_field_and_card_layout = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut email = ti::TextInputState("user@example.com")
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  card_w::begin_card( mut ctx, "profile_card", "User Profile", "Account details")
+  ff::begin_form_field( mut ctx, "email_ff", "Email", true)
+  ti::text_input( mut ctx, "email_in", mut email)
+  ff::end_form_field( mut ctx, "Invalid email address", "We never share your email")
+  card_w::end_card( mut ctx)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  card_r = ctx.node_rect("profile_card").value()
+  hdr_r = ctx.node_rect("profile_card__header").value()
+  body_r = ctx.node_rect("profile_card__body").value()
+  ff_r = ctx.node_rect("email_ff").value()
+  lbl_r = ctx.node_rect("email_ff__label_row").value()
+
+  test::is_true(card_r.width >= 399.0, "card fills root width")
+  test::is_true(hdr_r.height > 0.0, "card header has positive height")
+  test::is_true(body_r.y > hdr_r.y + hdr_r.height, "card body placed below header and divider")
+  test::is_true(ff_r.height > lbl_r.height, "form_field wraps label, input, and error")
+
+test_badge_and_chip_remove = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_row(types::LayoutStyle().with_gap(8.0), "root")
+  badge_w::badge( mut ctx, "st_ok", "Active", badge_w::BadgeVariant::Success)
+  badge_w::chip( mut ctx, "tag_1", "Admin", true, badge_w::BadgeVariant::Info)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  b_r = ctx.node_rect("st_ok").value()
+  rm_r = ctx.node_rect("tag_1__remove").value()
+  test::is_true(b_r.width > 0.0 and b_r.height > 0.0, "badge has non-zero size")
+
+  rx = rm_r.x + rm_r.width * 0.5
+  ry = rm_r.y + rm_r.height * 0.5
+
+  -- Press on chip remove button.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(rx, ry), true, true, false))
+  ctx.open_row(types::LayoutStyle().with_gap(8.0), "root")
+  badge_w::badge( mut ctx, "st_ok", "Active", badge_w::BadgeVariant::Success)
+  badge_w::chip( mut ctx, "tag_1", "Admin", true, badge_w::BadgeVariant::Info)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Release on chip remove button.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0), types::FrameInput(types::Point(rx, ry), false, false, true))
+  ctx.open_row(types::LayoutStyle().with_gap(8.0), "root")
+  badge_w::badge( mut ctx, "st_ok", "Active", badge_w::BadgeVariant::Success)
+  badge_w::chip( mut ctx, "tag_1", "Admin", true, badge_w::BadgeVariant::Info)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Next frame reads clicked == true.
+  ctx.begin_frame(types::Dimensions(400.0, 200.0))
+  ctx.open_row(types::LayoutStyle().with_gap(8.0), "root")
+  badge_w::badge( mut ctx, "st_ok", "Active", badge_w::BadgeVariant::Success)
+  removed = badge_w::chip( mut ctx, "tag_1", "Admin", true, badge_w::BadgeVariant::Info)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(removed, "chip remove button clicked returns true")
+
+test_alert_and_toast_dismiss = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut toast_open: bool = true
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  alert_w::alert( mut ctx, "banner", "Warning", "Check fields", alert_w::AlertVariant::Warning, true)
+  alert_w::toast( mut ctx, "save_toast", "Saved", "Record updated", mut toast_open, alert_w::AlertVariant::Success)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  t_r = ctx.node_rect("save_toast").value()
+  tc_r = ctx.node_rect("save_toast__close").value()
+  test::is_true(t_r.x > 200.0, "toast anchored near top-right")
+
+  cx = tc_r.x + tc_r.width * 0.5
+  cy = tc_r.y + tc_r.height * 0.5
+
+  -- Press and release on toast close button.
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(cx, cy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  alert_w::alert( mut ctx, "banner", "Warning", "Check fields", alert_w::AlertVariant::Warning, true)
+  alert_w::toast( mut ctx, "save_toast", "Saved", "Record updated", mut toast_open, alert_w::AlertVariant::Success)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(cx, cy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  alert_w::alert( mut ctx, "banner", "Warning", "Check fields", alert_w::AlertVariant::Warning, true)
+  alert_w::toast( mut ctx, "save_toast", "Saved", "Record updated", mut toast_open, alert_w::AlertVariant::Success)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(400.0), types::fit_size()), "root")
+  alert_w::alert( mut ctx, "banner", "Warning", "Check fields", alert_w::AlertVariant::Warning, true)
+  dismissed = alert_w::toast( mut ctx, "save_toast", "Saved", "Record updated", mut toast_open, alert_w::AlertVariant::Success)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(dismissed, "toast reports dismissed")
+  test::is_false(toast_open, "toast_open set to false after dismiss")
+
+main = -> void
+  test_form_field_and_card_layout()
+  test_badge_and_chip_remove()
+  test_alert_and_toast_dismiss()
