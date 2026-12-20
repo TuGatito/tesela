@@ -1,0 +1,66 @@
+-- Tests for P1-2 animation/easing utilities and TextArea pro editing parity.
+
+realm p1_anim_textarea_test
+
+invoke "std/color"
+invoke "std/test"
+invoke "../src/animation" as anim
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/text_area" as ta
+
+test_easing_tween_spring_damp = -> void
+  test::is_true(anim::lerp(10.0, 20.0, 0.5) > 14.9 and anim::lerp(10.0, 20.0, 0.5) < 15.1, "lerp midpoint")
+  c = anim::lerp_color(color::Color(0.0, 0.0, 0.0, 1.0), color::Color(1.0, 0.5, 0.0, 1.0), 0.5)
+  test::is_true(c.r > 0.49 and c.r < 0.51, "lerp_color red")
+
+  d = anim::damp(0.0, 100.0, 10.0, 0.016)
+  test::is_true(d > 10.0 and d < 30.0, "damp moves toward target")
+
+  test::is_true(anim::ease_in_quad(0.5) > 0.24 and anim::ease_in_quad(0.5) < 0.26, "ease_in_quad(0.5) = 0.25")
+  test::is_true(anim::ease_out_cubic(1.0) > 0.999, "ease_out_cubic(1.0) = 1.0")
+  test::is_true(anim::ease_out_back(0.75) > 1.0, "ease_out_back overshoots slightly")
+
+  mut tw = anim::Tween(0.0, 100.0, 0.2)
+  tw.step(0.1)
+  test::is_true(tw.value() > 50.0 and not tw.is_done(), "tween halfway eased out")
+  tw.step(0.2)
+  test::is_true(tw.is_done() and tw.value() > 99.9, "tween finished at target")
+
+  mut sp = anim::Spring(0.0, 200.0, 20.0)
+  sp.target = 10.0
+  mut i: int = 0
+  while i < 80
+    _ = sp.step(0.016)
+    i += 1
+  test::is_true(sp.value > 9.5 and sp.value < 10.5, "spring settles near target")
+
+test_text_area_selection_paste_undo_redo = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut st = ta::TextAreaState("Line 1\nLine 2")
+  vp = types::Dimensions(640.0, 480.0)
+  no_keys: vector<types::KeyEvent> = []
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ta::text_area( mut ctx, "ta", mut st)
+  ctx.finish_frame()
+
+  ctx.set_focus("ta")
+  st.select_all()
+  test::is_true(st.has_selection(), "textarea select_all active")
+
+  ctx.begin_frame(vp, types::FrameInput(types::Point(), false, false, false, types::Point(), no_keys, "", false, false, false, false, "A\r\nB", "pre"))
+  ch = ta::text_area( mut ctx, "ta", mut st)
+  ctx.finish_frame()
+  test::is_true(ch, "paste changed textarea")
+  test::is_true(st.text == "A\nB", "paste replaced selection and normalized CRLF")
+  test::is_true( not st.has_selection(), "selection cleared after paste")
+
+  test::is_true(st.undo(), "textarea undo succeeds")
+  test::is_true(st.text == "Line 1\nLine 2", "textarea undo restores text")
+  test::is_true(st.redo(), "textarea redo succeeds")
+  test::is_true(st.text == "A\nB", "textarea redo restores pasted text")
+
+main = -> void
+  test_easing_tween_spring_damp()
+  test_text_area_selection_paste_undo_redo()

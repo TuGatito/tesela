@@ -10,10 +10,13 @@ invoke "../lib" as tesela
 invoke "../theme" as ui_theme
 invoke "../types" as types
 
--- Retained multi-line text buffer and cursor state owned by the caller.
+-- Retained multi-line text buffer, cursor, selection, and undo/redo state.
 rune TextAreaState
   text: string
   cursor_char: size_t
+  selection_anchor: size_t?
+  undo_stack: vector<string>
+  redo_stack: vector<string>
   caret_x: double
   caret_y: double
   caret_line_h: double
@@ -27,6 +30,9 @@ rune TextAreaState
   constructor(initial_text: string = "")
     @text = initial_text
     @cursor_char = initial_text.char_count()
+    @selection_anchor = none
+    @undo_stack = []
+    @redo_stack = []
     @caret_x = 0.0
     @caret_y = 0.0
     @caret_line_h = 16.0
@@ -36,6 +42,56 @@ rune TextAreaState
     @cached_font_size = 0.0
     @cached_wrap = true
     @cached_valid = false
+
+enchanting TextAreaState
+  -- Returns true if a non-empty character range is selected.
+  has_selection = -> bool
+    @selection_anchor.is_some() and @selection_anchor.value() != @cursor_char
+
+  -- Selects the entire multi-line buffer.
+  mut select_all = -> void
+    @selection_anchor = size_t::from(0)
+    @cursor_char = @text.char_count()
+
+  -- Clears any active selection anchor.
+  mut clear_selection = -> void
+    @selection_anchor = none
+
+  -- Saves a snapshot onto the undo stack (capped at 64 entries).
+  mut push_undo = -> void
+    if #@undo_stack > 0 and @undo_stack[#@undo_stack - 1] == @text
+      return
+    if #@undo_stack >= 64
+      mut trimmed: vector<string> = []
+      mut i: size_t = 1
+      while i < #@undo_stack
+        trimmed.push(@undo_stack[i])
+        i += 1
+      @undo_stack = trimmed
+    @undo_stack.push(@text)
+    @redo_stack.clear()
+
+  -- Restores the most recent undo snapshot. Returns true if text changed.
+  mut undo = -> bool
+    if #@undo_stack == 0
+      return false
+    @redo_stack.push(@text)
+    @text = @undo_stack.pop()
+    @cursor_char = @text.char_count()
+    @selection_anchor = none
+    @cached_valid = false
+    true
+
+  -- Re-applies the most recent undone snapshot. Returns true if text changed.
+  mut redo = -> bool
+    if #@redo_stack == 0
+      return false
+    @undo_stack.push(@text)
+    @text = @redo_stack.pop()
+    @cursor_char = @text.char_count()
+    @selection_anchor = none
+    @cached_valid = false
+    true
 
 -- Visual theme configuration for TextArea.
 rune TextAreaTheme
@@ -124,14 +180,20 @@ private find_line_end_byte = (s: string, byte_pos: size_t) -> size_t
 -- Updates `area_state` when focused and returns true if text changed.
 text_area = ( mut ctx: tesela::InterfaceContext, id: string, mut area_state: TextAreaState, placeholder: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: TextAreaTheme = TextAreaTheme()) -> bool
   state = ctx.interaction_state(id)
+  if state.hovered
+    ctx.set_cursor(types::CursorKind::Text)
   mut changed: bool = false
 
   total_chars = area_state.text.char_count()
   if area_state.cursor_char > total_chars
     area_state.cursor_char = total_chars
+  if area_state.selection_anchor.is_some() and area_state.selection_anchor.value() > total_chars
+    area_state.selection_anchor = total_chars
 
+  mut ime_preview = ""
   if state.focused
     fin = ctx.current_input()
+    ime_preview = fin.ime_composition
     mut k: size_t = 0
     while k < #fin.key_events
       kev = fin.key_events[k]
@@ -173,29 +235,78 @@ text_area = ( mut ctx: tesela::InterfaceContext, id: string, mut area_state: Tex
           target_col = if col_chars < next_len then col_chars else next_len
           area_state.cursor_char = next_start_c + target_col
       else if kev.key.is_enter()
-        b_pos = byte_offset_at_char(area_state.text, area_state.cursor_char)
-        area_state.text = "#{area_state.text.substring(0, b_pos)}\n#{area_state.text.substring(b_pos, #area_state.text)}"
-        area_state.cursor_char += 1
+        area_state.push_undo()
+        if area_state.has_selection()
+          a_c = area_state.selection_anchor.value()
+          lo_c = if a_c < area_state.cursor_char then a_c else area_state.cursor_char
+          hi_c = if a_c > area_state.cursor_char then a_c else area_state.cursor_char
+          b_lo = byte_offset_at_char(area_state.text, lo_c)
+          b_hi = byte_offset_at_char(area_state.text, hi_c)
+          area_state.text = "#{area_state.text.substring(0, b_lo)}\n#{area_state.text.substring(b_hi, #area_state.text)}"
+          area_state.cursor_char = lo_c + 1
+          area_state.clear_selection()
+        else
+          b_pos = byte_offset_at_char(area_state.text, area_state.cursor_char)
+          area_state.text = "#{area_state.text.substring(0, b_pos)}\n#{area_state.text.substring(b_pos, #area_state.text)}"
+          area_state.cursor_char += 1
         changed = true
-      else if kev.key.is_backspace() and area_state.cursor_char > 0
-        b_start = byte_offset_at_char(area_state.text, area_state.cursor_char - 1)
-        b_end = byte_offset_at_char(area_state.text, area_state.cursor_char)
-        area_state.text = "#{area_state.text.substring(0, b_start)}#{area_state.text.substring(b_end, #area_state.text)}"
-        area_state.cursor_char -= 1
-        changed = true
-      else if kev.key.is_delete() and area_state.cursor_char < area_state.text.char_count()
-        b_start = byte_offset_at_char(area_state.text, area_state.cursor_char)
-        b_end = byte_offset_at_char(area_state.text, area_state.cursor_char + 1)
-        area_state.text = "#{area_state.text.substring(0, b_start)}#{area_state.text.substring(b_end, #area_state.text)}"
-        changed = true
+      else if kev.key.is_backspace()
+        if area_state.has_selection()
+          area_state.push_undo()
+          a_c = area_state.selection_anchor.value()
+          lo_c = if a_c < area_state.cursor_char then a_c else area_state.cursor_char
+          hi_c = if a_c > area_state.cursor_char then a_c else area_state.cursor_char
+          b_lo = byte_offset_at_char(area_state.text, lo_c)
+          b_hi = byte_offset_at_char(area_state.text, hi_c)
+          area_state.text = "#{area_state.text.substring(0, b_lo)}#{area_state.text.substring(b_hi, #area_state.text)}"
+          area_state.cursor_char = lo_c
+          area_state.clear_selection()
+          changed = true
+        else if area_state.cursor_char > 0
+          area_state.push_undo()
+          b_start = byte_offset_at_char(area_state.text, area_state.cursor_char - 1)
+          b_end = byte_offset_at_char(area_state.text, area_state.cursor_char)
+          area_state.text = "#{area_state.text.substring(0, b_start)}#{area_state.text.substring(b_end, #area_state.text)}"
+          area_state.cursor_char -= 1
+          changed = true
+      else if kev.key.is_delete()
+        if area_state.has_selection()
+          area_state.push_undo()
+          a_c = area_state.selection_anchor.value()
+          lo_c = if a_c < area_state.cursor_char then a_c else area_state.cursor_char
+          hi_c = if a_c > area_state.cursor_char then a_c else area_state.cursor_char
+          b_lo = byte_offset_at_char(area_state.text, lo_c)
+          b_hi = byte_offset_at_char(area_state.text, hi_c)
+          area_state.text = "#{area_state.text.substring(0, b_lo)}#{area_state.text.substring(b_hi, #area_state.text)}"
+          area_state.cursor_char = lo_c
+          area_state.clear_selection()
+          changed = true
+        else if area_state.cursor_char < area_state.text.char_count()
+          area_state.push_undo()
+          b_start = byte_offset_at_char(area_state.text, area_state.cursor_char)
+          b_end = byte_offset_at_char(area_state.text, area_state.cursor_char + 1)
+          area_state.text = "#{area_state.text.substring(0, b_start)}#{area_state.text.substring(b_end, #area_state.text)}"
+          changed = true
       k += 1
 
-    if not fin.text_input.is_empty()
-      sanitized = sanitize_multiline(fin.text_input)
+    incoming_raw = if not fin.clipboard_text.is_empty() then "#{fin.text_input}#{fin.clipboard_text}" else fin.text_input
+    if not incoming_raw.is_empty()
+      sanitized = sanitize_multiline(incoming_raw)
       if not sanitized.is_empty()
-        b_pos = byte_offset_at_char(area_state.text, area_state.cursor_char)
-        area_state.text = "#{area_state.text.substring(0, b_pos)}#{sanitized}#{area_state.text.substring(b_pos, #area_state.text)}"
-        area_state.cursor_char += sanitized.char_count()
+        area_state.push_undo()
+        if area_state.has_selection()
+          a_c = area_state.selection_anchor.value()
+          lo_c = if a_c < area_state.cursor_char then a_c else area_state.cursor_char
+          hi_c = if a_c > area_state.cursor_char then a_c else area_state.cursor_char
+          b_lo = byte_offset_at_char(area_state.text, lo_c)
+          b_hi = byte_offset_at_char(area_state.text, hi_c)
+          area_state.text = "#{area_state.text.substring(0, b_lo)}#{sanitized}#{area_state.text.substring(b_hi, #area_state.text)}"
+          area_state.cursor_char = lo_c + sanitized.char_count()
+          area_state.clear_selection()
+        else
+          b_pos = byte_offset_at_char(area_state.text, area_state.cursor_char)
+          area_state.text = "#{area_state.text.substring(0, b_pos)}#{sanitized}#{area_state.text.substring(b_pos, #area_state.text)}"
+          area_state.cursor_char += sanitized.char_count()
         changed = true
 
   t = ctx.theme()
@@ -228,10 +339,11 @@ text_area = ( mut ctx: tesela::InterfaceContext, id: string, mut area_state: Tex
   ctx.open_column(box_style, id, opts)
 
   text_w_spec = if theme.wrap_text then types::percent_size(1.0) else types::fit_size()
-  if area_state.text.is_empty()
+  if area_state.text.is_empty() and ime_preview.is_empty()
     ctx.add_text(placeholder, types::LayoutStyle().with_size(text_w_spec, types::fit_size()), ph_cfg)
   else
-    ctx.add_text(area_state.text, types::LayoutStyle().with_size(text_w_spec, types::fit_size()), txt_cfg)
+    display_text = if ime_preview.is_empty() then area_state.text else "#{area_state.text}[#{ime_preview}]"
+    ctx.add_text(display_text, types::LayoutStyle().with_size(text_w_spec, types::fit_size()), txt_cfg)
 
   if state.focused
     mut inner_w: double = theme.default_width - theme.padding.horizontal_sum() - theme.border_width * 2.0
