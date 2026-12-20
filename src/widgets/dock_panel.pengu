@@ -1,0 +1,115 @@
+-- Reusable immediate-mode DockPanel / TabbedPane widget with closable tabs
+-- for IDE, editor, and desktop workbench layouts.
+
+realm dock_panel
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- A single tab entry inside a DockPanel.
+rune DockTab
+  tab_id: string
+  title: string
+  closable: bool
+
+  constructor(tab_id: string, title: string, closable: bool = true)
+    @tab_id = tab_id
+    @title = title
+    @closable = closable
+
+-- Result emitted by `begin_dock_panel` for the current frame.
+rune DockPanelEvent
+  active_changed: bool
+  closed_tab_id: string
+  add_clicked: bool
+
+  constructor(active_changed: bool = false, closed_tab_id: string = "", add_clicked: bool = false)
+    @active_changed = active_changed
+    @closed_tab_id = closed_tab_id
+    @add_clicked = add_clicked
+
+-- Opens a bordered dock panel with a scrollable header of closable tabs and
+-- an optional `+` button. Caller renders the active panel body, then calls
+-- `end_dock_panel(mut ctx)`.
+begin_dock_panel = ( mut ctx: tesela::InterfaceContext, id: string, tabs: vector<DockTab>, mut active_index: size_t, show_add_btn: bool = true, base_style: types::LayoutStyle = types::LayoutStyle()) -> DockPanelEvent
+  mut ev = DockPanelEvent()
+  if #tabs > 0 and active_index >= #tabs
+    active_index = #tabs - 1
+    ev.active_changed = true
+
+  mut i: size_t = 0
+  while i < #tabs
+    tab = tabs[i]
+    tid = "#{id}__tab_#{i}"
+    cid = "#{id}__close_#{i}"
+    if tab.closable and ctx.interaction_state(cid).clicked
+      ev.closed_tab_id = tab.tab_id
+      break
+    if ctx.interaction_state(tid).clicked and i != active_index
+      active_index = i
+      ev.active_changed = true
+    i += 1
+
+  add_id = "#{id}__add"
+  if show_add_btn and ctx.interaction_state(add_id).clicked
+    ev.add_clicked = true
+
+  mut root_style = base_style
+  if root_style.width.mode.is_fit()
+    root_style.width = types::grow_size(1.0)
+  if root_style.height.mode.is_fit()
+    root_style.height = types::grow_size(1.0)
+  root_style = root_style.with_bg(color::Color(0.10, 0.12, 0.17, 1.0)).with_border(color::Color(0.24, 0.30, 0.40, 1.0), 1.0).with_radius(6.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+
+  ctx.open_column(root_style, id)
+
+  -- Tab strip header
+  hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(34.0)).with_padding(types::Padding(4.0, 4.0, 4.0, 0.0)).with_gap(4.0).with_bg(color::Color(0.08, 0.10, 0.14, 1.0)).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::End)
+  ctx.open_row(hdr_style, "#{id}__tabs")
+
+  i = 0
+  while i < #tabs
+    tab = tabs[i]
+    tid = "#{id}__tab_#{i}"
+    cid = "#{id}__close_#{i}"
+    tst = ctx.interaction_state(tid)
+    cst = ctx.interaction_state(cid)
+    is_act = i == active_index
+
+    tbg = if is_act then color::Color(0.14, 0.18, 0.25, 1.0) else if tst.hovered or tst.focused then color::Color(0.12, 0.15, 0.21, 1.0) else color::Color(0.09, 0.11, 0.15, 1.0)
+    ttc = if is_act then color::Color(0.96, 0.98, 1.0, 1.0) else color::Color(0.68, 0.74, 0.86, 1.0)
+    ind_c = if is_act then color::Color(0.32, 0.62, 0.98, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+
+    t_style = types::LayoutStyle().with_bg(tbg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Stretch)
+    ctx.open_column(t_style)
+    ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(2.0)).with_bg(ind_c))
+    ctx.open_row(types::LayoutStyle().with_padding(types::Padding(10.0, 6.0, 5.0, 5.0)).with_gap(6.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center), tid, types::NodeOptions(tid, true, true, true))
+    ctx.add_text(tab.title, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 0, ttc, true))
+    if tab.closable
+      c_bg = if cst.hovered or cst.focused then color::Color(1.0, 1.0, 1.0, 0.16) else color::Color(0.0, 0.0, 0.0, 0.0)
+      ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(18.0), types::fixed_size(18.0)).with_bg(c_bg).with_radius(3.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), cid, types::NodeOptions(cid, true, true, true))
+      ctx.add_text("x", types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 0, ttc, true))
+      ctx.close_container()
+    ctx.close_container()
+    ctx.close_container()
+    i += 1
+
+  if show_add_btn
+    add_st = ctx.interaction_state(add_id)
+    a_bg = if add_st.hovered or add_st.focused then color::Color(1.0, 1.0, 1.0, 0.12) else color::Color(0.0, 0.0, 0.0, 0.0)
+    ctx.open_row(types::LayoutStyle().with_size(types::fixed_size(26.0), types::fixed_size(26.0)).with_bg(a_bg).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), add_id, types::NodeOptions(add_id, true, true, true))
+    ctx.add_text("+", types::LayoutStyle(), types::TextStyle("", 14.0, false, types::TextAlignment::Center, 0, color::Color(0.76, 0.82, 0.92, 1.0), true))
+    ctx.close_container()
+
+  ctx.close_container()
+
+  -- Body container
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_padding(types::uniform_padding(10.0)).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll), "#{id}__body")
+  ev
+
+-- Closes the body and outer dock panel container.
+end_dock_panel = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()
+  ctx.close_container()

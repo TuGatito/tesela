@@ -1,0 +1,73 @@
+-- Reusable immediate-mode unified DiffViewer widget for code/text review.
+
+realm diff_viewer
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Change classification for a diff line.
+omen DiffKind
+  Context
+  Added
+  Removed
+
+-- A single line entry in a unified diff view.
+rune DiffLine
+  kind: DiffKind
+  old_line: int
+  new_line: int
+  text: string
+
+  constructor(kind: DiffKind, text: string, old_line: int = 0, new_line: int = 0)
+    @kind = kind
+    @text = text
+    @old_line = old_line
+    @new_line = new_line
+
+private diff_bg = (kind: DiffKind) -> color::Color
+  match kind
+    when DiffKind::Context then color::Color(0.0, 0.0, 0.0, 0.0)
+    when DiffKind::Added then color::Color(0.11, 0.25, 0.16, 1.0)
+    when DiffKind::Removed then color::Color(0.30, 0.12, 0.14, 1.0)
+
+private diff_prefix = (kind: DiffKind) -> string
+  match kind
+    when DiffKind::Context then " "
+    when DiffKind::Added then "+"
+    when DiffKind::Removed then "-"
+
+private diff_text_color = (kind: DiffKind) -> color::Color
+  match kind
+    when DiffKind::Context then color::Color(0.82, 0.86, 0.94, 1.0)
+    when DiffKind::Added then color::Color(0.76, 0.98, 0.82, 1.0)
+    when DiffKind::Removed then color::Color(1.0, 0.78, 0.80, 1.0)
+
+-- Declares a scrollable unified diff viewer with line numbers and +/- markers.
+diff_viewer = ( mut ctx: tesela::InterfaceContext, id: string, lines: vector<DiffLine>, base_style: types::LayoutStyle = types::LayoutStyle()) -> void
+  mut root_style = base_style
+  if root_style.width.mode.is_fit()
+    root_style.width = types::percent_size(1.0)
+  if root_style.height.mode.is_fit()
+    root_style.height = types::fixed_size(220.0)
+  root_style = root_style.with_bg(color::Color(0.08, 0.09, 0.13, 1.0)).with_border(color::Color(0.24, 0.30, 0.40, 1.0), 1.0).with_radius(6.0).with_overflow(types::Overflow::Scroll, types::Overflow::Scroll)
+
+  ctx.open_column(root_style, id)
+
+  mut i: size_t = 0
+  while i < #lines
+    ln = lines[i]
+    old_txt = if ln.old_line > 0 then "#{ln.old_line}" else ""
+    new_txt = if ln.new_line > 0 then "#{ln.new_line}" else ""
+    tc = diff_text_color(ln.kind)
+
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(6.0, 8.0, 2.0, 2.0)).with_gap(8.0).with_bg(diff_bg(ln.kind)).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
+    ctx.add_text(old_txt, types::LayoutStyle().with_size(types::fixed_size(32.0), types::fit_size()), types::TextStyle("", 12.0, false, types::TextAlignment::Right, 0, color::Color(0.48, 0.54, 0.66, 1.0), true))
+    ctx.add_text(new_txt, types::LayoutStyle().with_size(types::fixed_size(32.0), types::fit_size()), types::TextStyle("", 12.0, false, types::TextAlignment::Right, 0, color::Color(0.48, 0.54, 0.66, 1.0), true))
+    ctx.add_text(diff_prefix(ln.kind), types::LayoutStyle().with_size(types::fixed_size(12.0), types::fit_size()), types::TextStyle("", 12.0, false, types::TextAlignment::Center, 0, tc, true))
+    ctx.add_text(ln.text, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 13.0, false, types::TextAlignment::Left, 0, tc, true))
+    ctx.close_container()
+    i += 1
+
+  ctx.close_container()

@@ -1,0 +1,93 @@
+-- Reusable Keycap shortcut badge and HotkeyRecorder widgets for desktop UIs.
+
+realm keycap
+
+invoke "std/color"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Renders a single raised keyboard keycap badge (e.g. "Ctrl", "K").
+keycap = ( mut ctx: tesela::InterfaceContext, label: string, font_size: double = 12.0) -> void
+  cap_style = types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 3.0)).with_bg(color::Color(0.18, 0.21, 0.28, 1.0)).with_border(color::Color(0.36, 0.42, 0.54, 1.0), 1.0).with_radius(4.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  ctx.open_row(cap_style)
+  ctx.add_text(label, types::LayoutStyle(), types::TextStyle("", font_size, false, types::TextAlignment::Center, 0, color::Color(0.92, 0.95, 1.0, 1.0), true))
+  ctx.close_container()
+
+-- Renders a sequence of keycaps joined by "+" separators (e.g. ["Ctrl", "Shift", "P"]).
+shortcut_combo = ( mut ctx: tesela::InterfaceContext, keys: vector<string>, font_size: double = 12.0) -> void
+  ctx.open_row(types::LayoutStyle().with_gap(4.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
+  mut i: size_t = 0
+  while i < #keys
+    if i > 0
+      ctx.add_text("+", types::LayoutStyle(), types::TextStyle("", font_size, false, types::TextAlignment::Center, 0, color::Color(0.58, 0.65, 0.76, 1.0), true))
+    keycap( mut ctx, keys[i], font_size)
+    i += 1
+  ctx.close_container()
+
+private format_key_name = (k: types::KeyCode) -> string
+  if k.is_tab()
+    return "Tab"
+  if k.is_enter()
+    return "Enter"
+  if k.is_space()
+    return "Space"
+  if k.is_escape()
+    return "Esc"
+  if k.is_up()
+    return "Up"
+  if k.is_down()
+    return "Down"
+  if k.is_left()
+    return "Left"
+  if k.is_right()
+    return "Right"
+  if k.is_home()
+    return "Home"
+  if k.is_end()
+    return "End"
+  if k.is_backspace()
+    return "Backspace"
+  if k.is_delete()
+    return "Delete"
+  "Key"
+
+-- Declares an interactive hotkey recorder button. Clicking starts recording;
+-- the next key event or typed character updates `binding` and stops recording.
+-- Returns true on the frame `binding` changed.
+hotkey_recorder = ( mut ctx: tesela::InterfaceContext, id: string, mut binding: string, mut recording: bool, base_style: types::LayoutStyle = types::LayoutStyle()) -> bool
+  st = ctx.interaction_state(id)
+  mut changed: bool = false
+
+  if st.clicked
+    recording = not recording
+
+  if recording
+    fin = ctx.current_input()
+    if #fin.key_events > 0
+      kev = fin.key_events[0]
+      if kev.key.is_escape()
+        recording = false
+      else
+        mut combo = ""
+        if kev.ctrl
+          combo = "Ctrl+"
+        if kev.shift
+          combo = "#{combo}Shift+"
+        combo = "#{combo}#{format_key_name(kev.key)}"
+        binding = combo
+        recording = false
+        changed = true
+    else if not fin.text_input.is_empty()
+      binding = fin.text_input.substring(0, 1)
+      recording = false
+      changed = true
+
+  bg = if recording then color::Color(0.24, 0.19, 0.12, 1.0) else color::Color(0.12, 0.15, 0.21, 1.0)
+  bc = if recording then color::Color(0.95, 0.72, 0.28, 1.0) else if st.hovered or st.focused then color::Color(0.45, 0.72, 1.0, 1.0) else color::Color(0.28, 0.34, 0.45, 1.0)
+  lbl = if recording then "Press a key..." else if not binding.is_empty() then binding else "Unbound"
+
+  ctx.open_row(base_style.with_padding(types::Padding(10.0, 10.0, 6.0, 6.0)).with_bg(bg).with_border(bc, 1.0).with_radius(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), id, types::NodeOptions(id, true, true, true))
+  ctx.add_text(lbl, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(0.94, 0.96, 1.0, 1.0), true))
+  ctx.close_container()
+  changed

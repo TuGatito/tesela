@@ -1,0 +1,116 @@
+-- Tests for Bloque O desktop/IDE widgets: dock_panel, log_viewer,
+-- diff_viewer, keycap / hotkey_recorder, and canvas_ruler.
+
+realm widgets_block_o_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/commands" as commands
+invoke "../src/types" as types
+invoke "../src/widgets/dock_panel" as dp_w
+invoke "../src/widgets/log_viewer" as lv_w
+invoke "../src/widgets/diff_viewer" as dv_w
+invoke "../src/widgets/keycap" as kc_w
+invoke "../src/widgets/canvas_ruler" as cr_w
+
+center_of = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+test_dock_panel = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut tabs: vector<dp_w::DockTab> = []
+  tabs.push(dp_w::DockTab("t1", "main.pengu", true))
+  tabs.push(dp_w::DockTab("t2", "layout.pengu", true))
+  mut active: size_t = 0
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp, types::FrameInput())
+  dp_w::begin_dock_panel( mut ctx, "dp", tabs, mut active)
+  dp_w::end_dock_panel( mut ctx)
+  ctx.finish_frame()
+
+  close0_pt = center_of(ctx.node_rect("dp__close_0").value())
+  ctx.begin_frame(vp, types::FrameInput(close0_pt, false, true, true))
+  dp_w::begin_dock_panel( mut ctx, "dp", tabs, mut active)
+  dp_w::end_dock_panel( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp, types::FrameInput())
+  ev = dp_w::begin_dock_panel( mut ctx, "dp", tabs, mut active)
+  dp_w::end_dock_panel( mut ctx)
+  ctx.finish_frame()
+  test::is_true(ev.closed_tab_id == "t1", "dock_panel reports closed tab id")
+
+test_log_viewer_filter = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut logs: vector<lv_w::LogEntry> = []
+  logs.push(lv_w::LogEntry("10:00", lv_w::LogLevel::Info, "Started"))
+  logs.push(lv_w::LogEntry("10:01", lv_w::LogLevel::Warn, "Low memory"))
+  logs.push(lv_w::LogEntry("10:02", lv_w::LogLevel::Error, "Crash"))
+
+  ctx.begin_frame(types::Dimensions(640.0, 480.0))
+  count = lv_w::log_viewer( mut ctx, "lv", logs, lv_w::LogLevel::Warn)
+  ctx.finish_frame()
+  test::is_true(count == size_t::from(2), "log_viewer filters WARN and ERROR")
+
+test_diff_viewer = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut lines: vector<dv_w::DiffLine> = []
+  lines.push(dv_w::DiffLine(dv_w::DiffKind::Context, "x = 1", 1, 1))
+  lines.push(dv_w::DiffLine(dv_w::DiffKind::Removed, "y = 2", 2, 0))
+  lines.push(dv_w::DiffLine(dv_w::DiffKind::Added, "y = 3", 0, 2))
+
+  ctx.begin_frame(types::Dimensions(640.0, 480.0))
+  dv_w::diff_viewer( mut ctx, "dv", lines)
+  ctx.finish_frame()
+  test::is_true(ctx.node_rect("dv").is_some(), "diff_viewer renders")
+
+test_keycap_and_hotkey_recorder = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut keys_lbl: vector<string> = []
+  keys_lbl.push("Ctrl")
+  keys_lbl.push("K")
+  mut bind = ""
+  mut rec: bool = true
+  vp = types::Dimensions(640.0, 480.0)
+
+  mut kevs: vector<types::KeyEvent> = []
+  kevs.push(types::KeyEvent(types::KeyCode::Enter, true, true))
+
+  ctx.begin_frame(vp, types::FrameInput(types::Point(), false, false, false, types::Point(), kevs, ""))
+  ctx.open_column(types::LayoutStyle().with_gap(8.0), "root")
+  kc_w::shortcut_combo( mut ctx, keys_lbl)
+  ch = kc_w::hotkey_recorder( mut ctx, "hk", mut bind, mut rec)
+  ctx.close_container()
+  ctx.finish_frame()
+  test::is_true(ch, "hotkey_recorder captures combo")
+  test::is_true(bind == "Ctrl+Shift+Enter", "combo formatted accurately")
+  test::is_true( not rec, "recording stops after capture")
+
+test_canvas_ruler_emits_ticks = -> void
+  mut ctx = tesela::InterfaceContext()
+  vp = types::Dimensions(640.0, 480.0)
+
+  ctx.begin_frame(vp)
+  cr_w::canvas_ruler( mut ctx, "rx", true, 0.0, 1.0, 100.0)
+  ctx.finish_frame()
+
+  ctx.begin_frame(vp)
+  cr_w::canvas_ruler( mut ctx, "rx", true, 0.0, 1.0, 100.0)
+  ctx.finish_frame()
+  cmds = ctx.render_commands()
+
+  mut tick_count: size_t = 0
+  mut i: size_t = 0
+  while i < #cmds
+    if cmds[i].as_line().is_some()
+      tick_count += 1
+    i += 1
+  test::is_true(tick_count >= 5, "canvas_ruler emits tick lines")
+
+main = -> void
+  test_dock_panel()
+  test_log_viewer_filter()
+  test_diff_viewer()
+  test_keycap_and_hotkey_recorder()
+  test_canvas_ruler_emits_ticks()

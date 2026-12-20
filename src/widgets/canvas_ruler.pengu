@@ -1,0 +1,50 @@
+-- Reusable CanvasRuler widget (horizontal/vertical ticks synced with pan/zoom)
+-- for CAD, 2D canvas, timeline, and video editor layouts.
+
+realm canvas_ruler
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Declares a horizontal or vertical coordinate ruler synchronized with `pan`
+-- (screen pixels) and `zoom` factor.
+canvas_ruler = ( mut ctx: tesela::InterfaceContext, id: string, horizontal: bool = true, pan: double = 0.0, zoom: double = 1.0, major_step: double = 100.0, thickness: double = 24.0) -> void
+  eff_z = zoom.max(0.1)
+  eff_step_world = major_step.max(10.0)
+  step_px = (eff_step_world * eff_z).max(24.0)
+  tick_col = color::Color(0.45, 0.52, 0.64, 1.0)
+  lbl_col = color::Color(0.68, 0.75, 0.86, 1.0)
+  bg = color::Color(0.09, 0.11, 0.15, 1.0)
+  bc = color::Color(0.22, 0.27, 0.36, 1.0)
+
+  prev_opt = ctx.node_rect(id)
+  style = if horizontal then types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(thickness)).with_bg(bg).with_border(bc, 1.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden) else types::LayoutStyle().with_size(types::fixed_size(thickness), types::percent_size(1.0)).with_bg(bg).with_border(bc, 1.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+
+  ctx.open_column(style, id)
+
+  if prev_opt.is_some()
+    r = prev_opt.value()
+    extent = if horizontal then r.width else r.height
+    if extent > 0.0
+      first_world = math::floor(-pan / eff_z / eff_step_world) * eff_step_world
+      mut w = first_world
+      mut guard: int = 0
+      while guard < 120
+        screen_off = pan + w * eff_z
+        if screen_off > extent + step_px
+          break
+        if screen_off >= -step_px
+          w_int = math::round(w).to_int().value()
+          if horizontal
+            ctx.emit_line(types::Point(r.x + screen_off, r.y + r.height * 0.45), types::Point(r.x + screen_off, r.y + r.height), tick_col, 1.0, r)
+            ctx.add_text("#{w_int}", types::LayoutStyle().with_position(types::PositionType::Absolute, types::InsetEdges(screen_off + 3.0, none, 2.0, none)), types::TextStyle("", 10.0, false, types::TextAlignment::Left, 0, lbl_col, true))
+          else
+            ctx.emit_line(types::Point(r.x + r.width * 0.45, r.y + screen_off), types::Point(r.x + r.width, r.y + screen_off), tick_col, 1.0, r)
+            ctx.add_text("#{w_int}", types::LayoutStyle().with_position(types::PositionType::Absolute, types::InsetEdges(2.0, none, screen_off + 2.0, none)), types::TextStyle("", 9.0, false, types::TextAlignment::Left, 0, lbl_col, true))
+        w += eff_step_world
+        guard += 1
+
+  ctx.close_container()

@@ -1,0 +1,86 @@
+-- Reusable immediate-mode LogViewer / Console panel with level filtering
+-- (INFO, WARN, ERROR) and virtualized scrolling for large log streams.
+
+realm log_viewer
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./virtual_list" as vlist
+
+-- Log severity level.
+omen LogLevel
+  Info
+  Warn
+  Error
+
+enchanting LogLevel
+  name = -> string
+    match @
+      when LogLevel::Info then "INFO"
+      when LogLevel::Warn then "WARN"
+      when LogLevel::Error then "ERROR"
+
+  matches_min = (min_level: LogLevel) -> bool
+    self_r = match @
+      when LogLevel::Info then 0
+      when LogLevel::Warn then 1
+      when LogLevel::Error then 2
+    min_r = match min_level
+      when LogLevel::Info then 0
+      when LogLevel::Warn then 1
+      when LogLevel::Error then 2
+    self_r >= min_r
+
+-- A single log message row.
+rune LogEntry
+  timestamp: string
+  level: LogLevel
+  message: string
+
+  constructor(timestamp: string, level: LogLevel, message: string)
+    @timestamp = timestamp
+    @level = level
+    @message = message
+
+private level_color = (lvl: LogLevel) -> color::Color
+  match lvl
+    when LogLevel::Info then color::Color(0.55, 0.78, 1.0, 1.0)
+    when LogLevel::Warn then color::Color(0.96, 0.76, 0.28, 1.0)
+    when LogLevel::Error then color::Color(0.96, 0.42, 0.44, 1.0)
+
+-- Declares a scrollable console/log viewer filtered by `min_level`.
+-- Returns the number of visible entries matching the active filter.
+log_viewer = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector<LogEntry>, min_level: LogLevel = LogLevel::Info, row_height: double = 22.0, base_style: types::LayoutStyle = types::LayoutStyle()) -> size_t
+  mut filtered: vector<LogEntry> = []
+  mut i: size_t = 0
+  while i < #entries
+    if entries[i].level.matches_min(min_level)
+      filtered.push(entries[i])
+    i += 1
+
+  mut list_style = base_style
+  if list_style.width.mode.is_fit()
+    list_style.width = types::percent_size(1.0)
+  if list_style.height.mode.is_fit()
+    list_style.height = types::fixed_size(200.0)
+  list_style = list_style.with_padding(types::uniform_padding(8.0)).with_gap(2.0).with_bg(color::Color(0.07, 0.08, 0.12, 1.0)).with_border(color::Color(0.22, 0.27, 0.36, 1.0), 1.0).with_radius(6.0).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll)
+
+  eff_rh = row_height.max(16.0)
+  vrange = vlist::begin_virtual_list( mut ctx, id, #filtered, eff_rh, list_style, size_t::from(2))
+
+  i = vrange.start_index
+  while i < vrange.end_index
+    entry = filtered[i]
+    lc = level_color(entry.level)
+    ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(eff_rh)).with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
+    if not entry.timestamp.is_empty()
+      ctx.add_text(entry.timestamp, types::LayoutStyle(), types::TextStyle("", 12.0, false, types::TextAlignment::Left, 0, color::Color(0.50, 0.56, 0.66, 1.0), true))
+    ctx.add_text("[#{entry.level.name()}]", types::LayoutStyle().with_size(types::fixed_size(52.0), types::fit_size()), types::TextStyle("", 12.0, false, types::TextAlignment::Left, 0, lc, true))
+    ctx.add_text(entry.message, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 12.0, false, types::TextAlignment::Left, 1, color::Color(0.88, 0.92, 0.98, 1.0), true))
+    ctx.close_container()
+    i += 1
+
+  vlist::end_virtual_list( mut ctx, vrange)
+  #filtered
