@@ -1,0 +1,133 @@
+-- Tests for Bloque I desktop, web, and utility widgets: command_palette,
+-- snackbar_queue, tag_input, password_input, and range_slider.
+
+realm widgets_block_i_test
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+invoke "../src/widgets/alert" as alert_w
+invoke "../src/widgets/text_input" as ti
+invoke "../src/widgets/command_palette" as cmd_w
+invoke "../src/widgets/snackbar_queue" as sb_w
+invoke "../src/widgets/tag_input" as tag_w
+invoke "../src/widgets/password_input" as pwd_w
+invoke "../src/widgets/range_slider" as rng_w
+
+test_command_palette_filter_and_run = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut cmds: vector<cmd_w::CommandItem> = []
+  cmds.push(cmd_w::CommandItem("file.save", "Save File", "Ctrl+S"))
+  cmds.push(cmd_w::CommandItem("view.theme", "Toggle Theme", "Ctrl+T"))
+  mut q = ti::TextInputState("theme")
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  cmd_w::command_palette( mut ctx, "cp", cmds, mut q, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("cp__cmd_0").is_some(), "matching command visible")
+  test::is_true(ctx.node_rect("cp__cmd_1").is_none(), "non-matching command hidden")
+
+  c0 = ctx.node_rect("cp__cmd_0").value()
+  cx = c0.x + c0.width * 0.5
+  cy = c0.y + c0.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0), types::FrameInput(types::Point(cx, cy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  cmd_w::command_palette( mut ctx, "cp", cmds, mut q, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0), types::FrameInput(types::Point(cx, cy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  cmd_w::command_palette( mut ctx, "cp", cmds, mut q, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  ran = cmd_w::command_palette( mut ctx, "cp", cmds, mut q, mut open)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ran.is_some() and ran.value() == "view.theme", "command_palette returned chosen action_id")
+  test::is_false(open, "command_palette closed after running command")
+
+test_snackbar_queue_expiry_and_max = -> void
+  mut q: vector<sb_w::SnackbarEntry> = []
+  sb_w::push_snackbar( mut q, "a", "A", "msg", alert_w::AlertVariant::Info, 1.0, size_t::from(2))
+  sb_w::push_snackbar( mut q, "b", "B", "msg", alert_w::AlertVariant::Success, 5.0, size_t::from(2))
+  sb_w::push_snackbar( mut q, "c", "C", "msg", alert_w::AlertVariant::Warning, 0.5, size_t::from(2))
+  test::is_true(#q == 2, "snackbar queue capped at max_items=2")
+
+  mut ctx = tesela::InterfaceContext()
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  removed = sb_w::snackbar_queue( mut ctx, "sb", mut q, 1.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(removed == 1 and #q == 1, "expired snackbar removed cleanly")
+
+test_tag_password_and_range_slider = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut tags: vector<string> = []
+  tags.push("ui")
+  mut draft = ti::TextInputState("pengu")
+  mut pwd = ti::TextInputState("secret")
+  mut revealed: bool = false
+  mut lo: double = 20.0
+  mut hi: double = 80.0
+
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  tag_w::tag_input( mut ctx, "tags", mut tags, mut draft)
+  pwd_w::password_input( mut ctx, "pwd", mut pwd, mut revealed)
+  rng_w::range_slider( mut ctx, "rng", mut lo, mut hi, 0.0, 100.0, 5.0)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  -- Focus tag input and press Enter to add "pengu"
+  ti_r = ctx.node_rect("tags__input").value()
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), types::FrameInput(types::Point(ti_r.x + 10.0, ti_r.y + 8.0), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  tag_w::tag_input( mut ctx, "tags", mut tags, mut draft)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  mut keys: vector<types::KeyEvent> = []
+  keys.push(types::KeyEvent(types::KeyCode::Enter))
+  fin = types::FrameInput(types::Point(ti_r.x + 10.0, ti_r.y + 8.0), false, false, false, types::Point(0.0, 0.0), keys, "")
+  ctx.begin_frame(types::Dimensions(500.0, 400.0), fin)
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  changed = tag_w::tag_input( mut ctx, "tags", mut tags, mut draft)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(changed and #tags == 2 and tags[1] == "pengu", "tag_input added tag on Enter")
+
+  -- Check masked password emits "******" instead of "secret"
+  ctx.begin_frame(types::Dimensions(500.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(360.0), types::fit_size()).with_gap(10.0), "root")
+  pwd_w::password_input( mut ctx, "pwd", mut pwd, mut revealed)
+  ctx.close_container()
+  ctx.finish_frame()
+  cmds = ctx.render_commands()
+  mut found_mask: bool = false
+  mut ci: size_t = 0
+  while ci < #cmds
+    topt = cmds[ci].as_text()
+    if topt.is_some() and topt.value().text == "******"
+      found_mask = true
+    ci += 1
+  test::is_true(found_mask, "password_input masked characters when hidden")
+
+main = -> void
+  test_command_palette_filter_and_run()
+  test_snackbar_queue_expiry_and_max()
+  test_tag_password_and_range_slider()

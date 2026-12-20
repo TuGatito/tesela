@@ -1,0 +1,92 @@
+-- Reusable immediate-mode TagInput widget (removable chips + Enter-to-add).
+
+realm tag_input
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./badge" as badge_w
+invoke "./text_input" as ti
+
+-- Visual theme configuration for TagInput.
+rune TagInputTheme
+  bg: color::Color?
+  border_color: color::Color?
+  focus_border_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  font_size: double
+  gap: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, focus_border_color: color::Color? = none, padding: types::Padding = types::Padding(8.0, 8.0, 6.0, 6.0), corner_radius: double = 6.0, font_size: double = 14.0, gap: double = 6.0)
+    @bg = bg
+    @border_color = border_color
+    @focus_border_color = focus_border_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @gap = gap
+
+private has_tag = (tags: vector<string>, target: string) -> bool
+  mut i: size_t = 0
+  while i < #tags
+    if tags[i] == target
+      return true
+    i += 1
+  false
+
+-- Declares a tag input with removable chips and a text box that commits a new
+-- tag when Enter is pressed. Returns true if `tags` changed this frame.
+tag_input = ( mut ctx: tesela::InterfaceContext, id: string, mut tags: vector<string>, mut draft: ti::TextInputState, placeholder: string = "Add tag...", base_style: types::LayoutStyle = types::LayoutStyle(), theme: TagInputTheme = TagInputTheme()) -> bool
+  in_id = "#{id}__input"
+  in_st = ctx.interaction_state(in_id)
+  mut changed: bool = false
+
+  if in_st.focused
+    fin = ctx.current_input()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_enter()
+        trimmed = draft.text.trim()
+        if not trimmed.is_empty() and not has_tag(tags, trimmed)
+          tags.push(trimmed)
+          changed = true
+        draft.text = ""
+        draft.cursor_char = 0
+        draft.scroll_x = 0.0
+      k += 1
+
+  default_bg = color::Color(0.11, 0.13, 0.18, 1.0)
+  default_bc = color::Color(0.28, 0.34, 0.45, 1.0)
+  default_focus = color::Color(0.45, 0.72, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if in_st.focused or in_st.hovered then( if theme.focus_border_color.is_some() then theme.focus_border_color.value() else default_focus) else( if theme.border_color.is_some() then theme.border_color.value() else default_bc)
+
+  mut wrap_style = base_style
+  if wrap_style.width.mode.is_fit()
+    wrap_style.width = types::fixed_size(300.0)
+  wrap_style = wrap_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_wrap(types::FlexWrap::Wrap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+
+  ctx.open_row(wrap_style, id)
+
+  chip_theme = badge_w::BadgeTheme(types::Padding(8.0, 8.0, 3.0, 3.0), 10.0, 1.0, (theme.font_size - 1.0).max(10.0), 5.0)
+  mut next_tags: vector<string> = []
+  mut i: size_t = 0
+  while i < #tags
+    removed = badge_w::chip( mut ctx, "#{id}__tag_#{i}", tags[i], true, badge_w::BadgeVariant::Info, types::LayoutStyle(), chip_theme)
+    if removed
+      changed = true
+    else
+      next_tags.push(tags[i])
+    i += 1
+  if #next_tags != #tags
+    tags = next_tags
+
+  inner_theme = ti::TextInputTheme(color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), none, none, none, types::Padding(4.0, 4.0, 2.0, 2.0), 0.0, 0.0, theme.font_size)
+  ti::text_input( mut ctx, in_id, mut draft, placeholder, types::LayoutStyle().with_size(types::grow_size(1.0).with_bounds(90.0, types::UNBOUNDED), types::fit_size()), inner_theme)
+
+  ctx.close_container()
+  changed
