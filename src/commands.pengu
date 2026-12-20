@@ -7,6 +7,7 @@ realm commands
 
 invoke "std/color"
 invoke "std/double"
+invoke "std/map"
 invoke "./types" as types
 
 -- Discriminator for owned render commands.
@@ -203,6 +204,13 @@ enchanting RenderCommand
 -- Root trees (main and overlays) and sibling nodes are emitted in stable
 -- ascending z_index order.
 build_render_commands = (nodes: vector<types::LayoutNode>, text_scale: double = 1.0) -> vector<RenderCommand>
+  empty_cmds: map<size_t, vector<RenderCommand>> = map<size_t, vector<RenderCommand>> {}
+  build_render_commands_ex(nodes, text_scale, empty_cmds)
+
+-- Builds render commands including per-node attached commands (lines, Beziers,
+-- custom commands) emitted right after each node's background/text and before
+-- its children, preserving exact z-order and clipping.
+build_render_commands_ex = (nodes: vector<types::LayoutNode>, text_scale: double, node_commands: map<size_t, vector<RenderCommand>>) -> vector<RenderCommand>
   mut out: vector<RenderCommand> = []
   if #nodes == 0
     return out
@@ -218,7 +226,7 @@ build_render_commands = (nodes: vector<types::LayoutNode>, text_scale: double = 
   eff_scale = text_scale.max(0.1)
   mut r: size_t = 0
   while r < #roots
-    emit_subtree(nodes, roots[r], 1.0, eff_scale, mut out)
+    emit_subtree(nodes, roots[r], 1.0, eff_scale, node_commands, mut out)
     r += 1
   out
 
@@ -245,7 +253,7 @@ private sort_indices_by_z = (nodes: vector<types::LayoutNode>, mut indices: vect
     indices[j] = key
     i += 1
 
-private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, parent_opacity: double, text_scale: double, mut out: vector<RenderCommand>) -> void
+private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, parent_opacity: double, text_scale: double, node_commands: map<size_t, vector<RenderCommand>>, mut out: vector<RenderCommand>) -> void
   node = nodes[node_idx]
   effective_opacity = (parent_opacity * node.style.opacity).clamp(0.0, 1.0)
   if effective_opacity <= 0.0
@@ -280,6 +288,15 @@ private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, pare
       line_y += line.height
       l += 1
 
+  if node_visible
+    attached_opt = node_commands.get(node_idx)
+    if attached_opt.is_some()
+      attached = attached_opt.value()
+      mut ac: size_t = 0
+      while ac < #attached
+        out.push(attached[ac])
+        ac += 1
+
   if clip.width > 0.0 and clip.height > 0.0
     mut sorted_children: vector<size_t> = []
     mut c: size_t = 0
@@ -290,7 +307,7 @@ private emit_subtree = (nodes: vector<types::LayoutNode>, node_idx: size_t, pare
 
     c = 0
     while c < #sorted_children
-      emit_subtree(nodes, sorted_children[c], effective_opacity, text_scale, mut out)
+      emit_subtree(nodes, sorted_children[c], effective_opacity, text_scale, node_commands, mut out)
       c += 1
 
   if node_visible

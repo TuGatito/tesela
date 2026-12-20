@@ -56,7 +56,7 @@ begin_inspector = ( mut ctx: tesela::InterfaceContext, id: string, title: string
 
   ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(1.0)).with_bg(bc))
 
-  ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(theme.padding).with_gap(theme.gap), "#{id}__body")
+  ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(theme.padding).with_gap(theme.gap).with_overflow(types::Overflow::Hidden, types::Overflow::Scroll), "#{id}__body")
 
 -- Opens a labeled row inside a PropertyInspector. Pair with `end_property_row`.
 begin_property_row = ( mut ctx: tesela::InterfaceContext, label: string, theme: InspectorTheme = InspectorTheme()) -> void
@@ -64,7 +64,7 @@ begin_property_row = ( mut ctx: tesela::InterfaceContext, label: string, theme: 
   lc = if theme.label_color.is_some() then theme.label_color.value() else default_lc
 
   ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
-  ctx.add_text(label, types::LayoutStyle().with_size(types::fixed_size(theme.label_width), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, lc, true))
+  ctx.add_text(label, types::LayoutStyle().with_size(types::fixed_size(theme.label_width), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 1, lc, true))
   ctx.open_row(types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
 
 -- Closes a property row opened by `begin_property_row`.

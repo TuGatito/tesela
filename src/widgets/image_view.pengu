@@ -38,7 +38,6 @@ image_view = ( mut ctx: tesela::InterfaceContext, id: string, texture_id: string
     prev_opt = ctx.node_rect(id)
     if prev_opt.is_some()
       r = prev_opt.value()
-      ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::percent_size(1.0)))
-      -- Backends consuming RenderCommand::Custom can inspect texture_id + fit via node rect.
-      _ = r
+      ctx.emit_custom("image", r, "#{fit.name()}|#{texture_id}", r)
+    ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::percent_size(1.0)))
   ctx.close_container()

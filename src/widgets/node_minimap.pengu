@@ -15,22 +15,30 @@ node_minimap = ( mut ctx: tesela::InterfaceContext, id: string, canvas_state: nc
   if #nodes == 0
     return
 
+  z = canvas_state.zoom.max(0.1)
+  first_h: double = if nodes[0].collapsed then 32.0 else 100.0
+  first_rect_opt = ctx.node_rect(nodes[0].node_id)
+  first_eff_h: double = if first_rect_opt.is_some() then(first_rect_opt.value().height / z).max(24.0) else first_h
+
   mut min_x: double = nodes[0].x
   mut min_y: double = nodes[0].y
   mut max_x: double = nodes[0].x + nodes[0].width
-  mut max_y: double = nodes[0].y + 100.0
+  mut max_y: double = nodes[0].y + first_eff_h
 
   mut i: size_t = 0
   while i < #nodes
     n = nodes[i]
+    fallback_h: double = if n.collapsed then 32.0 else 100.0
+    nrect_opt = ctx.node_rect(n.node_id)
+    nh: double = if nrect_opt.is_some() then(nrect_opt.value().height / z).max(24.0) else fallback_h
     if n.x < min_x
       min_x = n.x
     if n.y < min_y
       min_y = n.y
     if n.x + n.width > max_x
       max_x = n.x + n.width
-    if n.y + 100.0 > max_y
-      max_y = n.y + 100.0
+    if n.y + nh > max_y
+      max_y = n.y + nh
     i += 1
 
   pad: double = 60.0
@@ -50,10 +58,13 @@ node_minimap = ( mut ctx: tesela::InterfaceContext, id: string, canvas_state: nc
   i = 0
   while i < #nodes
     n = nodes[i]
+    fallback_h: double = if n.collapsed then 28.0 else 72.0
+    nrect_opt = ctx.node_rect(n.node_id)
+    nh: double = if nrect_opt.is_some() then(nrect_opt.value().height / z).max(20.0) else fallback_h
     rx = 6.0 + (n.x - min_x) * scale
     ry = 6.0 + (n.y - min_y) * scale
     rw = (n.width * scale).max(6.0)
-    rh = (72.0 * scale).max(4.0)
+    rh = (nh * scale).max(4.0)
     is_sel = not selected_node_id.is_empty() and selected_node_id == n.node_id
     node_col = if n.header_color.is_some() then n.header_color.value() else color::Color(0.22, 0.34, 0.54, 1.0)
     col = if is_sel then color::Color(0.95, 0.78, 0.28, 1.0) else node_col
@@ -61,15 +72,15 @@ node_minimap = ( mut ctx: tesela::InterfaceContext, id: string, canvas_state: nc
     i += 1
 
   -- Current viewport frame
-  z = canvas_state.zoom.max(0.1)
-  vp_wx = -canvas_state.pan_x / z
-  vp_wy = -canvas_state.pan_y / z
-  vp_ww = canvas_rect.width / z
-  vp_wh = canvas_rect.height / z
-  vx = 6.0 + (vp_wx - min_x) * scale
-  vy = 6.0 + (vp_wy - min_y) * scale
-  vw = (vp_ww * scale).max(8.0)
-  vh = (vp_wh * scale).max(8.0)
-  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(vw), types::fixed_size(vh)).with_border(color::Color(0.85, 0.90, 1.0, 0.7), 1.0).with_position(types::PositionType::Absolute, types::InsetEdges(vx, none, vy, none)), "#{id}__viewport")
+  if canvas_rect.width > 0.0 and canvas_rect.height > 0.0
+    vp_wx = -canvas_state.pan_x / z
+    vp_wy = -canvas_state.pan_y / z
+    vp_ww = canvas_rect.width / z
+    vp_wh = canvas_rect.height / z
+    vx = 6.0 + (vp_wx - min_x) * scale
+    vy = 6.0 + (vp_wy - min_y) * scale
+    vw = (vp_ww * scale).max(8.0)
+    vh = (vp_wh * scale).max(8.0)
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(vw), types::fixed_size(vh)).with_border(color::Color(0.85, 0.90, 1.0, 0.7), 1.0).with_position(types::PositionType::Absolute, types::InsetEdges(vx, none, vy, none)), "#{id}__viewport")
 
   ctx.close_container()

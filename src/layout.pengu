@@ -157,8 +157,10 @@ measure_intrinsic_pass = ( mut nodes: vector<types::LayoutNode>) -> void
       dim = apply_intrinsic_aspect(node.style, fw, fh)
       node.fit_width = dim.width
       node.fit_height = dim.height
-      node.min_width = resolve_container_min(node.style.width, content_min_w)
-      node.min_height = resolve_container_min(node.style.height, content_min_h)
+      eff_min_w = if node.style.overflow_x.scrolls() or(node.style.overflow_x.clips() and(node.style.width.mode.is_grow() or node.style.width.mode.is_percent())) then pad_w else content_min_w
+      eff_min_h = if node.style.overflow_y.scrolls() or(node.style.overflow_y.clips() and(node.style.height.mode.is_grow() or node.style.height.mode.is_percent())) then pad_h else content_min_h
+      node.min_width = resolve_container_min(node.style.width, eff_min_w)
+      node.min_height = resolve_container_min(node.style.height, eff_min_h)
       node.baseline = if flow_count > 0 then nodes[flow_indices[0]].baseline + node.style.padding.top + border_inset else fh
       nodes[idx] = node
       continue
@@ -201,8 +203,10 @@ measure_intrinsic_pass = ( mut nodes: vector<types::LayoutNode>) -> void
     dim = apply_intrinsic_aspect(node.style, fw, fh)
     node.fit_width = dim.width
     node.fit_height = dim.height
-    node.min_width = resolve_container_min(node.style.width, content_min_w)
-    node.min_height = resolve_container_min(node.style.height, content_min_h)
+    eff_min_w = if node.style.overflow_x.scrolls() or(node.style.overflow_x.clips() and(node.style.width.mode.is_grow() or node.style.width.mode.is_percent())) then pad_w else content_min_w
+    eff_min_h = if node.style.overflow_y.scrolls() or(node.style.overflow_y.clips() and(node.style.height.mode.is_grow() or node.style.height.mode.is_percent())) then pad_h else content_min_h
+    node.min_width = resolve_container_min(node.style.width, eff_min_w)
+    node.min_height = resolve_container_min(node.style.height, eff_min_h)
     node.baseline = if flow_count > 0 then nodes[flow_indices[0]].baseline + node.style.padding.top + border_inset else fh
     nodes[idx] = node
 

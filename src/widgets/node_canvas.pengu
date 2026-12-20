@@ -16,6 +16,11 @@ rune NodeCanvasState
   zoom: double
   min_zoom: double
   max_zoom: double
+  panning: bool
+  pan_start_x: double
+  pan_start_y: double
+  pan_origin_x: double
+  pan_origin_y: double
 
   constructor(pan_x: double = 0.0, pan_y: double = 0.0, zoom: double = 1.0, min_zoom: double = 0.25, max_zoom: double = 2.5)
     lo = min_zoom.min(max_zoom).max(0.1)
@@ -25,6 +30,11 @@ rune NodeCanvasState
     @min_zoom = lo
     @max_zoom = hi
     @zoom = zoom.clamp(lo, hi)
+    @panning = false
+    @pan_start_x = 0.0
+    @pan_start_y = 0.0
+    @pan_origin_x = pan_x
+    @pan_origin_y = pan_y
 
 -- Visual theme configuration for NodeCanvas.
 rune NodeCanvasTheme
@@ -63,6 +73,21 @@ begin_node_canvas = ( mut ctx: tesela::InterfaceContext, id: string, mut state: 
   prev_opt = ctx.node_rect(id)
   canvas_rect = if prev_opt.is_some() then prev_opt.value() else types::Rect(0.0, 0.0, 800.0, 600.0)
 
+  -- Pan camera when dragging empty canvas background.
+  if st.pressed
+    state.panning = true
+    state.pan_start_x = fin.pointer_position.x
+    state.pan_start_y = fin.pointer_position.y
+    state.pan_origin_x = state.pan_x
+    state.pan_origin_y = state.pan_y
+
+  if state.panning
+    if fin.pointer_down
+      state.pan_x = state.pan_origin_x + (fin.pointer_position.x - state.pan_start_x)
+      state.pan_y = state.pan_origin_y + (fin.pointer_position.y - state.pan_start_y)
+    else
+      state.panning = false
+
   -- Zoom around pointer when scrolling over the canvas.
   if st.hovered and fin.wheel_delta.y.abs() > 0.0001
     old_z = state.zoom.max(0.1)
@@ -89,7 +114,7 @@ begin_node_canvas = ( mut ctx: tesela::InterfaceContext, id: string, mut state: 
     c_style.height = types::grow_size(1.0)
   c_style = c_style.with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
 
-  ctx.open_column(c_style, id, types::NodeOptions(id, false, false, true))
+  ctx.open_column(c_style, id, types::NodeOptions(id, true, true, true))
 
   -- Draw scaled grid lines inside canvas clip rect.
   step = (theme.grid_spacing * state.zoom).max(12.0)

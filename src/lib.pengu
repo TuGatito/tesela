@@ -34,6 +34,7 @@ rune InterfaceContext
   private text_measurer: types::TextMeasurer
   private environment: types::LayoutEnvironment
   private extra_commands: vector<commands::RenderCommand>
+  private node_commands: map<size_t, vector<commands::RenderCommand>>
   private frame_active: bool
 
   constructor(text_measurer: types::TextMeasurer = types::TextMeasurer())
@@ -49,6 +50,7 @@ rune InterfaceContext
     @text_measurer = text_measurer
     @environment = types::LayoutEnvironment()
     @extra_commands = []
+    @node_commands = map<size_t, vector<commands::RenderCommand>> {}
     @frame_active = false
 
 enchanting InterfaceContext
@@ -65,6 +67,7 @@ enchanting InterfaceContext
     @id_index.clear()
     @last_events.clear()
     @extra_commands.clear()
+    @node_commands.clear()
     @environment = env
     @frame_input = input
     @frame_active = true
@@ -285,10 +288,18 @@ enchanting InterfaceContext
       return none
     node.text_layout
 
-  -- Emits a line segment command directly into the frame's render command list.
-  -- Useful for node-graph wires, Bezier curves, and vector overlays.
+  -- Emits a line segment command into the current open container's command
+  -- layer (drawn above its background and below its children), or the global
+  -- overlay command list when no container is open.
   mut emit_line = (start: types::Point, end: types::Point, line_color: color::Color, thickness: double = 2.0, clip_rect: types::Rect = types::Rect(0.0, 0.0, 100000.0, 100000.0), opacity: double = 1.0) -> void
-    @extra_commands.push(commands::RenderCommand(commands::CommandKind::Line, types::Rect(end.x, end.y, 0.0, 0.0), line_color, 0.0, thickness.max(0.5), clip_rect, opacity.clamp(0.0, 1.0), "", "", 0.0, start))
+    cmd = commands::RenderCommand(commands::CommandKind::Line, types::Rect(end.x, end.y, 0.0, 0.0), line_color, 0.0, thickness.max(0.5), clip_rect, opacity.clamp(0.0, 1.0), "", "", 0.0, start)
+    @push_custom_or_line(cmd)
+
+  -- Emits a backend-specific custom render command (e.g. image/texture blit)
+  -- into the current open container's layer (or global overlay list if none).
+  mut emit_custom = (identifier: string, rect: types::Rect, payload: string, clip_rect: types::Rect = types::Rect(0.0, 0.0, 100000.0, 100000.0), opacity: double = 1.0) -> void
+    cmd = commands::RenderCommand(commands::CommandKind::Custom, rect, none, 0.0, 0.0, clip_rect, opacity.clamp(0.0, 1.0), "", "", 0.0, types::Point(), identifier, payload)
+    @push_custom_or_line(cmd)
 
   -- Tessellates a cubic Bezier curve into Line render commands appended to this frame.
   mut emit_bezier = (p0: types::Point, p1: types::Point, p2: types::Point, p3: types::Point, line_color: color::Color, thickness: double = 2.0, segments: size_t = 20, clip_rect: types::Rect = types::Rect(0.0, 0.0, 100000.0, 100000.0), opacity: double = 1.0) -> void
@@ -313,12 +324,27 @@ enchanting InterfaceContext
   render_commands = -> vector<commands::RenderCommand>
     if @frame_active
       assert::fail("render_commands() called before finish_frame()")
-    mut out = commands::build_render_commands(@nodes, @environment.text_scale)
+    mut out = commands::build_render_commands_ex(@nodes, @environment.text_scale, @node_commands)
     mut e: size_t = 0
     while e < #@extra_commands
       out.push(@extra_commands[e])
       e += 1
     out
+
+  private mut push_custom_or_line = (cmd: commands::RenderCommand) -> void
+    if @frame_active and #@open_stack > 0
+      owner = @open_stack[#@open_stack - 1]
+      existing_opt = @node_commands.get(owner)
+      if existing_opt.is_some()
+        mut list = existing_opt.value()
+        list.push(cmd)
+        @node_commands[owner] = list
+      else
+        mut list: vector<commands::RenderCommand> = []
+        list.push(cmd)
+        _ = @node_commands.insert(owner, list)
+    else
+      @extra_commands.push(cmd)
 
   -- Returns the number of nodes declared in the current or last finished frame.
   node_count = -> size_t

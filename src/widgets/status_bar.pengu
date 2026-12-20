@@ -30,7 +30,7 @@ begin_status_bar = ( mut ctx: tesela::InterfaceContext, id: string, base_style: 
   bg = if theme.bg.is_some() then theme.bg.value() else default_bg
   bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
 
-  bar_style = base_style.with_size(types::percent_size(1.0), types::fixed_size(theme.height)).with_padding(types::Padding(10.0, 10.0, 0.0, 0.0)).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  bar_style = base_style.with_size(types::percent_size(1.0), types::fixed_size(theme.height)).with_padding(types::Padding(10.0, 10.0, 0.0, 0.0)).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_overflow(types::Overflow::Scroll, types::Overflow::Hidden).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
   ctx.open_row(bar_style, id)
 
 -- Emits a text item inside a StatusBar.

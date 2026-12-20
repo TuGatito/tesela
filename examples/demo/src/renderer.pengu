@@ -143,61 +143,82 @@ measure_text_raylib = (req: types::TextMeasureRequest) -> types::TextLayout
   total_h = ((#lines) as double) * line_h
   types::TextLayout(lines, max_line_w, total_h, min_word_w, baseline)
 
--- Executes a list of Tesela render commands against an active penguray FrameGuard.
+-- Executes a single Tesela render command against an active scissor FrameGuard.
+private draw_command = (scoped: ref<penguray::FrameGuard>, cmd: commands::RenderCommand) -> void
+  bg_opt = cmd.as_rectangle()
+  if bg_opt.is_some()
+    bg = bg_opt.value()
+    rl_rect = to_raylib_rect(bg.rect)
+    rl_col = to_raylib_color(bg.color, bg.opacity)
+    if bg.corner_radius > 0.0
+      scoped.draw_rectangle_rounded(rl_rect, compute_roundness(bg.corner_radius, bg.rect), 8, rl_col)
+    else
+      scoped.draw_rectangle(rl_rect, rl_col)
+    return
+
+  border_opt = cmd.as_border()
+  if border_opt.is_some()
+    border = border_opt.value()
+    rl_rect = to_raylib_rect(border.rect)
+    rl_col = to_raylib_color(border.color, border.opacity)
+    if border.corner_radius > 0.0
+      scoped.draw_rectangle_rounded_lines(rl_rect, compute_roundness(border.corner_radius, border.rect), 8, float::from(border.width), rl_col)
+    else
+      scoped.draw_rectangle_lines(rl_rect, float::from(border.width), rl_col)
+    return
+
+  line_opt = cmd.as_line()
+  if line_opt.is_some()
+    ln = line_opt.value()
+    rl_col = to_raylib_color(ln.color, ln.opacity)
+    p_start = rl::Vector2(float::from(ln.start.x), float::from(ln.start.y))
+    p_end = rl::Vector2(float::from(ln.end.x), float::from(ln.end.y))
+    scoped.draw_line_ex(p_start, p_end, float::from(ln.thickness.max(0.5)), rl_col)
+    return
+
+  text_opt = cmd.as_text()
+  if text_opt.is_some()
+    txt = text_opt.value()
+    tx = math::round(txt.position.x).to_int().value()
+    ty = math::round(txt.position.y).to_int().value()
+    tsize = math::round(txt.font_size.max(1.0)).to_int().value()
+    rl_col = to_raylib_color(txt.color, txt.opacity)
+    scoped.draw_text(txt.text, tx, ty, tsize, rl_col)
+
+-- Executes a list of Tesela render commands against an active penguray FrameGuard,
+-- batching consecutive commands that share the same scissor clip rectangle to
+-- minimize GPU state flushes.
 render_commands = (frame: ref<penguray::FrameGuard>, cmds: vector<commands::RenderCommand>) -> void
   mut i: size_t = 0
   while i < #cmds
-    cmd = cmds[i]
-    clip = cmd.clip_rect
-    clip_x = math::floor(clip.x).to_int().value()
-    clip_y = math::floor(clip.y).to_int().value()
-    clip_w = math::ceil(clip.width).to_int().value()
-    clip_h = math::ceil(clip.height).to_int().value()
+    first_clip = cmds[i].clip_rect
+    clip_x = math::floor(first_clip.x).to_int().value()
+    clip_y = math::floor(first_clip.y).to_int().value()
+    clip_w = math::ceil(first_clip.width).to_int().value()
+    clip_h = math::ceil(first_clip.height).to_int().value()
 
     if clip_w <= 0 or clip_h <= 0
       i += 1
       continue
 
-    draw_fn = (scoped: ref<penguray::FrameGuard>) -> void
-      bg_opt = cmd.as_rectangle()
-      if bg_opt.is_some()
-        bg = bg_opt.value()
-        rl_rect = to_raylib_rect(bg.rect)
-        rl_col = to_raylib_color(bg.color, bg.opacity)
-        if bg.corner_radius > 0.0
-          scoped.draw_rectangle_rounded(rl_rect, compute_roundness(bg.corner_radius, bg.rect), 8, rl_col)
-        else
-          scoped.draw_rectangle(rl_rect, rl_col)
-        return
+    start_i = i
+    mut end_i = i + 1
+    while end_i < #cmds
+      nc = cmds[end_i].clip_rect
+      nx = math::floor(nc.x).to_int().value()
+      ny = math::floor(nc.y).to_int().value()
+      nw = math::ceil(nc.width).to_int().value()
+      nh = math::ceil(nc.height).to_int().value()
+      if nx == clip_x and ny == clip_y and nw == clip_w and nh == clip_h
+        end_i += 1
+      else
+        break
 
-      border_opt = cmd.as_border()
-      if border_opt.is_some()
-        border = border_opt.value()
-        rl_rect = to_raylib_rect(border.rect)
-        rl_col = to_raylib_color(border.color, border.opacity)
-        if border.corner_radius > 0.0
-          scoped.draw_rectangle_rounded_lines(rl_rect, compute_roundness(border.corner_radius, border.rect), 8, float::from(border.width), rl_col)
-        else
-          scoped.draw_rectangle_lines(rl_rect, float::from(border.width), rl_col)
-        return
+    draw_batch = (scoped: ref<penguray::FrameGuard>) -> void
+      mut k = start_i
+      while k < end_i
+        draw_command(scoped, cmds[k])
+        k += 1
 
-      line_opt = cmd.as_line()
-      if line_opt.is_some()
-        ln = line_opt.value()
-        rl_col = to_raylib_color(ln.color, ln.opacity)
-        p_start = rl::Vector2(float::from(ln.start.x), float::from(ln.start.y))
-        p_end = rl::Vector2(float::from(ln.end.x), float::from(ln.end.y))
-        scoped.draw_line_ex(p_start, p_end, float::from(ln.thickness.max(0.5)), rl_col)
-        return
-
-      text_opt = cmd.as_text()
-      if text_opt.is_some()
-        txt = text_opt.value()
-        tx = math::round(txt.position.x).to_int().value()
-        ty = math::round(txt.position.y).to_int().value()
-        tsize = math::round(txt.font_size.max(1.0)).to_int().value()
-        rl_col = to_raylib_color(txt.color, txt.opacity)
-        scoped.draw_text(txt.text, tx, ty, tsize, rl_col)
-
-    penguray::with_scissor(frame, clip_x, clip_y, clip_w, clip_h, draw_fn)
-    i += 1
+    penguray::with_scissor(frame, clip_x, clip_y, clip_w, clip_h, draw_batch)
+    i = end_i

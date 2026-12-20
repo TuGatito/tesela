@@ -71,7 +71,8 @@ begin_carousel = ( mut ctx: tesela::InterfaceContext, id: string, slide_count: s
   ctx.open_column(wrap_style, id)
   ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(8.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
 
-  btn_style = types::LayoutStyle().with_size(types::fixed_size(32.0), types::fixed_size(32.0)).with_bg(bbg).with_radius(16.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  prev_bc = if prev_st.focused then color::Color(0.45, 0.72, 1.0, 1.0) else( if prev_st.hovered then bc else color::Color(0.0, 0.0, 0.0, 0.0))
+  btn_style = types::LayoutStyle().with_size(types::fixed_size(32.0), types::fixed_size(32.0)).with_bg(bbg).with_border(prev_bc, 1.0).with_radius(16.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   ctx.open_row(btn_style, prev_id, types::NodeOptions(prev_id, true, true, true))
   ctx.add_text("<", types::LayoutStyle(), types::TextStyle("", 15.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
   ctx.close_container()
@@ -90,7 +91,9 @@ end_carousel = ( mut ctx: tesela::InterfaceContext, id: string, slide_count: siz
   default_btn = color::Color(0.18, 0.22, 0.30, 1.0)
   bbg = if theme.btn_bg.is_some() then theme.btn_bg.value() else default_btn
   next_id = "#{id}__next"
-  btn_style = types::LayoutStyle().with_size(types::fixed_size(32.0), types::fixed_size(32.0)).with_bg(bbg).with_radius(16.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  next_st = ctx.interaction_state(next_id)
+  next_bc = if next_st.focused then color::Color(0.45, 0.72, 1.0, 1.0) else( if next_st.hovered then color::Color(0.32, 0.40, 0.54, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0))
+  btn_style = types::LayoutStyle().with_size(types::fixed_size(32.0), types::fixed_size(32.0)).with_bg(bbg).with_border(next_bc, 1.0).with_radius(16.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   ctx.open_row(btn_style, next_id, types::NodeOptions(next_id, true, true, true))
   ctx.add_text(">", types::LayoutStyle(), types::TextStyle("", 15.0, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
   ctx.close_container()
@@ -105,9 +108,12 @@ end_carousel = ( mut ctx: tesela::InterfaceContext, id: string, slide_count: siz
   mut i: size_t = 0
   while i < slide_count
     did = "#{id}__dot_#{i}"
+    dot_st = ctx.interaction_state(did)
     is_act = i == active_slide
     dw = if is_act then 18.0 else 8.0
-    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(dw), types::fixed_size(8.0)).with_bg( if is_act then ac else dc).with_radius(4.0), did, types::NodeOptions(did, true, true, true))
+    dot_bc = if dot_st.focused then color::Color(0.95, 0.97, 1.0, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+    dot_bg = if is_act then ac else( if dot_st.hovered then ac.with_alpha(0.65) else dc)
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(dw), types::fixed_size(8.0)).with_bg(dot_bg).with_border(dot_bc, 1.0).with_radius(4.0), did, types::NodeOptions(did, true, true, true))
     i += 1
   ctx.close_container()
   ctx.close_container()

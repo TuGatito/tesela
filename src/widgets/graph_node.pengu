@@ -150,6 +150,11 @@ graph_link_exists = (links: vector<GraphLink>, from_node: string, from_pin: stri
     i += 1
   false
 
+-- Cancels any in-progress wire connection.
+cancel_pending_link = ( mut graph_state: NodeGraphState) -> void
+  graph_state.pending_from_node = ""
+  graph_state.pending_from_pin = ""
+
 -- Renders a draggable graph node card inside an open `node_canvas`.
 -- Updates `node.x`/`node.y`, `node.collapsed`, `graph_state`, and appends a
 -- new `GraphLink` to `links` when two compatible pins are clicked/connected.
@@ -159,6 +164,14 @@ draw_graph_node = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCan
   fin = ctx.current_input()
   hdr_id = "#{node.node_id}__header"
   col_id = "#{node.node_id}__collapse"
+
+  if not graph_state.pending_from_node.is_empty()
+    mut k: size_t = 0
+    while k < #fin.key_events
+      if fin.key_events[k].key.is_escape()
+        cancel_pending_link( mut graph_state)
+        break
+      k += 1
 
   if ctx.interaction_state(col_id).clicked
     node.collapsed = not node.collapsed
@@ -240,7 +253,7 @@ draw_graph_node = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCan
   hdr_col = if node.header_color.is_some() then node.header_color.value() else color::Color(0.22, 0.34, 0.54, 1.0)
   hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(8.0 * z, 8.0 * z, 6.0 * z, 6.0 * z)).with_gap(6.0 * z).with_bg(hdr_col).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
   ctx.open_row(hdr_style, hdr_id, types::NodeOptions(hdr_id, true, true, true))
-  col_style = types::LayoutStyle().with_padding(types::Padding(4.0, 4.0, 1.0, 1.0)).with_radius(3.0)
+  col_style = types::LayoutStyle().with_padding(types::Padding(4.0 * z, 4.0 * z, 1.0 * z, 1.0 * z)).with_radius((3.0 * z).max(2.0))
   ctx.open_row(col_style, col_id, types::NodeOptions(col_id, true, true, true))
   ctx.add_text( if node.collapsed then ">" else "v", types::LayoutStyle(), types::TextStyle("", font_sz, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
   ctx.close_container()
@@ -287,7 +300,8 @@ private rect_center = (r: types::Rect) -> types::Point
 
 -- Emits smooth cubic Bezier curves for all connected links (plus a live
 -- preview curve when a pending pin connection is active).
-draw_node_wires = ( mut ctx: tesela::InterfaceContext, links: vector<GraphLink>, graph_state: NodeGraphState, clip_rect: types::Rect, thickness: double = 2.5, segments: size_t = 18) -> void
+draw_node_wires = ( mut ctx: tesela::InterfaceContext, links: vector<GraphLink>, graph_state: NodeGraphState, clip_rect: types::Rect, thickness: double = 2.5, segments: size_t = 18, zoom: double = 1.0) -> void
+  eff_thickness = (thickness * zoom.max(0.25)).max(1.0)
   mut i: size_t = 0
   while i < #links
     lnk = links[i]
@@ -296,10 +310,10 @@ draw_node_wires = ( mut ctx: tesela::InterfaceContext, links: vector<GraphLink>,
     if from_opt.is_some() and to_opt.is_some()
       p0 = rect_center(from_opt.value())
       p3 = rect_center(to_opt.value())
-      dx = ((p3.x - p0.x).abs() * 0.5).max(40.0)
+      dx = ((p3.x - p0.x).abs() * 0.5).max(40.0 * zoom.max(0.25))
       p1 = types::Point(p0.x + dx, p0.y)
       p2 = types::Point(p3.x - dx, p3.y)
-      ctx.emit_bezier(p0, p1, p2, p3, pin_color(lnk.kind), thickness, segments, clip_rect)
+      ctx.emit_bezier(p0, p1, p2, p3, pin_color(lnk.kind), eff_thickness, segments, clip_rect)
     i += 1
 
   if not graph_state.pending_from_node.is_empty()
@@ -309,7 +323,7 @@ draw_node_wires = ( mut ctx: tesela::InterfaceContext, links: vector<GraphLink>,
       p0 = rect_center(src_opt.value())
       p3 = ctx.current_input().pointer_position
       dir = if graph_state.pending_is_output then 1.0 else -1.0
-      dx = ((p3.x - p0.x).abs() * 0.5).max(40.0)
+      dx = ((p3.x - p0.x).abs() * 0.5).max(40.0 * zoom.max(0.25))
       p1 = types::Point(p0.x + dx * dir, p0.y)
       p2 = types::Point(p3.x - dx * dir, p3.y)
-      ctx.emit_bezier(p0, p1, p2, p3, pin_color(graph_state.pending_kind), thickness, segments, clip_rect)
+      ctx.emit_bezier(p0, p1, p2, p3, pin_color(graph_state.pending_kind), eff_thickness, segments, clip_rect)

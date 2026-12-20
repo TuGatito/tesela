@@ -46,7 +46,7 @@ drop_zone = ( mut ctx: tesela::InterfaceContext, id: string, title: string = "Dr
   tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
   sc = if theme.subtitle_color.is_some() then theme.subtitle_color.value() else default_sc
 
-  mut zone_style = base_style.with_padding(theme.padding).with_gap(6.0).with_bg(bg).with_border(bc, if drag_over then 2.0 else 1.5).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  mut zone_style = base_style.with_padding(theme.padding).with_gap(6.0).with_bg(bg).with_border(bc, 2.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
   if zone_style.width.mode.is_fit()
     zone_style.width = types::percent_size(1.0)
 

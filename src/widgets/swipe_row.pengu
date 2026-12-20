@@ -43,7 +43,10 @@ swipe_row = ( mut ctx: tesela::InterfaceContext, id: string, title: string, subt
 
   ctx.open_row(wrap_style, id)
 
-  c_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::Padding(14.0, 14.0, 10.0, 10.0)).with_gap(2.0)
+  content_st = ctx.interaction_state(content_id)
+  c_bg = if content_st.hovered or content_st.focused then color::Color(0.16, 0.20, 0.28, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+  c_bc = if content_st.focused then color::Color(0.45, 0.72, 1.0, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+  c_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_padding(types::Padding(14.0, 14.0, 10.0, 10.0)).with_gap(2.0).with_bg(c_bg).with_border(c_bc, 1.0)
   ctx.open_column(c_style, content_id, types::NodeOptions(content_id, true, true, true))
   ctx.add_text(title, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", 15.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
   if not subtitle.is_empty()
@@ -55,8 +58,10 @@ swipe_row = ( mut ctx: tesela::InterfaceContext, id: string, title: string, subt
     while i < #actions
       act = actions[i]
       aid = "#{id}__act_#{i}"
+      ast = ctx.interaction_state(aid)
       abg = if act.bg_color.is_some() then act.bg_color.value() else color::Color(0.24, 0.48, 0.84, 1.0)
-      astyle = types::LayoutStyle().with_size(types::fit_size(), types::percent_size(1.0)).with_padding(types::Padding(14.0, 14.0, 10.0, 10.0)).with_bg(abg).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+      abc = if ast.focused then color::Color(1.0, 1.0, 1.0, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+      astyle = types::LayoutStyle().with_size(types::fit_size(), types::percent_size(1.0)).with_padding(types::Padding(14.0, 14.0, 10.0, 10.0)).with_bg(abg).with_border(abc, 1.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
       ctx.open_row(astyle, aid, types::NodeOptions(aid, true, true, true))
       ctx.add_text(act.label, types::LayoutStyle(), types::TextStyle("", 13.0, false, types::TextAlignment::Center, 0, color::Color(1.0, 1.0, 1.0, 1.0), true))
       ctx.close_container()
