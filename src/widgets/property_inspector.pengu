@@ -1,0 +1,78 @@
+-- Reusable immediate-mode PropertyInspector panel for node editors, CAD, and
+-- CRUD detail sidebars.
+
+realm property_inspector
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for PropertyInspector.
+rune InspectorTheme
+  bg: color::Color?
+  header_bg: color::Color?
+  border_color: color::Color?
+  title_color: color::Color?
+  label_color: color::Color?
+  label_width: double
+  padding: types::Padding
+  font_size: double
+  gap: double
+
+  constructor(bg: color::Color? = none, header_bg: color::Color? = none, border_color: color::Color? = none, title_color: color::Color? = none, label_color: color::Color? = none, label_width: double = 104.0, padding: types::Padding = types::Padding(12.0, 12.0, 10.0, 10.0), font_size: double = 13.0, gap: double = 8.0)
+    @bg = bg
+    @header_bg = header_bg
+    @border_color = border_color
+    @title_color = title_color
+    @label_color = label_color
+    @label_width = label_width
+    @padding = padding
+    @font_size = font_size
+    @gap = gap
+
+-- Opens a vertical property inspector panel with a header title.
+-- Pair with `end_inspector(mut ctx)`.
+begin_inspector = ( mut ctx: tesela::InterfaceContext, id: string, title: string = "Inspector", base_style: types::LayoutStyle = types::LayoutStyle(), theme: InspectorTheme = InspectorTheme()) -> void
+  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_hbg = color::Color(0.15, 0.19, 0.26, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_tc = color::Color(0.94, 0.96, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  hbg = if theme.header_bg.is_some() then theme.header_bg.value() else default_hbg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
+
+  mut root_style = base_style.with_bg(bg).with_border(bc, 1.0).with_radius(8.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  if root_style.width.mode.is_fit()
+    root_style.width = types::fixed_size(280.0)
+
+  ctx.open_column(root_style, id)
+
+  hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(12.0, 12.0, 8.0, 8.0)).with_bg(hbg)
+  ctx.open_row(hdr_style, "#{id}__header")
+  ctx.add_text(title, types::LayoutStyle(), types::TextStyle("", theme.font_size + 1.0, false, types::TextAlignment::Left, 0, tc, true))
+  ctx.close_container()
+
+  ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(1.0)).with_bg(bc))
+
+  ctx.open_column(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(theme.padding).with_gap(theme.gap), "#{id}__body")
+
+-- Opens a labeled row inside a PropertyInspector. Pair with `end_property_row`.
+begin_property_row = ( mut ctx: tesela::InterfaceContext, label: string, theme: InspectorTheme = InspectorTheme()) -> void
+  default_lc = color::Color(0.64, 0.72, 0.84, 1.0)
+  lc = if theme.label_color.is_some() then theme.label_color.value() else default_lc
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(8.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
+  ctx.add_text(label, types::LayoutStyle().with_size(types::fixed_size(theme.label_width), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, lc, true))
+  ctx.open_row(types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
+
+-- Closes a property row opened by `begin_property_row`.
+end_property_row = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()
+  ctx.close_container()
+
+-- Closes the PropertyInspector body and outer container.
+end_inspector = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()
+  ctx.close_container()

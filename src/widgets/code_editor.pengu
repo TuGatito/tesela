@@ -1,0 +1,92 @@
+-- Reusable immediate-mode CodeEditor widget with line-number gutter built on
+-- Tesela's TextArea.
+
+realm code_editor
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/string"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./text_area" as ta
+
+-- Visual theme configuration for CodeEditor.
+rune CodeEditorTheme
+  bg: color::Color?
+  gutter_bg: color::Color?
+  gutter_text_color: color::Color?
+  border_color: color::Color?
+  text_color: color::Color?
+  cursor_color: color::Color?
+  font_size: double
+  gutter_width: double
+  corner_radius: double
+  default_height: double
+
+  constructor(bg: color::Color? = none, gutter_bg: color::Color? = none, gutter_text_color: color::Color? = none, border_color: color::Color? = none, text_color: color::Color? = none, cursor_color: color::Color? = none, font_size: double = 14.0, gutter_width: double = 44.0, corner_radius: double = 6.0, default_height: double = 220.0)
+    @bg = bg
+    @gutter_bg = gutter_bg
+    @gutter_text_color = gutter_text_color
+    @border_color = border_color
+    @text_color = text_color
+    @cursor_color = cursor_color
+    @font_size = font_size
+    @gutter_width = gutter_width
+    @corner_radius = corner_radius
+    @default_height = default_height
+
+-- Counts logical lines (newline-separated) in `text`.
+count_lines = (text: string) -> size_t
+  if text.is_empty()
+    return 1
+  parts = text.split("\n")
+  if #parts > 0 then #parts else 1
+
+-- Declares a code editor with a synchronized line-number gutter and scrollable
+-- text body. Updates `editor_state` and returns true if the text changed.
+code_editor = ( mut ctx: tesela::InterfaceContext, id: string, mut editor_state: ta::TextAreaState, placeholder: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: CodeEditorTheme = CodeEditorTheme()) -> bool
+  default_bg = color::Color(0.08, 0.09, 0.13, 1.0)
+  default_gbg = color::Color(0.11, 0.13, 0.18, 1.0)
+  default_gtc = color::Color(0.45, 0.52, 0.64, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_tc = color::Color(0.92, 0.95, 1.0, 1.0)
+  default_cc = color::Color(0.55, 0.80, 1.0, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  gbg = if theme.gutter_bg.is_some() then theme.gutter_bg.value() else default_gbg
+  gtc = if theme.gutter_text_color.is_some() then theme.gutter_text_color.value() else default_gtc
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_tc
+  cc = if theme.cursor_color.is_some() then theme.cursor_color.value() else default_cc
+
+  line_count = count_lines(editor_state.text)
+  mut gutter_text = ""
+  mut ln: size_t = 1
+  while ln <= line_count
+    if ln == 1
+      gutter_text = "1"
+    else
+      gutter_text = "#{gutter_text}\n#{ln}"
+    ln += 1
+
+  mut root_style = base_style
+  if root_style.width.mode.is_fit()
+    root_style.width = types::percent_size(1.0)
+  if root_style.height.mode.is_fit()
+    root_style.height = types::fixed_size(theme.default_height)
+  root_style = root_style.with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+
+  ctx.open_row(root_style, id)
+
+  gutter_style = types::LayoutStyle().with_size(types::fixed_size(theme.gutter_width.max(28.0)), types::percent_size(1.0)).with_padding(types::Padding(6.0, 8.0, 10.0, 10.0)).with_bg(gbg).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  ctx.open_column(gutter_style, "#{id}__gutter")
+  ctx.add_text(gutter_text, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), types::TextStyle("", theme.font_size, true, types::TextAlignment::Right, 0, gtc))
+  ctx.close_container()
+
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(1.0), types::percent_size(1.0)).with_bg(bc))
+
+  ta_theme = ta::TextAreaTheme(bg, bg, color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), tc, gtc, cc, types::Padding(10.0, 10.0, 10.0, 10.0), 0.0, 0.0, theme.font_size, 320.0, theme.default_height)
+  changed = ta::text_area( mut ctx, "#{id}__area", mut editor_state, placeholder, types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(1.0)), ta_theme)
+
+  ctx.close_container()
+  changed

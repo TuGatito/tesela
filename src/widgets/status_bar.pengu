@@ -1,0 +1,44 @@
+-- Reusable immediate-mode StatusBar widget for desktop and web applications.
+
+realm status_bar
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for StatusBar.
+rune StatusBarTheme
+  bg: color::Color?
+  border_color: color::Color?
+  text_color: color::Color?
+  height: double
+  font_size: double
+  gap: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, text_color: color::Color? = none, height: double = 26.0, font_size: double = 12.0, gap: double = 14.0)
+    @bg = bg
+    @border_color = border_color
+    @text_color = text_color
+    @height = height
+    @font_size = font_size
+    @gap = gap
+
+-- Opens a compact bottom status bar row. Pair with `end_status_bar(mut ctx)`.
+begin_status_bar = ( mut ctx: tesela::InterfaceContext, id: string, base_style: types::LayoutStyle = types::LayoutStyle(), theme: StatusBarTheme = StatusBarTheme()) -> void
+  default_bg = color::Color(0.09, 0.11, 0.15, 1.0)
+  default_bc = color::Color(0.22, 0.27, 0.36, 1.0)
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+
+  bar_style = base_style.with_size(types::percent_size(1.0), types::fixed_size(theme.height)).with_padding(types::Padding(10.0, 10.0, 0.0, 0.0)).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(bar_style, id)
+
+-- Emits a text item inside a StatusBar.
+status_item = ( mut ctx: tesela::InterfaceContext, text: string, color_override: color::Color? = none, theme: StatusBarTheme = StatusBarTheme()) -> void
+  default_tc = color::Color(0.68, 0.75, 0.86, 1.0)
+  tc = if color_override.is_some() then color_override.value() else( if theme.text_color.is_some() then theme.text_color.value() else default_tc)
+  ctx.add_text(text, types::LayoutStyle(), types::TextStyle("", theme.font_size, false, types::TextAlignment::Left, 0, tc, true))
+
+-- Closes the StatusBar container opened by `begin_status_bar`.
+end_status_bar = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()

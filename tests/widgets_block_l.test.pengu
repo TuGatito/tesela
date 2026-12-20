@@ -1,0 +1,60 @@
+-- Tests for Bloque L pro editor widgets: code_editor, property_inspector,
+-- and status_bar.
+
+realm widgets_block_l_test
+
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/text_area" as ta
+invoke "../src/widgets/code_editor" as ce_w
+invoke "../src/widgets/property_inspector" as pi_w
+invoke "../src/widgets/status_bar" as sb_w
+invoke "../src/widgets/number_input" as num_w
+
+test_code_editor_gutter_and_lines = -> void
+  test::is_true(ce_w::count_lines("") == 1, "empty text has 1 line")
+  test::is_true(ce_w::count_lines("a\nb\nc") == 3, "3 lines counted accurately")
+
+  mut ctx = tesela::InterfaceContext()
+  mut st = ta::TextAreaState("line 1\nline 2\nline 3")
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(500.0), types::fit_size()), "root")
+  ce_w::code_editor( mut ctx, "ed", mut st)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  g_r = ctx.node_rect("ed__gutter").value()
+  a_r = ctx.node_rect("ed__area").value()
+  test::is_true(g_r.width >= 40.0, "code_editor gutter rendered")
+  test::is_true(a_r.x > g_r.x + g_r.width, "code_editor area placed right of gutter")
+
+test_property_inspector_and_status_bar = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut pos_x = num_w::NumberInputState(120.0, 0)
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)).with_gap(8.0), "root")
+
+  pi_w::begin_inspector( mut ctx, "insp", "Node Properties")
+  pi_w::begin_property_row( mut ctx, "Position X")
+  num_w::number_input( mut ctx, "px", mut pos_x)
+  pi_w::end_property_row( mut ctx)
+  pi_w::end_inspector( mut ctx)
+
+  sb_w::begin_status_bar( mut ctx, "sb")
+  sb_w::status_item( mut ctx, "Zoom: 100%")
+  sb_w::status_item( mut ctx, "Nodes: 3")
+  sb_w::end_status_bar( mut ctx)
+
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("insp__header").is_some(), "inspector header rendered")
+  test::is_true(ctx.node_rect("insp__body").is_some(), "inspector body rendered")
+  test::is_true(ctx.node_rect("sb").value().height >= 26.0, "status_bar rendered")
+
+main = -> void
+  test_code_editor_gutter_and_lines()
+  test_property_inspector_and_status_bar()
