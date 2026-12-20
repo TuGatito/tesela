@@ -1,0 +1,60 @@
+-- Reusable immediate-mode ConfirmDialog built on Tesela's Modal and Button.
+
+realm confirm_dialog
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./modal" as mdl
+invoke "./button" as btn
+
+-- Outcome returned by `confirm_dialog` on each frame.
+omen ConfirmResult
+  None
+  Confirmed
+  Cancelled
+
+enchanting ConfirmResult
+  is_confirmed = -> bool
+    match @
+      when ConfirmResult::Confirmed then true
+      else
+        false
+
+  is_cancelled = -> bool
+    match @
+      when ConfirmResult::Cancelled then true
+      else
+        false
+
+-- Declares a confirmation modal dialog with Cancel and Confirm buttons.
+-- Sets `is_open = false` and returns `ConfirmResult::Confirmed` or `Cancelled`
+-- when either action is clicked (or the modal close button is pressed).
+confirm_dialog = ( mut ctx: tesela::InterfaceContext, id: string, title: string, message: string, mut is_open: bool, confirm_label: string = "Confirm", cancel_label: string = "Cancel", destructive: bool = false) -> ConfirmResult
+  if not is_open
+    return ConfirmResult::None
+
+  confirm_id = "#{id}__confirm"
+  cancel_id = "#{id}__cancel"
+
+  mut result = ConfirmResult::None
+  if not mdl::begin_modal( mut ctx, id, title, mut is_open)
+    return ConfirmResult::Cancelled
+
+  msg_cfg = types::TextStyle("", 15.0, true, types::TextAlignment::Left, 0, color::Color(0.86, 0.90, 0.96, 1.0))
+  ctx.add_text(message, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()), msg_cfg)
+
+  btn_row = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(10.0).with_padding(types::Padding(0.0, 0.0, 8.0, 0.0)).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center)
+  ctx.open_row(btn_row)
+  if btn::button( mut ctx, cancel_id, cancel_label)
+    is_open = false
+    result = ConfirmResult::Cancelled
+
+  confirm_theme = if destructive then btn::ButtonTheme(color::Color(0.70, 0.20, 0.22, 1.0), color::Color(0.82, 0.26, 0.28, 1.0), color::Color(0.56, 0.16, 0.18, 1.0), color::Color(0.90, 0.40, 0.42, 1.0)) else btn::ButtonTheme(color::Color(0.20, 0.48, 0.86, 1.0), color::Color(0.26, 0.56, 0.96, 1.0), color::Color(0.16, 0.38, 0.70, 1.0), color::Color(0.45, 0.72, 1.0, 1.0))
+  if btn::button( mut ctx, confirm_id, confirm_label, types::LayoutStyle(), confirm_theme)
+    is_open = false
+    result = ConfirmResult::Confirmed
+  ctx.close_container()
+
+  mdl::end_modal( mut ctx)
+  result

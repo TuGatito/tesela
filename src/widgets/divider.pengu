@@ -1,0 +1,27 @@
+-- Reusable immediate-mode Divider and Spacer layout helpers built on Tesela.
+
+realm divider
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Declares a horizontal divider line with an optional centered text label.
+divider = ( mut ctx: tesela::InterfaceContext, label: string = "", line_color: color::Color = color::Color(0.24, 0.30, 0.40, 1.0), text_color: color::Color = color::Color(0.58, 0.65, 0.76, 1.0), font_size: double = 12.0, thickness: double = 1.0, id: string = "") -> void
+  if label.is_empty()
+    ctx.add_box(types::LayoutStyle().with_size(types::percent_size(1.0), types::fixed_size(thickness)).with_bg(line_color), id)
+    return
+
+  ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_gap(10.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center), id)
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(thickness)).with_bg(line_color))
+  ctx.add_text(label, types::LayoutStyle(), types::TextStyle("", font_size, false, types::TextAlignment::Center, 0, text_color, true))
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(thickness)).with_bg(line_color))
+  ctx.close_container()
+
+-- Declares a vertical divider line between sibling items in a Row.
+vertical_divider = ( mut ctx: tesela::InterfaceContext, height: types::Size = types::percent_size(1.0), line_color: color::Color = color::Color(0.24, 0.30, 0.40, 1.0), thickness: double = 1.0, id: string = "") -> void
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(thickness), height).with_bg(line_color), id)
+
+-- Declares a flexible empty spacer that pushes sibling items apart.
+spacer = ( mut ctx: tesela::InterfaceContext, weight: double = 1.0) -> void
+  ctx.add_box(types::LayoutStyle().with_size(types::grow_size(weight), types::grow_size(weight)))

@@ -1,0 +1,57 @@
+-- Reusable immediate-mode ProgressBar widget (determinate and indeterminate).
+
+realm progress_bar
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Visual theme configuration for ProgressBar.
+rune ProgressBarTheme
+  track_bg: color::Color?
+  fill_bg: color::Color?
+  text_color: color::Color?
+  height: double
+  corner_radius: double
+  font_size: double
+  gap: double
+
+  constructor(track_bg: color::Color? = none, fill_bg: color::Color? = none, text_color: color::Color? = none, height: double = 10.0, corner_radius: double = 5.0, font_size: double = 13.0, gap: double = 8.0)
+    @track_bg = track_bg
+    @fill_bg = fill_bg
+    @text_color = text_color
+    @height = height
+    @corner_radius = corner_radius
+    @font_size = font_size
+    @gap = gap
+
+-- Declares a determinate horizontal progress bar with `progress` in `[0.0, 1.0]`.
+progress_bar = ( mut ctx: tesela::InterfaceContext, id: string, progress: double, show_label: bool = false, base_style: types::LayoutStyle = types::LayoutStyle(), theme: ProgressBarTheme = ProgressBarTheme()) -> void
+  clamped = progress.clamp(0.0, 1.0)
+  default_track = color::Color(0.16, 0.20, 0.27, 1.0)
+  default_fill = color::Color(0.26, 0.56, 0.96, 1.0)
+  default_txt = color::Color(0.88, 0.92, 0.98, 1.0)
+
+  tbg = if theme.track_bg.is_some() then theme.track_bg.value() else default_track
+  fbg = if theme.fill_bg.is_some() then theme.fill_bg.value() else default_fill
+  tc = if theme.text_color.is_some() then theme.text_color.value() else default_txt
+
+  mut row_style = base_style.with_gap(theme.gap).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  if row_style.width.mode.is_fit()
+    row_style.width = types::percent_size(1.0)
+
+  bar_h = theme.height.max(4.0)
+  track_style = types::LayoutStyle().with_size(types::grow_size(1.0), types::fixed_size(bar_h)).with_bg(tbg).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+  fill_style = types::LayoutStyle().with_size(types::percent_size(clamped), types::percent_size(1.0)).with_bg(fbg).with_radius(theme.corner_radius)
+
+  ctx.open_row(row_style, id)
+  ctx.open_row(track_style, "#{id}__track")
+  if clamped > 0.0
+    ctx.add_box(fill_style, "#{id}__fill")
+  ctx.close_container()
+  if show_label
+    pct = math::round(clamped * 100.0).to_int().value()
+    ctx.add_text("#{pct}%", types::LayoutStyle().with_size(types::fixed_size(40.0), types::fit_size()), types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, tc, true))
+  ctx.close_container()

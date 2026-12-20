@@ -1,0 +1,105 @@
+-- Tests for Bloque E progress, empty states, and visual feedback widgets:
+-- progress_bar, skeleton, spinner, divider, empty_state, and confirm_dialog.
+
+realm widgets_block_e_test
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/widgets/progress_bar" as pb_w
+invoke "../src/widgets/skeleton" as sk_w
+invoke "../src/widgets/divider" as div_w
+invoke "../src/widgets/empty_state" as es_w
+invoke "../src/widgets/confirm_dialog" as cd_w
+
+test_progress_bar_skeleton_and_divider = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(300.0), types::fit_size()).with_gap(8.0), "root")
+  pb_w::progress_bar( mut ctx, "pb", 0.5, true)
+  sk_w::skeleton( mut ctx, "sk", types::percent_size(1.0), 20.0, 6.0, 0.5)
+  sk_w::spinner( mut ctx, "sp", "Loading...", 0.25)
+  div_w::divider( mut ctx, "OR")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  pb_tr = ctx.node_rect("pb__track").value()
+  pb_fl = ctx.node_rect("pb__fill").value()
+  test::is_true((pb_fl.width - pb_tr.width * 0.5).abs() < 1.0, "progress bar fill is 50% of track")
+  test::is_true(ctx.node_rect("sk").value().height >= 20.0, "skeleton has requested height")
+  test::is_true(ctx.node_rect("sp").is_some(), "spinner rendered")
+
+test_empty_state_action = -> void
+  mut ctx = tesela::InterfaceContext()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  es_w::empty_state( mut ctx, "es", "No items", "Create your first item", "Create")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ar = ctx.node_rect("es__action").value()
+  ax = ar.x + ar.width * 0.5
+  ay = ar.y + ar.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(ax, ay), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  es_w::empty_state( mut ctx, "es", "No items", "Create your first item", "Create")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0), types::FrameInput(types::Point(ax, ay), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  es_w::empty_state( mut ctx, "es", "No items", "Create your first item", "Create")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(400.0, 300.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::fixed_size(320.0), types::fit_size()), "root")
+  clicked = es_w::empty_state( mut ctx, "es", "No items", "Create your first item", "Create")
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(clicked, "empty_state action button clicked")
+
+test_confirm_dialog_confirm = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut open: bool = true
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  cd_w::confirm_dialog( mut ctx, "del_dlg", "Delete?", "Are you sure?", mut open, "Delete", "Cancel", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  cr = ctx.node_rect("del_dlg__confirm").value()
+  cx = cr.x + cr.width * 0.5
+  cy = cr.y + cr.height * 0.5
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(cx, cy), true, true, false))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  cd_w::confirm_dialog( mut ctx, "del_dlg", "Delete?", "Are you sure?", mut open, "Delete", "Cancel", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0), types::FrameInput(types::Point(cx, cy), false, false, true))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  cd_w::confirm_dialog( mut ctx, "del_dlg", "Delete?", "Are you sure?", mut open, "Delete", "Cancel", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(600.0, 400.0))
+  ctx.open_column(types::LayoutStyle().with_size(types::grow_size(1.0), types::grow_size(1.0)), "root")
+  res = cd_w::confirm_dialog( mut ctx, "del_dlg", "Delete?", "Are you sure?", mut open, "Delete", "Cancel", true)
+  ctx.close_container()
+  ctx.finish_frame()
+
+  test::is_true(res.is_confirmed(), "confirm_dialog returned Confirmed")
+  test::is_false(open, "confirm_dialog closed after confirmation")
+
+main = -> void
+  test_progress_bar_skeleton_and_divider()
+  test_empty_state_action()
+  test_confirm_dialog_confirm()

@@ -1,0 +1,58 @@
+-- Reusable immediate-mode EmptyState placeholder view for tables and lists.
+
+realm empty_state
+
+invoke "std/color"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./button" as btn
+
+-- Visual theme configuration for EmptyState.
+rune EmptyStateTheme
+  bg: color::Color?
+  border_color: color::Color?
+  title_color: color::Color?
+  desc_color: color::Color?
+  padding: types::Padding
+  corner_radius: double
+  title_font_size: double
+  desc_font_size: double
+  gap: double
+
+  constructor(bg: color::Color? = none, border_color: color::Color? = none, title_color: color::Color? = none, desc_color: color::Color? = none, padding: types::Padding = types::Padding(28.0, 28.0, 32.0, 32.0), corner_radius: double = 8.0, title_font_size: double = 18.0, desc_font_size: double = 14.0, gap: double = 10.0)
+    @bg = bg
+    @border_color = border_color
+    @title_color = title_color
+    @desc_color = desc_color
+    @padding = padding
+    @corner_radius = corner_radius
+    @title_font_size = title_font_size
+    @desc_font_size = desc_font_size
+    @gap = gap
+
+-- Declares a centered empty-state panel with an optional primary action button.
+-- Returns true on the frame the action button was clicked.
+empty_state = ( mut ctx: tesela::InterfaceContext, id: string, title: string, description: string = "", action_label: string = "", base_style: types::LayoutStyle = types::LayoutStyle(), theme: EmptyStateTheme = EmptyStateTheme()) -> bool
+  default_bg = color::Color(0.11, 0.14, 0.19, 1.0)
+  default_bc = color::Color(0.24, 0.30, 0.40, 1.0)
+  default_tc = color::Color(0.92, 0.95, 1.0, 1.0)
+  default_dc = color::Color(0.62, 0.70, 0.82, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+  tc = if theme.title_color.is_some() then theme.title_color.value() else default_tc
+  dc = if theme.desc_color.is_some() then theme.desc_color.value() else default_dc
+
+  mut panel_style = base_style.with_padding(theme.padding).with_gap(theme.gap).with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center)
+  if panel_style.width.mode.is_fit()
+    panel_style.width = types::percent_size(1.0)
+
+  mut clicked: bool = false
+  ctx.open_column(panel_style, id)
+  ctx.add_text(title, types::LayoutStyle(), types::TextStyle("", theme.title_font_size, true, types::TextAlignment::Center, 0, tc))
+  if not description.is_empty()
+    ctx.add_text(description, types::LayoutStyle(), types::TextStyle("", theme.desc_font_size, true, types::TextAlignment::Center, 0, dc))
+  if not action_label.is_empty()
+    clicked = btn::button( mut ctx, "#{id}__action", action_label)
+  ctx.close_container()
+  clicked
