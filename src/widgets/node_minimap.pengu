@@ -1,0 +1,75 @@
+-- Reusable immediate-mode NodeMinimap overview widget for large node graphs.
+
+realm node_minimap
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./node_canvas" as nc
+invoke "./graph_node" as gn
+
+-- Declares a scaled minimap overlay in the bottom-right corner of the canvas
+-- showing node rectangles and the active selection highlight.
+node_minimap = ( mut ctx: tesela::InterfaceContext, id: string, canvas_state: nc::NodeCanvasState, canvas_rect: types::Rect, nodes: vector<gn::GraphNodeData>, selected_node_id: string = "", width: double = 180.0, height: double = 110.0) -> void
+  if #nodes == 0
+    return
+
+  mut min_x: double = nodes[0].x
+  mut min_y: double = nodes[0].y
+  mut max_x: double = nodes[0].x + nodes[0].width
+  mut max_y: double = nodes[0].y + 100.0
+
+  mut i: size_t = 0
+  while i < #nodes
+    n = nodes[i]
+    if n.x < min_x
+      min_x = n.x
+    if n.y < min_y
+      min_y = n.y
+    if n.x + n.width > max_x
+      max_x = n.x + n.width
+    if n.y + 100.0 > max_y
+      max_y = n.y + 100.0
+    i += 1
+
+  pad: double = 60.0
+  min_x -= pad
+  min_y -= pad
+  max_x += pad
+  max_y += pad
+  span_w = (max_x - min_x).max(1.0)
+  span_h = (max_y - min_y).max(1.0)
+  sx = (width - 12.0) / span_w
+  sy = (height - 12.0) / span_h
+  scale = sx.min(sy)
+
+  map_style = types::LayoutStyle().with_size(types::fixed_size(width), types::fixed_size(height)).with_bg(color::Color(0.06, 0.08, 0.11, 0.88)).with_border(color::Color(0.26, 0.32, 0.42, 1.0), 1.0).with_radius(6.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_position(types::PositionType::Absolute, types::InsetEdges( none, 12.0, none, 12.0))
+  ctx.open_column(map_style, id)
+
+  i = 0
+  while i < #nodes
+    n = nodes[i]
+    rx = 6.0 + (n.x - min_x) * scale
+    ry = 6.0 + (n.y - min_y) * scale
+    rw = (n.width * scale).max(6.0)
+    rh = (72.0 * scale).max(4.0)
+    is_sel = not selected_node_id.is_empty() and selected_node_id == n.node_id
+    node_col = if n.header_color.is_some() then n.header_color.value() else color::Color(0.22, 0.34, 0.54, 1.0)
+    col = if is_sel then color::Color(0.95, 0.78, 0.28, 1.0) else node_col
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(rw), types::fixed_size(rh)).with_bg(col).with_radius(2.0).with_position(types::PositionType::Absolute, types::InsetEdges(rx, none, ry, none)))
+    i += 1
+
+  -- Current viewport frame
+  z = canvas_state.zoom.max(0.1)
+  vp_wx = -canvas_state.pan_x / z
+  vp_wy = -canvas_state.pan_y / z
+  vp_ww = canvas_rect.width / z
+  vp_wh = canvas_rect.height / z
+  vx = 6.0 + (vp_wx - min_x) * scale
+  vy = 6.0 + (vp_wy - min_y) * scale
+  vw = (vp_ww * scale).max(8.0)
+  vh = (vp_wh * scale).max(8.0)
+  ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(vw), types::fixed_size(vh)).with_border(color::Color(0.85, 0.90, 1.0, 0.7), 1.0).with_position(types::PositionType::Absolute, types::InsetEdges(vx, none, vy, none)), "#{id}__viewport")
+
+  ctx.close_container()

@@ -1,0 +1,114 @@
+-- Reusable immediate-mode NodeCanvas (pan, zoom, grid background, world/screen
+-- coordinate mapping) for node-graph editors like ComfyUI and Unreal Blueprints.
+
+realm node_canvas
+
+invoke "std/color"
+invoke "std/double"
+invoke "std/math"
+invoke "../lib" as tesela
+invoke "../types" as types
+
+-- Retained camera state (pan offset in screen pixels + zoom factor).
+rune NodeCanvasState
+  pan_x: double
+  pan_y: double
+  zoom: double
+  min_zoom: double
+  max_zoom: double
+
+  constructor(pan_x: double = 0.0, pan_y: double = 0.0, zoom: double = 1.0, min_zoom: double = 0.25, max_zoom: double = 2.5)
+    lo = min_zoom.min(max_zoom).max(0.1)
+    hi = min_zoom.max(max_zoom).max(lo)
+    @pan_x = pan_x
+    @pan_y = pan_y
+    @min_zoom = lo
+    @max_zoom = hi
+    @zoom = zoom.clamp(lo, hi)
+
+-- Visual theme configuration for NodeCanvas.
+rune NodeCanvasTheme
+  bg: color::Color?
+  grid_color: color::Color?
+  border_color: color::Color?
+  grid_spacing: double
+  corner_radius: double
+
+  constructor(bg: color::Color? = none, grid_color: color::Color? = none, border_color: color::Color? = none, grid_spacing: double = 32.0, corner_radius: double = 8.0)
+    @bg = bg
+    @grid_color = grid_color
+    @border_color = border_color
+    @grid_spacing = grid_spacing
+    @corner_radius = corner_radius
+
+-- Converts a logical screen point into graph world coordinates.
+screen_to_world = (state: NodeCanvasState, canvas_rect: types::Rect, screen_pt: types::Point) -> types::Point
+  z = state.zoom.max(0.1)
+  wx = (screen_pt.x - canvas_rect.x - state.pan_x) / z
+  wy = (screen_pt.y - canvas_rect.y - state.pan_y) / z
+  types::Point(wx, wy)
+
+-- Converts a graph world point into logical screen coordinates.
+world_to_screen = (state: NodeCanvasState, canvas_rect: types::Rect, world_pt: types::Point) -> types::Point
+  sx = canvas_rect.x + state.pan_x + world_pt.x * state.zoom
+  sy = canvas_rect.y + state.pan_y + world_pt.y * state.zoom
+  types::Point(sx, sy)
+
+-- Opens a clipped node-graph canvas supporting wheel zoom and background pan.
+-- Returns the canvas Rect from the previous frame (or viewport-sized default).
+-- Pair with `end_node_canvas(mut ctx)`.
+begin_node_canvas = ( mut ctx: tesela::InterfaceContext, id: string, mut state: NodeCanvasState, base_style: types::LayoutStyle = types::LayoutStyle(), theme: NodeCanvasTheme = NodeCanvasTheme()) -> types::Rect
+  st = ctx.interaction_state(id)
+  fin = ctx.current_input()
+  prev_opt = ctx.node_rect(id)
+  canvas_rect = if prev_opt.is_some() then prev_opt.value() else types::Rect(0.0, 0.0, 800.0, 600.0)
+
+  -- Zoom around pointer when scrolling over the canvas.
+  if st.hovered and fin.wheel_delta.y.abs() > 0.0001
+    old_z = state.zoom.max(0.1)
+    zoom_factor = if fin.wheel_delta.y < 0.0 then 1.12 else 0.892857
+    new_z = (old_z * zoom_factor).clamp(state.min_zoom, state.max_zoom)
+    if(new_z - old_z).abs() > 0.0001
+      anchor_w = screen_to_world(state, canvas_rect, fin.pointer_position)
+      state.zoom = new_z
+      state.pan_x = fin.pointer_position.x - canvas_rect.x - anchor_w.x * new_z
+      state.pan_y = fin.pointer_position.y - canvas_rect.y - anchor_w.y * new_z
+
+  default_bg = color::Color(0.07, 0.08, 0.11, 1.0)
+  default_grid = color::Color(0.14, 0.16, 0.22, 1.0)
+  default_bc = color::Color(0.24, 0.29, 0.38, 1.0)
+
+  bg = if theme.bg.is_some() then theme.bg.value() else default_bg
+  gc = if theme.grid_color.is_some() then theme.grid_color.value() else default_grid
+  bc = if theme.border_color.is_some() then theme.border_color.value() else default_bc
+
+  mut c_style = base_style
+  if c_style.width.mode.is_fit()
+    c_style.width = types::grow_size(1.0)
+  if c_style.height.mode.is_fit()
+    c_style.height = types::grow_size(1.0)
+  c_style = c_style.with_bg(bg).with_border(bc, 1.0).with_radius(theme.corner_radius).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
+
+  ctx.open_column(c_style, id, types::NodeOptions(id, false, false, true))
+
+  -- Draw scaled grid lines inside canvas clip rect.
+  step = (theme.grid_spacing * state.zoom).max(12.0)
+  if prev_opt.is_some() and canvas_rect.width > 0.0 and canvas_rect.height > 0.0
+    start_x_off = state.pan_x - math::floor(state.pan_x / step) * step
+    start_y_off = state.pan_y - math::floor(state.pan_y / step) * step
+
+    mut gx = canvas_rect.x + start_x_off
+    while gx < canvas_rect.x + canvas_rect.width
+      ctx.emit_line(types::Point(gx, canvas_rect.y), types::Point(gx, canvas_rect.y + canvas_rect.height), gc, 1.0, canvas_rect)
+      gx += step
+
+    mut gy = canvas_rect.y + start_y_off
+    while gy < canvas_rect.y + canvas_rect.height
+      ctx.emit_line(types::Point(canvas_rect.x, gy), types::Point(canvas_rect.x + canvas_rect.width, gy), gc, 1.0, canvas_rect)
+      gy += step
+
+  canvas_rect
+
+-- Closes the node canvas container opened by `begin_node_canvas`.
+end_node_canvas = ( mut ctx: tesela::InterfaceContext) -> void
+  ctx.close_container()

@@ -1,0 +1,315 @@
+-- Reusable immediate-mode GraphNode, typed Pin, and Bezier Wire primitives
+-- for ComfyUI / Unreal Blueprints style node editors.
+
+realm graph_node
+
+invoke "std/color"
+invoke "std/double"
+invoke "../lib" as tesela
+invoke "../types" as types
+invoke "./node_canvas" as nc
+
+-- Typed port category for visual color-coding and connection validation.
+omen PinKind
+  Exec
+  Number
+  Text
+  Bool
+  Image
+  Any
+
+enchanting PinKind
+  is_exec = -> bool
+    match @
+      when PinKind::Exec then true
+      else
+        false
+
+  is_any = -> bool
+    match @
+      when PinKind::Any then true
+      else
+        false
+
+  matches = (other: PinKind) -> bool
+    if @is_any() or other.is_any()
+      return( not @is_exec()) and( not other.is_exec())
+    match @
+      when PinKind::Exec then other.is_exec()
+      when PinKind::Number then match other
+        when PinKind::Number then true
+        else
+          false
+      when PinKind::Text then match other
+        when PinKind::Text then true
+        else
+          false
+      when PinKind::Bool then match other
+        when PinKind::Bool then true
+        else
+          false
+      when PinKind::Image then match other
+        when PinKind::Image then true
+        else
+          false
+      when PinKind::Any then true
+
+-- Returns the semantic color used for a pin and its connected wires.
+pin_color = (kind: PinKind) -> color::Color
+  match kind
+    when PinKind::Exec then color::Color(0.95, 0.97, 1.0, 1.0)
+    when PinKind::Number then color::Color(0.32, 0.80, 0.52, 1.0)
+    when PinKind::Text then color::Color(0.92, 0.56, 0.78, 1.0)
+    when PinKind::Bool then color::Color(0.92, 0.34, 0.34, 1.0)
+    when PinKind::Image then color::Color(0.38, 0.64, 0.98, 1.0)
+    when PinKind::Any then color::Color(0.76, 0.80, 0.88, 1.0)
+
+-- Returns true if an output pin of `from_kind` can connect to an input pin of `to_kind`.
+can_connect = (from_kind: PinKind, to_kind: PinKind) -> bool
+  from_kind.matches(to_kind)
+
+-- Port definition attached to a GraphNodeData.
+rune PinDef
+  pin_id: string
+  label: string
+  kind: PinKind
+
+  constructor(pin_id: string, label: string, kind: PinKind = PinKind::Any)
+    @pin_id = pin_id
+    @label = label
+    @kind = kind
+
+-- Caller-owned node model stored inside a graph editor.
+rune GraphNodeData
+  node_id: string
+  title: string
+  header_color: color::Color?
+  x: double
+  y: double
+  width: double
+  collapsed: bool
+  inputs: vector<PinDef>
+  outputs: vector<PinDef>
+
+  constructor(node_id: string, title: string, x: double = 0.0, y: double = 0.0, width: double = 190.0, header_color: color::Color? = none, collapsed: bool = false, inputs: vector<PinDef> = [], outputs: vector<PinDef> = [])
+    @node_id = node_id
+    @title = title
+    @header_color = header_color
+    @x = x
+    @y = y
+    @width = width
+    @collapsed = collapsed
+    @inputs = inputs
+    @outputs = outputs
+
+-- Directed wire connecting an output pin on `from_node` to an input pin on `to_node`.
+rune GraphLink
+  link_id: string
+  from_node: string
+  from_pin: string
+  to_node: string
+  to_pin: string
+  kind: PinKind
+
+  constructor(link_id: string, from_node: string, from_pin: string, to_node: string, to_pin: string, kind: PinKind = PinKind::Any)
+    @link_id = link_id
+    @from_node = from_node
+    @from_pin = from_pin
+    @to_node = to_node
+    @to_pin = to_pin
+    @kind = kind
+
+-- Retained interaction state for selection, node dragging, and wire creation.
+rune NodeGraphState
+  selected_node_id: string
+  dragging_node_id: string
+  drag_offset_x: double
+  drag_offset_y: double
+  pending_from_node: string
+  pending_from_pin: string
+  pending_kind: PinKind
+  pending_is_output: bool
+
+  constructor()
+    @selected_node_id = ""
+    @dragging_node_id = ""
+    @drag_offset_x = 0.0
+    @drag_offset_y = 0.0
+    @pending_from_node = ""
+    @pending_from_pin = ""
+    @pending_kind = PinKind::Any
+    @pending_is_output = true
+
+-- Helper returning true if an identical link already exists.
+graph_link_exists = (links: vector<GraphLink>, from_node: string, from_pin: string, to_node: string, to_pin: string) -> bool
+  mut i: size_t = 0
+  while i < #links
+    l = links[i]
+    if l.from_node == from_node and l.from_pin == from_pin and l.to_node == to_node and l.to_pin == to_pin
+      return true
+    i += 1
+  false
+
+-- Renders a draggable graph node card inside an open `node_canvas`.
+-- Updates `node.x`/`node.y`, `node.collapsed`, `graph_state`, and appends a
+-- new `GraphLink` to `links` when two compatible pins are clicked/connected.
+-- Returns true if the graph topology or node position changed this frame.
+draw_graph_node = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCanvasState, canvas_rect: types::Rect, mut node: GraphNodeData, mut graph_state: NodeGraphState, mut links: vector<GraphLink>) -> bool
+  mut changed: bool = false
+  fin = ctx.current_input()
+  hdr_id = "#{node.node_id}__header"
+  col_id = "#{node.node_id}__collapse"
+
+  if ctx.interaction_state(col_id).clicked
+    node.collapsed = not node.collapsed
+    changed = true
+
+  hdr_st = ctx.interaction_state(hdr_id)
+  if hdr_st.pressed
+    graph_state.selected_node_id = node.node_id
+    graph_state.dragging_node_id = node.node_id
+    world_ptr = nc::screen_to_world(canvas_state, canvas_rect, fin.pointer_position)
+    graph_state.drag_offset_x = world_ptr.x - node.x
+    graph_state.drag_offset_y = world_ptr.y - node.y
+
+  if graph_state.dragging_node_id == node.node_id
+    if fin.pointer_down
+      world_ptr = nc::screen_to_world(canvas_state, canvas_rect, fin.pointer_position)
+      nx = world_ptr.x - graph_state.drag_offset_x
+      ny = world_ptr.y - graph_state.drag_offset_y
+      if(nx - node.x).abs() > 0.01 or(ny - node.y).abs() > 0.01
+        node.x = nx
+        node.y = ny
+        changed = true
+    else
+      graph_state.dragging_node_id = ""
+
+  -- Handle pin clicks to start or complete a wire link.
+  mut pi: size_t = 0
+  while pi < #node.inputs
+    pin = node.inputs[pi]
+    pid = "#{node.node_id}__in_#{pin.pin_id}"
+    if ctx.interaction_state(pid).clicked
+      if not graph_state.pending_from_node.is_empty() and graph_state.pending_is_output and graph_state.pending_from_node != node.node_id
+        if can_connect(graph_state.pending_kind, pin.kind) and not graph_link_exists(links, graph_state.pending_from_node, graph_state.pending_from_pin, node.node_id, pin.pin_id)
+          lid = "#{graph_state.pending_from_node}:#{graph_state.pending_from_pin}->#{node.node_id}:#{pin.pin_id}"
+          links.push(GraphLink(lid, graph_state.pending_from_node, graph_state.pending_from_pin, node.node_id, pin.pin_id, graph_state.pending_kind))
+          changed = true
+        graph_state.pending_from_node = ""
+        graph_state.pending_from_pin = ""
+      else
+        graph_state.pending_from_node = node.node_id
+        graph_state.pending_from_pin = pin.pin_id
+        graph_state.pending_kind = pin.kind
+        graph_state.pending_is_output = false
+    pi += 1
+
+  pi = 0
+  while pi < #node.outputs
+    pin = node.outputs[pi]
+    pid = "#{node.node_id}__out_#{pin.pin_id}"
+    if ctx.interaction_state(pid).clicked
+      if not graph_state.pending_from_node.is_empty() and not graph_state.pending_is_output and graph_state.pending_from_node != node.node_id
+        if can_connect(pin.kind, graph_state.pending_kind) and not graph_link_exists(links, node.node_id, pin.pin_id, graph_state.pending_from_node, graph_state.pending_from_pin)
+          lid = "#{node.node_id}:#{pin.pin_id}->#{graph_state.pending_from_node}:#{graph_state.pending_from_pin}"
+          links.push(GraphLink(lid, node.node_id, pin.pin_id, graph_state.pending_from_node, graph_state.pending_from_pin, pin.kind))
+          changed = true
+        graph_state.pending_from_node = ""
+        graph_state.pending_from_pin = ""
+      else
+        graph_state.pending_from_node = node.node_id
+        graph_state.pending_from_pin = pin.pin_id
+        graph_state.pending_kind = pin.kind
+        graph_state.pending_is_output = true
+    pi += 1
+
+  z = canvas_state.zoom.max(0.1)
+  local_x = canvas_state.pan_x + node.x * z
+  local_y = canvas_state.pan_y + node.y * z
+  node_w = (node.width * z).max(80.0)
+  is_sel = graph_state.selected_node_id == node.node_id
+  bc = if is_sel then color::Color(0.95, 0.78, 0.28, 1.0) else color::Color(0.28, 0.34, 0.44, 1.0)
+  body_bg = color::Color(0.12, 0.14, 0.19, 0.96)
+  pin_sz = (12.0 * z).max(8.0)
+  font_sz = (13.0 * z).max(9.0)
+
+  node_style = types::LayoutStyle().with_size(types::fixed_size(node_w), types::fit_size()).with_bg(body_bg).with_border(bc, if is_sel then 2.0 else 1.0).with_radius((8.0 * z).max(4.0)).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden).with_position(types::PositionType::Absolute, types::InsetEdges(local_x, none, local_y, none))
+  ctx.open_column(node_style, node.node_id)
+
+  -- Colored header bar
+  hdr_col = if node.header_color.is_some() then node.header_color.value() else color::Color(0.22, 0.34, 0.54, 1.0)
+  hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(8.0 * z, 8.0 * z, 6.0 * z, 6.0 * z)).with_gap(6.0 * z).with_bg(hdr_col).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center)
+  ctx.open_row(hdr_style, hdr_id, types::NodeOptions(hdr_id, true, true, true))
+  col_style = types::LayoutStyle().with_padding(types::Padding(4.0, 4.0, 1.0, 1.0)).with_radius(3.0)
+  ctx.open_row(col_style, col_id, types::NodeOptions(col_id, true, true, true))
+  ctx.add_text( if node.collapsed then ">" else "v", types::LayoutStyle(), types::TextStyle("", font_sz, false, types::TextAlignment::Center, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
+  ctx.close_container()
+  ctx.add_text(node.title, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", font_sz, false, types::TextAlignment::Left, 0, color::Color(0.98, 0.99, 1.0, 1.0), true))
+  ctx.close_container()
+
+  if not node.collapsed
+    body_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(6.0 * z, 6.0 * z, 8.0 * z, 8.0 * z)).with_gap(6.0 * z)
+    ctx.open_column(body_style)
+    mut row_count: size_t = if #node.inputs > #node.outputs then #node.inputs else #node.outputs
+    mut r: size_t = 0
+    while r < row_count
+      ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
+
+      if r < #node.inputs
+        ip = node.inputs[r]
+        ipid = "#{node.node_id}__in_#{ip.pin_id}"
+        ipc = pin_color(ip.kind)
+        ctx.open_row(types::LayoutStyle().with_gap(5.0 * z).with_alignment(types::MainAxisAlignment::Start, types::CrossAxisAlignment::Center))
+        ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(pin_sz), types::fixed_size(pin_sz)).with_bg(ipc).with_radius(pin_sz * 0.5), ipid, types::NodeOptions(ipid, true, true, true))
+        ctx.add_text(ip.label, types::LayoutStyle(), types::TextStyle("", font_sz - 1.0, false, types::TextAlignment::Left, 0, color::Color(0.84, 0.88, 0.96, 1.0), true))
+        ctx.close_container()
+      else
+        ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(1.0), types::fixed_size(1.0)))
+
+      if r < #node.outputs
+        op = node.outputs[r]
+        opid = "#{node.node_id}__out_#{op.pin_id}"
+        opc = pin_color(op.kind)
+        ctx.open_row(types::LayoutStyle().with_gap(5.0 * z).with_alignment(types::MainAxisAlignment::End, types::CrossAxisAlignment::Center))
+        ctx.add_text(op.label, types::LayoutStyle(), types::TextStyle("", font_sz - 1.0, false, types::TextAlignment::Right, 0, color::Color(0.84, 0.88, 0.96, 1.0), true))
+        ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(pin_sz), types::fixed_size(pin_sz)).with_bg(opc).with_radius(pin_sz * 0.5), opid, types::NodeOptions(opid, true, true, true))
+        ctx.close_container()
+
+      ctx.close_container()
+      r += 1
+    ctx.close_container()
+
+  ctx.close_container()
+  changed
+
+private rect_center = (r: types::Rect) -> types::Point
+  types::Point(r.x + r.width * 0.5, r.y + r.height * 0.5)
+
+-- Emits smooth cubic Bezier curves for all connected links (plus a live
+-- preview curve when a pending pin connection is active).
+draw_node_wires = ( mut ctx: tesela::InterfaceContext, links: vector<GraphLink>, graph_state: NodeGraphState, clip_rect: types::Rect, thickness: double = 2.5, segments: size_t = 18) -> void
+  mut i: size_t = 0
+  while i < #links
+    lnk = links[i]
+    from_opt = ctx.node_rect("#{lnk.from_node}__out_#{lnk.from_pin}")
+    to_opt = ctx.node_rect("#{lnk.to_node}__in_#{lnk.to_pin}")
+    if from_opt.is_some() and to_opt.is_some()
+      p0 = rect_center(from_opt.value())
+      p3 = rect_center(to_opt.value())
+      dx = ((p3.x - p0.x).abs() * 0.5).max(40.0)
+      p1 = types::Point(p0.x + dx, p0.y)
+      p2 = types::Point(p3.x - dx, p3.y)
+      ctx.emit_bezier(p0, p1, p2, p3, pin_color(lnk.kind), thickness, segments, clip_rect)
+    i += 1
+
+  if not graph_state.pending_from_node.is_empty()
+    pin_prefix = if graph_state.pending_is_output then "out" else "in"
+    src_opt = ctx.node_rect("#{graph_state.pending_from_node}__#{pin_prefix}_#{graph_state.pending_from_pin}")
+    if src_opt.is_some()
+      p0 = rect_center(src_opt.value())
+      p3 = ctx.current_input().pointer_position
+      dir = if graph_state.pending_is_output then 1.0 else -1.0
+      dx = ((p3.x - p0.x).abs() * 0.5).max(40.0)
+      p1 = types::Point(p0.x + dx * dir, p0.y)
+      p2 = types::Point(p3.x - dx * dir, p3.y)
+      ctx.emit_bezier(p0, p1, p2, p3, pin_color(graph_state.pending_kind), thickness, segments, clip_rect)

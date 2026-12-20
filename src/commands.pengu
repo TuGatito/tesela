@@ -14,6 +14,7 @@ omen CommandKind
   Rectangle
   Border
   Text
+  Line
   Custom
 
 enchanting CommandKind
@@ -22,6 +23,7 @@ enchanting CommandKind
       when CommandKind::Rectangle then true
       when CommandKind::Border then false
       when CommandKind::Text then false
+      when CommandKind::Line then false
       when CommandKind::Custom then false
 
   is_border = -> bool
@@ -29,6 +31,7 @@ enchanting CommandKind
       when CommandKind::Rectangle then false
       when CommandKind::Border then true
       when CommandKind::Text then false
+      when CommandKind::Line then false
       when CommandKind::Custom then false
 
   is_text = -> bool
@@ -36,6 +39,15 @@ enchanting CommandKind
       when CommandKind::Rectangle then false
       when CommandKind::Border then false
       when CommandKind::Text then true
+      when CommandKind::Line then false
+      when CommandKind::Custom then false
+
+  is_line = -> bool
+    match @
+      when CommandKind::Rectangle then false
+      when CommandKind::Border then false
+      when CommandKind::Text then false
+      when CommandKind::Line then true
       when CommandKind::Custom then false
 
   is_custom = -> bool
@@ -43,6 +55,7 @@ enchanting CommandKind
       when CommandKind::Rectangle then false
       when CommandKind::Border then false
       when CommandKind::Text then false
+      when CommandKind::Line then false
       when CommandKind::Custom then true
 
 -- Filled rectangle command with optional rounded corners.
@@ -93,6 +106,23 @@ rune DrawTextCommand
     @font_id = font_id
     @font_size = font_size
     @color = color
+    @clip_rect = clip_rect
+    @opacity = opacity
+
+-- Line segment command used for node-graph wires, connectors, and vector guides.
+rune DrawLineCommand
+  start: types::Point
+  end: types::Point
+  color: color::Color
+  thickness: double
+  clip_rect: types::Rect
+  opacity: double
+
+  constructor(start: types::Point, end: types::Point, color: color::Color, thickness: double, clip_rect: types::Rect, opacity: double)
+    @start = start
+    @end = end
+    @color = color
+    @thickness = thickness
     @clip_rect = clip_rect
     @opacity = opacity
 
@@ -158,6 +188,11 @@ enchanting RenderCommand
       return none
     text_col = if @color.is_some() then @color.value() else color::Color(1.0, 1.0, 1.0, 1.0)
     DrawTextCommand(@text, @position, @font_id, @font_size, text_col, @clip_rect, @opacity)
+
+  as_line = -> DrawLineCommand?
+    if not @kind.is_line() or @color.is_none()
+      return none
+    DrawLineCommand(@position, types::Point(@rect.x, @rect.y), @color.value(), @border_width, @clip_rect, @opacity)
 
   as_custom = -> DrawCustomCommand?
     if not @kind.is_custom()

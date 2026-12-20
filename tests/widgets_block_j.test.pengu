@@ -1,0 +1,128 @@
+-- Tests for Bloque J node-graph editor widgets (ComfyUI / Blueprints style):
+-- Line/Bezier commands, node_canvas, graph_node, typed pins, wires, minimap.
+
+realm widgets_block_j_test
+
+invoke "std/double"
+invoke "std/test"
+invoke "../src/lib" as tesela
+invoke "../src/types" as types
+invoke "../src/commands" as commands
+invoke "../src/widgets/node_canvas" as nc
+invoke "../src/widgets/graph_node" as gn
+invoke "../src/widgets/node_minimap" as nm
+
+test_canvas_coordinate_mapping_and_zoom = -> void
+  cam = nc::NodeCanvasState(40.0, -20.0, 1.5)
+  rect = types::Rect(10.0, 20.0, 800.0, 600.0)
+  wp = types::Point(100.0, 80.0)
+  sp = nc::world_to_screen(cam, rect, wp)
+  back = nc::screen_to_world(cam, rect, sp)
+  test::is_true((back.x - wp.x).abs() < 0.001 and(back.y - wp.y).abs() < 0.001, "world<->screen roundtrip accurate")
+
+test_pin_type_compatibility = -> void
+  test::is_true(gn::can_connect(gn::PinKind::Number, gn::PinKind::Number), "Number connects to Number")
+  test::is_true(gn::can_connect(gn::PinKind::Any, gn::PinKind::Text), "Any connects to Text")
+  test::is_true(gn::can_connect(gn::PinKind::Exec, gn::PinKind::Exec), "Exec connects to Exec")
+  test::is_false(gn::can_connect(gn::PinKind::Exec, gn::PinKind::Number), "Exec does not connect to Number")
+  test::is_false(gn::can_connect(gn::PinKind::Number, gn::PinKind::Text), "Number does not connect to Text")
+
+test_node_graph_wire_creation_and_minimap = -> void
+  mut ctx = tesela::InterfaceContext()
+  mut cam = nc::NodeCanvasState(0.0, 0.0, 1.0)
+  mut gst = gn::NodeGraphState()
+  mut links: vector<gn::GraphLink> = []
+
+  mut out_a: vector<gn::PinDef> = []
+  out_a.push(gn::PinDef("val", "Out", gn::PinKind::Number))
+  mut n_a = gn::GraphNodeData("n1", "Constant", 40.0, 60.0, 180.0)
+  n_a.outputs = out_a
+
+  mut in_b: vector<gn::PinDef> = []
+  in_b.push(gn::PinDef("x", "X", gn::PinKind::Number))
+  mut n_b = gn::GraphNodeData("n2", "Math Add", 320.0, 100.0, 180.0)
+  n_b.inputs = in_b
+
+  mut all_nodes: vector<gn::GraphNodeData> = []
+  all_nodes.push(n_a)
+  all_nodes.push(n_b)
+
+  -- Frame 1: initial layout
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  mut crect = nc::begin_node_canvas( mut ctx, "canvas", mut cam)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_a, mut gst, mut links)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_b, mut gst, mut links)
+  gn::draw_node_wires( mut ctx, links, gst, crect)
+  nm::node_minimap( mut ctx, "mini", cam, crect, all_nodes, gst.selected_node_id)
+  nc::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  test::is_true(ctx.node_rect("mini__viewport").is_some(), "minimap viewport frame rendered")
+  out_r = ctx.node_rect("n1__out_val").value()
+  in_r = ctx.node_rect("n2__in_x").value()
+  ox = out_r.x + out_r.width * 0.5
+  oy = out_r.y + out_r.height * 0.5
+  ix = in_r.x + in_r.width * 0.5
+  iy = in_r.y + in_r.height * 0.5
+
+  -- Click output pin on n1 (press -> release -> read)
+  ctx.begin_frame(types::Dimensions(800.0, 600.0), types::FrameInput(types::Point(ox, oy), true, true, false))
+  crect = nc::begin_node_canvas( mut ctx, "canvas", mut cam)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_a, mut gst, mut links)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_b, mut gst, mut links)
+  nc::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0), types::FrameInput(types::Point(ox, oy), false, false, true))
+  crect = nc::begin_node_canvas( mut ctx, "canvas", mut cam)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_a, mut gst, mut links)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_b, mut gst, mut links)
+  nc::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  crect = nc::begin_node_canvas( mut ctx, "canvas", mut cam)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_a, mut gst, mut links)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_b, mut gst, mut links)
+  nc::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  test::equal(gst.pending_from_node, "n1", "pending wire started on n1 output pin")
+
+  -- Click input pin on n2 (press -> release -> read)
+  ctx.begin_frame(types::Dimensions(800.0, 600.0), types::FrameInput(types::Point(ix, iy), true, true, false))
+  crect = nc::begin_node_canvas( mut ctx, "canvas", mut cam)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_a, mut gst, mut links)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_b, mut gst, mut links)
+  nc::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0), types::FrameInput(types::Point(ix, iy), false, false, true))
+  crect = nc::begin_node_canvas( mut ctx, "canvas", mut cam)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_a, mut gst, mut links)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_b, mut gst, mut links)
+  nc::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  ctx.begin_frame(types::Dimensions(800.0, 600.0))
+  crect = nc::begin_node_canvas( mut ctx, "canvas", mut cam)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_a, mut gst, mut links)
+  gn::draw_graph_node( mut ctx, cam, crect, mut n_b, mut gst, mut links)
+  gn::draw_node_wires( mut ctx, links, gst, crect)
+  nc::end_node_canvas( mut ctx)
+  ctx.finish_frame()
+
+  test::is_true(#links == 1, "GraphLink created between n1.val and n2.x")
+  cmds = ctx.render_commands()
+  mut line_count: size_t = 0
+  mut ci: size_t = 0
+  while ci < #cmds
+    if cmds[ci].as_line().is_some()
+      line_count += 1
+    ci += 1
+  test::is_true(line_count >= 18, "Bezier wire and canvas grid emitted Line commands")
+
+main = -> void
+  test_canvas_coordinate_mapping_and_zoom()
+  test_pin_type_compatibility()
+  test_node_graph_wire_creation_and_minimap()

@@ -8,6 +8,7 @@
 realm tesela
 
 invoke "std/assert"
+invoke "std/color"
 invoke "std/double"
 invoke "std/map"
 invoke "./types" as types
@@ -32,6 +33,7 @@ rune InterfaceContext
   private last_events: vector<types::UiEvent>
   private text_measurer: types::TextMeasurer
   private environment: types::LayoutEnvironment
+  private extra_commands: vector<commands::RenderCommand>
   private frame_active: bool
 
   constructor(text_measurer: types::TextMeasurer = types::TextMeasurer())
@@ -46,6 +48,7 @@ rune InterfaceContext
     @last_events = []
     @text_measurer = text_measurer
     @environment = types::LayoutEnvironment()
+    @extra_commands = []
     @frame_active = false
 
 enchanting InterfaceContext
@@ -61,6 +64,7 @@ enchanting InterfaceContext
     @open_stack.clear()
     @id_index.clear()
     @last_events.clear()
+    @extra_commands.clear()
     @environment = env
     @frame_input = input
     @frame_active = true
@@ -281,11 +285,40 @@ enchanting InterfaceContext
       return none
     node.text_layout
 
+  -- Emits a line segment command directly into the frame's render command list.
+  -- Useful for node-graph wires, Bezier curves, and vector overlays.
+  mut emit_line = (start: types::Point, end: types::Point, line_color: color::Color, thickness: double = 2.0, clip_rect: types::Rect = types::Rect(0.0, 0.0, 100000.0, 100000.0), opacity: double = 1.0) -> void
+    @extra_commands.push(commands::RenderCommand(commands::CommandKind::Line, types::Rect(end.x, end.y, 0.0, 0.0), line_color, 0.0, thickness.max(0.5), clip_rect, opacity.clamp(0.0, 1.0), "", "", 0.0, start))
+
+  -- Tessellates a cubic Bezier curve into Line render commands appended to this frame.
+  mut emit_bezier = (p0: types::Point, p1: types::Point, p2: types::Point, p3: types::Point, line_color: color::Color, thickness: double = 2.0, segments: size_t = 20, clip_rect: types::Rect = types::Rect(0.0, 0.0, 100000.0, 100000.0), opacity: double = 1.0) -> void
+    eff_seg: size_t = if segments > 1 then segments else 2
+    mut prev = p0
+    mut i: size_t = 1
+    while i <= eff_seg
+      t = (i as double) / (eff_seg as double)
+      u = 1.0 - t
+      u2 = u * u
+      u3 = u2 * u
+      t2 = t * t
+      t3 = t2 * t
+      x = u3 * p0.x + 3.0 * u2 * t * p1.x + 3.0 * u * t2 * p2.x + t3 * p3.x
+      y = u3 * p0.y + 3.0 * u2 * t * p1.y + 3.0 * u * t2 * p2.y + t3 * p3.y
+      cur = types::Point(x, y)
+      @emit_line(prev, cur, line_color, thickness, clip_rect, opacity)
+      prev = cur
+      i += 1
+
   -- Returns the owned list of render commands for the last finished frame.
   render_commands = -> vector<commands::RenderCommand>
     if @frame_active
       assert::fail("render_commands() called before finish_frame()")
-    commands::build_render_commands(@nodes, @environment.text_scale)
+    mut out = commands::build_render_commands(@nodes, @environment.text_scale)
+    mut e: size_t = 0
+    while e < #@extra_commands
+      out.push(@extra_commands[e])
+      e += 1
+    out
 
   -- Returns the number of nodes declared in the current or last finished frame.
   node_count = -> size_t
