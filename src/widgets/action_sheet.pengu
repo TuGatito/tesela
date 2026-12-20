@@ -32,6 +32,12 @@ action_sheet = ( mut ctx: tesela::InterfaceContext, id: string, title: string, a
       return ""
     k += 1
 
+  if fin.pointer_just_pressed
+    sr_opt = ctx.node_rect(id)
+    if sr_opt.is_some() and not sr_opt.value().contains(fin.pointer_position)
+      is_open = false
+      return ""
+
   cancel_id = "#{id}__cancel"
   if ctx.interaction_state(cancel_id).clicked
     is_open = false

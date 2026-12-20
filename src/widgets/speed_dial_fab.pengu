@@ -26,6 +26,15 @@ speed_dial_fab = ( mut ctx: tesela::InterfaceContext, id: string, actions: vecto
 
   mut triggered = ""
   if expanded
+    fin = ctx.current_input()
+    mut ek: size_t = 0
+    while ek < #fin.key_events
+      if fin.key_events[ek].key.is_escape()
+        expanded = false
+        break
+      ek += 1
+
+  if expanded
     mut i: size_t = 0
     while i < #actions
       if ctx.interaction_state("#{id}__act_#{i}").clicked

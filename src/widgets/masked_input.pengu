@@ -82,10 +82,23 @@ apply_mask = (raw_input: string, mask: string) -> string
         break
       mi += 1
     else
-      out = "#{out}#{mask.substring(mi, mi + 1)}"
-      if r_bytes[ri] == mb
-        ri += 1
-      mi += 1
+      mut lit_end = mi + 1
+      while lit_end < #m_bytes and m_bytes[lit_end] >= uint8_t::from(128) and m_bytes[lit_end] < uint8_t::from(192)
+        lit_end += 1
+      lit = mask.substring(mi, lit_end)
+      lit_len = lit_end - mi
+      out = "#{out}#{lit}"
+      if ri + lit_len <= #r_bytes
+        mut eq_lit: bool = true
+        mut lj: size_t = 0
+        while lj < lit_len
+          if r_bytes[ri + lj] != m_bytes[mi + lj]
+            eq_lit = false
+            break
+          lj += 1
+        if eq_lit
+          ri += lit_len
+      mi = lit_end
 
   out
 

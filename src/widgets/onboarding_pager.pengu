@@ -42,6 +42,14 @@ onboarding_pager = ( mut ctx: tesela::InterfaceContext, id: string, slides: vect
   skip_id = "#{id}__skip"
   next_id = "#{id}__next"
 
+  mut di: size_t = 0
+  while di < #slides
+    if ctx.interaction_state("#{id}__dot_#{di}").clicked and di != current_index
+      current_index = di
+      ev.page_changed = true
+      break
+    di += 1
+
   mut root_style = base_style
   if root_style.width.mode.is_fit()
     root_style.width = types::percent_size(1.0)
@@ -57,10 +65,13 @@ onboarding_pager = ( mut ctx: tesela::InterfaceContext, id: string, slides: vect
   ctx.open_row(types::LayoutStyle().with_gap(6.0).with_alignment(types::MainAxisAlignment::Center, types::CrossAxisAlignment::Center))
   mut i: size_t = 0
   while i < #slides
+    did = "#{id}__dot_#{i}"
+    dst = ctx.interaction_state(did)
     is_act = i == current_index
     dw = if is_act then 20.0 else 8.0
-    dc = if is_act then color::Color(0.32, 0.62, 0.98, 1.0) else color::Color(0.30, 0.36, 0.46, 1.0)
-    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(dw), types::fixed_size(8.0)).with_bg(dc).with_radius(4.0))
+    dc = if is_act then color::Color(0.32, 0.62, 0.98, 1.0) else( if dst.hovered then color::Color(0.46, 0.56, 0.72, 1.0) else color::Color(0.30, 0.36, 0.46, 1.0))
+    dbc = if dst.focused then color::Color(0.95, 0.97, 1.0, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+    ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(dw), types::fixed_size(8.0)).with_bg(dc).with_border(dbc, 1.0).with_radius(4.0), did, types::NodeOptions(did, true, true, true))
     i += 1
   ctx.close_container()
 

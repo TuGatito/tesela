@@ -67,6 +67,12 @@ add_node_menu = ( mut ctx: tesela::InterfaceContext, id: string, entries: vector
     i += 1
 
   fin = ctx.current_input()
+  if fin.pointer_just_pressed
+    mr_opt = ctx.node_rect(id)
+    if mr_opt.is_some() and not mr_opt.value().contains(fin.pointer_position)
+      is_open = false
+      return ""
+
   mut ek: size_t = 0
   while ek < #fin.key_events
     if fin.key_events[ek].key.is_escape()

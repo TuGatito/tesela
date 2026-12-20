@@ -25,11 +25,15 @@ format_file_size = (bytes: int) -> string
     return "0 B"
   if bytes < 1024
     return "#{bytes} B"
-  kb = bytes / 1024
-  if kb < 1024
-    return "#{kb} KB"
-  mb = kb / 1024
-  "#{mb} MB"
+  kb_tenths = (bytes * 10) / 1024
+  if kb_tenths < 10240
+    whole = kb_tenths / 10
+    frac = kb_tenths % 10
+    return if frac == 0 then "#{whole} KB" else "#{whole}.#{frac} KB"
+  mb_tenths = (bytes * 10) / 1048576
+  whole_m = mb_tenths / 10
+  frac_m = mb_tenths % 10
+  if frac_m == 0 then "#{whole_m} MB" else "#{whole_m}.#{frac_m} MB"
 
 -- Visual theme configuration for AttachmentList.
 rune AttachmentListTheme

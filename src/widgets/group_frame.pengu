@@ -82,7 +82,7 @@ group_frame = ( mut ctx: tesela::InterfaceContext, canvas_state: nc::NodeCanvasS
 
   hdr_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(10.0 * z, 10.0 * z, 5.0 * z, 5.0 * z)).with_bg(hdr_bg)
   ctx.open_row(hdr_style, hdr_id, types::NodeOptions(hdr_id, true, true, true))
-  ctx.add_text(frame.title, types::LayoutStyle(), types::TextStyle("", (13.0 * z).max(9.0), false, types::TextAlignment::Left, 0, color::Color(0.96, 0.98, 1.0, 1.0), true))
+  ctx.add_text(frame.title, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", (13.0 * z).max(9.0), false, types::TextAlignment::Left, 1, color::Color(0.96, 0.98, 1.0, 1.0), true))
   ctx.close_container()
 
   ctx.close_container()

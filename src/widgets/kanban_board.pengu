@@ -125,8 +125,8 @@ kanban_board = ( mut ctx: tesela::InterfaceContext, id: string, mut columns: vec
 
       ctx.open_row(types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center))
       if not card.tag.is_empty()
-        ctx.open_row(types::LayoutStyle().with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(accent).with_radius(4.0))
-        ctx.add_text(card.tag, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 0, color::Color(1.0, 1.0, 1.0, 1.0), true))
+        ctx.open_row(types::LayoutStyle().with_size(types::Size(types::SizeMode::Fit, 0.0, 0.0, 120.0), types::fit_size()).with_padding(types::Padding(6.0, 6.0, 2.0, 2.0)).with_bg(accent).with_radius(4.0).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden))
+        ctx.add_text(card.tag, types::LayoutStyle(), types::TextStyle("", 11.0, false, types::TextAlignment::Center, 1, color::Color(1.0, 1.0, 1.0, 1.0), true))
         ctx.close_container()
       else
         ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(1.0), types::fixed_size(1.0)))

@@ -79,7 +79,11 @@ hotkey_recorder = ( mut ctx: tesela::InterfaceContext, id: string, mut binding: 
         recording = false
         changed = true
     else if not fin.text_input.is_empty()
-      binding = fin.text_input.substring(0, 1)
+      raw_b = fin.text_input.bytes()
+      mut end_b: size_t = 1
+      while end_b < #raw_b and raw_b[end_b] >= uint8_t::from(128) and raw_b[end_b] < uint8_t::from(192)
+        end_b += 1
+      binding = fin.text_input.substring(0, end_b)
       recording = false
       changed = true
 

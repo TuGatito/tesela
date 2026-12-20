@@ -25,13 +25,14 @@ inline_number = ( mut ctx: tesela::InterfaceContext, id: string, label: string, 
   dec_st = ctx.interaction_state(dec_id)
   inc_st = ctx.interaction_state(inc_id)
 
+  eff_step = if step > 0.0 then step else 1.0
   if dec_st.clicked
-    next_v = (value - step).clamp(lo, hi)
+    next_v = (value - eff_step).clamp(lo, hi)
     if(next_v - value).abs() > 0.000001
       value = next_v
       changed = true
   else if inc_st.clicked
-    next_v = (value + step).clamp(lo, hi)
+    next_v = (value + eff_step).clamp(lo, hi)
     if(next_v - value).abs() > 0.000001
       value = next_v
       changed = true
