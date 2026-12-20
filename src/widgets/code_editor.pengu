@@ -84,12 +84,12 @@ code_editor = ( mut ctx: tesela::InterfaceContext, id: string, mut editor_state:
 
   gutter_style = types::LayoutStyle().with_size(types::fixed_size(theme.gutter_width.max(28.0)), types::percent_size(1.0)).with_padding(types::Padding(6.0, 8.0, 10.0, 10.0)).with_bg(gbg).with_overflow(types::Overflow::Hidden, types::Overflow::Hidden)
   ctx.open_column(gutter_style, "#{id}__gutter")
-  ctx.add_text(gutter_text, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_offset(0.0, -gutter_scroll_y), types::TextStyle("", theme.font_size, true, types::TextAlignment::Right, 0, gtc))
+  ctx.add_text(gutter_text, types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_offset(0.0, -gutter_scroll_y), types::TextStyle("", theme.font_size, false, types::TextAlignment::Right, 0, gtc))
   ctx.close_container()
 
   ctx.add_box(types::LayoutStyle().with_size(types::fixed_size(1.0), types::percent_size(1.0)).with_bg(bc))
 
-  ta_theme = ta::TextAreaTheme(bg, bg, color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), tc, gtc, cc, types::Padding(10.0, 10.0, 10.0, 10.0), 0.0, 0.0, theme.font_size, 320.0, theme.default_height)
+  ta_theme = ta::TextAreaTheme(bg, bg, color::Color(0.0, 0.0, 0.0, 0.0), color::Color(0.0, 0.0, 0.0, 0.0), tc, gtc, cc, types::Padding(10.0, 10.0, 10.0, 10.0), 0.0, 0.0, theme.font_size, 320.0, theme.default_height, false)
   changed = ta::text_area( mut ctx, area_id, mut editor_state, placeholder, types::LayoutStyle().with_size(types::grow_size(1.0), types::percent_size(1.0)), ta_theme)
 
   ctx.close_container()

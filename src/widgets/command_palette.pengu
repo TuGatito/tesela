@@ -41,9 +41,17 @@ private to_lower_ascii = (s: string) -> string
       i = next_i
   out
 
--- Declares a centered searchable command palette modal. Returns the `action_id`
--- of the chosen command (closing the palette), or `none` if none was selected.
-command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vector<CommandItem>, mut query_state: ti::TextInputState, mut is_open: bool, title: string = "Command Palette", base_style: types::LayoutStyle = types::LayoutStyle()) -> string?
+-- Retained selection state for keyboard Up/Down navigation in CommandPalette.
+rune CommandPaletteState
+  selected_index: size_t
+
+  constructor(selected_index: size_t = 0)
+    @selected_index = selected_index
+
+-- Declares a centered searchable command palette modal with keyboard Up/Down
+-- and Enter navigation backed by `palette_state`.
+-- Returns the `action_id` of the chosen command (closing the palette), or `none`.
+command_palette_nav = ( mut ctx: tesela::InterfaceContext, id: string, commands: vector<CommandItem>, mut query_state: ti::TextInputState, mut palette_state: CommandPaletteState, mut is_open: bool, title: string = "Command Palette", base_style: types::LayoutStyle = types::LayoutStyle()) -> string?
   if not is_open
     return none
 
@@ -56,6 +64,11 @@ command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vec
       filtered.push(cmd)
     i += 1
 
+  if #filtered == 0
+    palette_state.selected_index = 0
+  else if palette_state.selected_index >= #filtered
+    palette_state.selected_index = #filtered - 1
+
   mut chosen: string? = none
   i = 0
   while i < #filtered
@@ -65,25 +78,55 @@ command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vec
       query_state.text = ""
       query_state.cursor_char = 0
       query_state.scroll_x = 0.0
+      palette_state.selected_index = 0
       return chosen
     i += 1
 
   fin = ctx.current_input()
-  if not query_state.text.is_empty()
+  was_empty = query_state.text.is_empty()
+  search_in_id = "#{id}__search__input"
+  search_focused = ctx.interaction_state(search_in_id).focused or ctx.interaction_state("#{id}__search").focused
+
+  if not was_empty
     mut ek: size_t = 0
     while ek < #fin.key_events
       if fin.key_events[ek].key.is_escape()
         query_state.text = ""
         query_state.cursor_char = 0
         query_state.scroll_x = 0.0
+        palette_state.selected_index = 0
         break
       ek += 1
+
+  if #filtered > 0
+    mut nk: size_t = 0
+    while nk < #fin.key_events
+      kev = fin.key_events[nk]
+      if kev.key.is_up()
+        next_sel: size_t = if palette_state.selected_index == 0 then #filtered - 1 else palette_state.selected_index - 1
+        palette_state.selected_index = next_sel
+        ctx.scroll_into_view("#{id}__cmd_#{next_sel}", 4.0)
+      else if kev.key.is_down()
+        next_sel: size_t = if palette_state.selected_index + 1 >= #filtered then 0 else palette_state.selected_index + 1
+        palette_state.selected_index = next_sel
+        ctx.scroll_into_view("#{id}__cmd_#{next_sel}", 4.0)
+      else if kev.key.is_enter() and search_focused
+        chosen = filtered[palette_state.selected_index].action_id
+        is_open = false
+        query_state.text = ""
+        query_state.cursor_char = 0
+        query_state.scroll_x = 0.0
+        palette_state.selected_index = 0
+        return chosen
+      nk += 1
 
   mut m_style = base_style
   if m_style.width.mode.is_fit()
     m_style.width = types::fixed_size(480.0)
 
-  if not mdl::begin_modal( mut ctx, id, title, mut is_open, m_style, mdl::ModalTheme(), query_state.text.is_empty())
+  -- Use `was_empty` so Escape clears a non-empty query on the first press
+  -- and closes the modal only when the query was already empty.
+  if not mdl::begin_modal( mut ctx, id, title, mut is_open, m_style, mdl::ModalTheme(), was_empty)
     return none
 
   search_w::search_input( mut ctx, "#{id}__search", mut query_state, "Type a command...", types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()))
@@ -99,8 +142,10 @@ command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vec
       cmd = filtered[i]
       cid = "#{id}__cmd_#{i}"
       cst = ctx.interaction_state(cid)
-      cbg = if cst.hovered or cst.focused then color::Color(0.20, 0.28, 0.42, 1.0) else color::Color(0.15, 0.19, 0.26, 1.0)
-      c_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(12.0, 12.0, 8.0, 8.0)).with_bg(cbg).with_radius(6.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
+      is_sel = i == palette_state.selected_index
+      cbg = if is_sel or cst.hovered or cst.focused then color::Color(0.20, 0.28, 0.42, 1.0) else color::Color(0.15, 0.19, 0.26, 1.0)
+      c_bc = if is_sel or cst.focused then color::Color(0.45, 0.72, 1.0, 1.0) else color::Color(0.0, 0.0, 0.0, 0.0)
+      c_style = types::LayoutStyle().with_size(types::percent_size(1.0), types::fit_size()).with_padding(types::Padding(12.0, 12.0, 8.0, 8.0)).with_bg(cbg).with_border(c_bc, 1.0).with_radius(6.0).with_alignment(types::MainAxisAlignment::SpaceBetween, types::CrossAxisAlignment::Center)
       ctx.open_row(c_style, cid, types::NodeOptions(cid, true, true, true))
       ctx.add_text(cmd.label, types::LayoutStyle().with_size(types::grow_size(1.0), types::fit_size()), types::TextStyle("", 14.0, false, types::TextAlignment::Left, 0, color::Color(0.95, 0.97, 1.0, 1.0), true))
       if not cmd.shortcut.is_empty()
@@ -111,3 +156,9 @@ command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vec
   ctx.close_container()
   mdl::end_modal( mut ctx)
   none
+
+-- Declares a centered searchable command palette modal. Returns the `action_id`
+-- of the chosen command (closing the palette), or `none` if none was selected.
+command_palette = ( mut ctx: tesela::InterfaceContext, id: string, commands: vector<CommandItem>, mut query_state: ti::TextInputState, mut is_open: bool, title: string = "Command Palette", base_style: types::LayoutStyle = types::LayoutStyle()) -> string?
+  mut local_state = CommandPaletteState(0)
+  command_palette_nav( mut ctx, id, commands, mut query_state, mut local_state, mut is_open, title, base_style)
